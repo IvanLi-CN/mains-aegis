@@ -294,7 +294,10 @@ export const PendingUsbBindTargetSelection: Story = {
       name: /Bind USB target/i,
     });
     await expect(bindButton).toBeDisabled();
-    await userEvent.selectOptions(bindTarget, "mains-aegis-a1b2c3");
+    await userEvent.click(bindTarget);
+    await userEvent.click(
+      await within(document.body).findByRole("option", { name: /Lab rack A/ }),
+    );
     await expect(bindButton).toBeEnabled();
   },
 };

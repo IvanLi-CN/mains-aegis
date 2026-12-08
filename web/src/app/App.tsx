@@ -1,11 +1,8 @@
 import {
   Activity,
   AlertTriangle,
+  ChevronRight,
   BellRing,
-  BatteryFull,
-  BatteryLow,
-  BatteryMedium,
-  BatteryWarning,
   BatteryCharging,
   BookOpen,
   Cable,
@@ -20,7 +17,6 @@ import {
   LayoutGrid,
   Loader2,
   Maximize2,
-  Menu,
   Minimize2,
   ChevronDown,
   PlugZap,
@@ -40,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   FormEvent,
   useCallback,
   useEffect,
@@ -51,7 +48,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
-  type SVGProps,
+
 } from "react";
 import type { LucideIcon } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -444,70 +441,7 @@ export function App({
     devdDiscovery.devdTarget === null,
   );
   const activeAlerts = useActiveAlertsSnapshot(selected);
-  const [navOpen, setNavOpen] = useState(false);
-  const [mobileNavViewport, setMobileNavViewport] = useState(false);
-  const navToggleRef = useRef<HTMLButtonElement>(null);
-  const navPanelRef = useRef<HTMLDivElement>(null);
-  const navWasOpen = useRef(false);
   const hydratedTemporaryDeviceIds = useRef(new Set<string>());
-
-  useEffect(() => {
-    setNavOpen(false);
-  }, [route.path]);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const media = window.matchMedia("(max-width: 960px)");
-    const syncViewport = () => {
-      setMobileNavViewport(media.matches);
-      if (!media.matches) setNavOpen(false);
-    };
-    syncViewport();
-    media.addEventListener("change", syncViewport);
-    return () => media.removeEventListener("change", syncViewport);
-  }, []);
-
-  useEffect(() => {
-    const panel = navPanelRef.current;
-    if (!navOpen || !mobileNavViewport) {
-      if (!navOpen && navWasOpen.current) navToggleRef.current?.focus();
-      navWasOpen.current = false;
-      return undefined;
-    }
-    navWasOpen.current = true;
-    const getFocusable = () =>
-      Array.from(
-        panel?.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-    getFocusable()[0]?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setNavOpen(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const focusable = getFocusable();
-      if (focusable.length === 0) {
-        event.preventDefault();
-        panel?.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [mobileNavViewport, navOpen]);
 
   useEffect(() => {
     if (!route.deviceId || registrySelected) return;
@@ -540,131 +474,57 @@ export function App({
   }, [registry, route.deviceId, selected]);
 
   const pagePresentation = resolvePagePresentation(route.section);
-  const mobileNavContext = resolveMobileNavContext(route.section, selected);
   const installAvailable =
     !demoMode &&
     !pwaInstall.isInstalled &&
     pwaInstall.availability !== "unavailable";
   const onInstallFromNavigation = () => {
-    if (mobileNavViewport) setNavOpen(false);
     void pwaInstall.requestInstall();
   };
 
   return (
     <div className="app-shell">
-      <aside
-        className={`sidebar ${navOpen && mobileNavViewport ? "is-open" : ""}`}
-        role={navOpen && mobileNavViewport ? "dialog" : undefined}
-        aria-modal={navOpen && mobileNavViewport ? true : undefined}
-        aria-label="Main navigation"
-      >
-        <div className="mobile-nav-bar">
-          <button
-            ref={navToggleRef}
-            className="icon-button"
-            type="button"
-            aria-label={navOpen && mobileNavViewport ? "Close navigation" : "Open navigation"}
-            aria-expanded={navOpen && mobileNavViewport}
-            aria-controls="sidebar-navigation"
-            onClick={() => setNavOpen((open) => !open)}
-          >
-            {navOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
-          <div className="mobile-nav-title">
-            <strong>Mains Aegis</strong>
-            {pagePresentation.scope === "device" && selected ? (
-              <span className="mobile-nav-context" title={mobileNavContext}>
-                <span className="mobile-nav-device">
-                  {selected.target.alias}
-                </span>
-                <span className="mobile-nav-divider" aria-hidden="true">
-                  /
-                </span>
-                <span className="mobile-nav-route">
-                  {connectionSummary(selected)} / {pagePresentation.title}
-                </span>
-              </span>
-            ) : (
-              <span className="mobile-nav-context" title={mobileNavContext}>
-                {mobileNavContext}
-              </span>
-            )}
-          </div>
+      <header className="app-bar" data-evidence-target="app-bar">
+        <div className={`app-brand${demoMode ? " is-demo" : ""}`}>
+          {demoMode ? (
+            <DemoControlPanel
+              seed={registry.demoSeed ?? "default"}
+              brandLogoSrc={brandLogoSrc}
+              onSeedChange={registry.setDemoSeed}
+              onReset={registry.resetDemo}
+            />
+          ) : (
+            <span className="brand-mark" aria-hidden="true">
+              <img src={brandLogoSrc} alt="" />
+            </span>
+          )}
+          <span className="app-brand-name">Mains Aegis</span>
         </div>
-        <button
-          className="mobile-nav-backdrop"
-          type="button"
-          aria-label="Close navigation"
-          tabIndex={navOpen && mobileNavViewport ? 0 : -1}
-          onClick={() => setNavOpen(false)}
-        />
-        <div
-          ref={navPanelRef}
-          id="sidebar-navigation"
-          className="sidebar-panel"
-          tabIndex={-1}
-        >
-          <div className={`brand ${demoMode ? "is-demo" : ""}`}>
-            {demoMode ? (
-              <DemoControlPanel
-                seed={registry.demoSeed ?? "default"}
-                brandLogoSrc={brandLogoSrc}
-                onSeedChange={registry.setDemoSeed}
-                onReset={registry.resetDemo}
-              />
-            ) : (
-              <span className="brand-mark" aria-hidden="true">
-                <img src={brandLogoSrc} alt="" />
-              </span>
-            )}
-            <div>
-              <strong>Mains Aegis</strong>
-              <span>{demoMode ? "Demo fleet console" : "UPS fleet console"}</span>
-            </div>
-          </div>
-
-          <nav className="nav-group" aria-label="Fleet navigation">
-            <NavLink
-              href="/"
-              active={route.section === "fleet"}
-              icon={LayoutGrid}
-              label="Fleet"
-            />
-            <NavLink
-              href="/connect"
-              active={route.section === "connect"}
-              icon={Wifi}
-              label="Add device"
-            />
-            <ExternalNavLink href={docsHref} icon={BookOpen} label="Docs" />
-            {installAvailable ? (
-              <button
-                className="nav-link nav-command"
-                type="button"
-                onClick={onInstallFromNavigation}
-              >
-                <Download size={17} />
-                <span>Install app</span>
-              </button>
-            ) : null}
-          </nav>
-
-          {selected ? (
-            <nav className="nav-group" aria-label="Device navigation">
-              <div className="nav-caption">{selected.target.alias}</div>
-              {deviceSections.map((section) => (
-                <NavLink
-                  key={section.id}
-                  href={deviceHref(selected.target.deviceId, section.id)}
-                  active={route.section === section.id}
-                  icon={section.icon}
-                  label={section.label}
-                />
-              ))}
-            </nav>
+        <nav className="app-nav" aria-label="Primary navigation">
+          <AppNavLink
+            href="/"
+            active={route.section === "fleet"}
+            label="Fleet"
+          />
+          <AppNavLink
+            href="/connect"
+            active={route.section === "connect"}
+            label="Add device"
+          />
+          <a className="app-nav-link" href={docsHref} target="_blank" rel="noreferrer">
+            Docs
+          </a>
+          {installAvailable ? (
+            <button
+              className="app-nav-link app-nav-command"
+              type="button"
+              onClick={onInstallFromNavigation}
+            >
+              Install app
+            </button>
           ) : null}
-        </div>
-      </aside>
+        </nav>
+      </header>
 
       <main
         className={`main-surface ${route.section === "connect" ? "connect-adapt-command" : ""}`}
@@ -760,11 +620,16 @@ function renderRoute(
       content = <ApiDebugPage record={selected} />;
       break;
     default:
-      content = <DeviceOverviewPage record={selected} />;
+      content = <DeviceOverviewPage record={selected} alerts={activeAlerts} />;
   }
 
   return (
-    <DevicePageFrame presentation={pagePresentation} record={selected}>
+    <DevicePageFrame
+      presentation={pagePresentation}
+      record={selected}
+      section={route.section}
+      alerts={activeAlerts}
+    >
       {content}
     </DevicePageFrame>
   );
@@ -773,22 +638,30 @@ function renderRoute(
 export function DevicePageFrame({
   presentation,
   record,
+  section,
+  alerts,
   children,
 }: {
   presentation: PagePresentation;
   record: DeviceRecord;
+  section?: Route["section"];
+  alerts?: ActiveAlertsViewState;
   children: ReactNode;
 }) {
+  const resolvedSection =
+    section ??
+    deviceSections.find((item) => item.label === presentation.title)?.id ??
+    "overview";
   return (
     <div className="device-page-frame" data-evidence-target="device-page">
       <header className="page-header" data-evidence-target="device-page-header">
-        <div>
-          <div className="eyebrow">{record.target.alias}</div>
+        <div className="device-heading">
+          <DeviceBreadcrumb record={record} section={resolvedSection} />
           <h1>{presentation.title}</h1>
         </div>
       </header>
       {presentation.showDeviceOverview ? (
-        <DeviceStatusBand record={record} />
+        <DeviceVerdictLine record={record} alerts={alerts} />
       ) : shouldShowDeviceDataContext(record) ? (
         <DeviceDataContext record={record} />
       ) : null}
@@ -1410,47 +1283,72 @@ function DemoControlPanel({
   );
 }
 
-function NavLink({
+function AppNavLink({
   href,
   active,
-  icon: Icon,
   label,
 }: {
   href: string;
   active: boolean;
-  icon: LucideIcon;
   label: string;
 }) {
-  const publicHref = withBasePath(href);
   return (
     <a
-      className={`nav-link ${active ? "is-active" : ""}`}
-      href={publicHref}
+      className={`app-nav-link${active ? " is-active" : ""}`}
+      href={withBasePath(href)}
+      aria-current={active ? "page" : undefined}
       onClick={(event) => {
         event.preventDefault();
         navigate(href);
       }}
     >
-      <Icon size={17} />
-      <span>{label}</span>
+      {label}
     </a>
   );
 }
 
-function ExternalNavLink({
-  href,
-  icon: Icon,
-  label,
+function DeviceBreadcrumb({
+  record,
+  section,
 }: {
-  href: string;
-  icon: LucideIcon;
-  label: string;
+  record: DeviceRecord;
+  section: Route["section"];
 }) {
+  const context = resolveMobileNavContext(section, record);
+  const overviewHref = deviceHref(record.target.deviceId, "overview");
   return (
-    <a className="nav-link" href={href} target="_blank" rel="noreferrer">
-      <Icon size={17} />
-      <span>{label}</span>
-    </a>
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <a
+        className="crumb-link"
+        href={withBasePath("/")}
+        onClick={(event) => {
+          event.preventDefault();
+          navigate("/");
+        }}
+      >
+        Fleet
+      </a>
+      <span className="crumb-separator" aria-hidden="true">
+        /
+      </span>
+      {section === "overview" ? (
+        <span className="crumb-current">{record.target.alias}</span>
+      ) : (
+        <a
+          className="crumb-link crumb-current"
+          href={withBasePath(overviewHref)}
+          onClick={(event) => {
+            event.preventDefault();
+            navigate(overviewHref);
+          }}
+        >
+          {record.target.alias}
+        </a>
+      )}
+      <span className="crumb-context" title={context}>
+        {context}
+      </span>
+    </nav>
   );
 }
 
@@ -1485,40 +1383,60 @@ export function FleetHeader({
   const criticalTarget = alertTargetDeviceId("critical");
   const warningTarget = alertTargetDeviceId("warning");
 
+  const worst: Severity = counts.critical
+    ? "critical"
+    : counts.warning
+      ? "warning"
+      : counts.offline
+        ? "offline"
+        : "ok";
+  const attention = counts.critical + counts.warning + counts.offline;
+  const fleetWord =
+    counts.total === 0
+      ? "No devices yet"
+      : counts.offline === counts.total
+        ? "Every device offline"
+        : attention === counts.total
+          ? "Every device needs attention"
+          : attention > 0
+            ? `${attention} of ${counts.total} devices need attention`
+            : "Fleet clear";
+
   return (
     <header className="topbar fleet-header" data-evidence-target="fleet-summary">
       <div>
         <div className="eyebrow">Fleet</div>
         <h1>UPS Fleet</h1>
       </div>
-      <div className="topbar-metrics">
-        <Metric label="Total" value={counts.total} />
-        <Metric label="Online" value={counts.online} />
-        <Metric
-          label="Critical"
-          value={counts.critical}
-          tone={counts.critical > 0 ? "critical" : "ok"}
-          onClick={
-            counts.critical > 0 && criticalTarget
-              ? () => navigate(deviceHref(criticalTarget, "alerts"))
-              : undefined
-          }
-        />
-        <Metric
-          label="Warning"
-          value={counts.warning}
-          tone={counts.warning > 0 ? "warning" : "ok"}
-          onClick={
-            counts.warning > 0 && warningTarget
-              ? () => navigate(deviceHref(warningTarget, "alerts"))
-              : undefined
-          }
-        />
-        <Metric
-          label="Offline"
-          value={counts.offline}
-          tone={counts.offline > 0 ? "offline" : "ok"}
-        />
+      <div className={`fleet-verdict severity-${worst}`}>
+        <strong className="fleet-verdict-word">{fleetWord}</strong>
+        {counts.total > 0 ? (
+          <span className={`severity-chip severity-${worst}`}>{worst}</span>
+        ) : null}
+        <span className="fleet-verdict-facts">
+          {counts.critical > 0 && criticalTarget ? (
+            <button
+              type="button"
+              className="fleet-count tone-critical"
+              onClick={() => navigate(deviceHref(criticalTarget, "alerts"))}
+            >
+              {counts.critical} critical
+            </button>
+          ) : null}
+          {counts.warning > 0 && warningTarget ? (
+            <button
+              type="button"
+              className="fleet-count tone-warning"
+              onClick={() => navigate(deviceHref(warningTarget, "alerts"))}
+            >
+              {counts.warning} warning
+            </button>
+          ) : null}
+          <span>
+            {counts.total} {counts.total === 1 ? "device" : "devices"} ·{" "}
+            {counts.online} online · {counts.offline} offline
+          </span>
+        </span>
       </div>
     </header>
   );
@@ -1590,13 +1508,15 @@ function FleetPage({
         </div>
       ) : null}
 
-      <div className="fleet-grid" data-evidence-target="fleet-grid">
+      <div className="fleet-list" data-evidence-target="fleet-grid">
         {initialLoading ? (
           <FleetLoadingState />
         ) : filtered.length > 0 ? (
-          filtered.map((entry) => (
-            <DeviceCard key={entry.key} entry={entry} />
-          ))
+          <ul className="fleet-grid">
+            {filtered.map((entry) => (
+              <FleetCard key={entry.key} entry={entry} />
+            ))}
+          </ul>
         ) : (
           <FleetEmptyState hasDevices={entries.length > 0} />
         )}
@@ -1639,75 +1559,100 @@ function FleetEmptyState({ hasDevices }: { hasDevices: boolean }) {
   );
 }
 
-function DeviceCard({ entry }: { entry: FleetDeviceEntry }) {
+function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
   const { record, saved } = entry;
   const severity = deviceSeverity(record);
   const status = record.status;
+  const stream = streamPresentation(record);
+  const channel = activeRecordTransport(record);
+  const href = deviceHref(record.target.deviceId, "overview");
+  const offline = record.connectionState === "offline";
+  const freshness = offline
+    ? record.lastUpdated
+      ? `last seen ${timeAgo(record.lastUpdated)}`
+      : "stale"
+    : stream.label === "Live"
+      ? `updated ${timeAgo(record.lastUpdated)}`
+      : stream.label;
 
   return (
-    <article className={`device-card severity-${severity}`}>
-      <div className="card-topline">
-        <div>
-          <h2>{record.target.alias}</h2>
-          <p>{record.identity?.hostname ?? record.target.deviceId}</p>
-        </div>
-        <span className={`status-dot ${record.connectionState}`} />
-      </div>
+    <li className={`fleet-card severity-${severity}`}>
+      <article className="fleet-card-body">
+        <header className="fleet-card-head">
+          <span
+            className={`status-dot ${record.connectionState}`}
+            aria-hidden="true"
+          />
+          <div className="fleet-card-identity">
+            <h2 className="fleet-card-alias">
+              <a
+                href={withBasePath(href)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(href);
+                }}
+                aria-label={`Open ${record.target.alias}`}
+              >
+                {record.target.alias}
+              </a>
+            </h2>
+            <p className="fleet-card-where">
+              {[
+                record.target.location,
+                record.identity?.hostname ?? record.target.deviceId,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+        </header>
 
-      <div className="mode-row">
-        <span className={`mode-pill mode-${status?.mode ?? "unknown"}`}>
-          {modeLabel(status?.mode)}
-        </span>
-        <SeverityBadge severity={severity} />
-        <ConnectionBadges record={record} />
-        {!saved ? <span className="transport-badge devd">devd record</span> : null}
-      </div>
-
-      <div className="card-main card-main-icon-duo metric-duo-stack">
-        <div className="metric-tile">
-          <span className="metric-icon metric-icon-size-a">
-            <BatteryLevelIcon status={status} />
-          </span>
-          <span className="metric-copy">
-            <span className="metric-label">Battery</span>
-            <strong>{formatPercent(status?.battery.soc_pct)}</strong>
-          </span>
-        </div>
-        <div className="metric-tile">
-          <span className="metric-icon metric-icon-size-a">
-            <PowerMetricIcon record={record} />
-          </span>
-          <span className="metric-copy">
-            <span className="metric-label">Power</span>
-            <strong>{powerSourceLabel(record)}</strong>
-          </span>
-        </div>
-      </div>
-
-      <dl className="summary-list">
-        <StatusPair label="Load" value={loadSummary(record)} />
-        <StatusPair label="Profile" value={hardwareCapabilitySummary(record)} />
-        <StatusPair label="Battery" value={batterySummary(record)} />
-        <StatusPair label="Attention" value={attentionSummary(record)} />
-        <StatusPair label="Connection" value={connectionSummary(record)} />
-      </dl>
-
-      <div className="card-footer">
-        <span>
-          {record.target.location} · {timeAgo(record.lastUpdated)}
-        </span>
-        <div>
-          <button
-            className="primary-button small"
-            type="button"
-            aria-label={`Open ${record.target.alias}`}
-            onClick={() => navigate(deviceHref(record.target.deviceId, "overview"))}
+        <div className="fleet-card-state">
+          <span
+            className={`mode-pill ${offline ? "mode-offline" : `mode-${status?.mode ?? "unknown"}`}`}
           >
-            Open
-          </button>
+            {offline ? "OFFLINE" : modeLabel(status?.mode)}
+          </span>
+          <span className={`severity-badge severity-${severity}`}>
+            {severity}
+          </span>
+          {saved ? null : <span className="transport-badge devd">devd record</span>}
         </div>
-      </div>
-    </article>
+
+        <dl className="fleet-card-summary">
+          {(
+            [
+              ["SOC", formatPercent(status?.battery.soc_pct)],
+              ["Source", powerSourceLabel(record)],
+              ["Load", loadSummary(record)],
+              ["Battery", batterySummary(record)],
+              ["Attention", attentionSummary(record)],
+              ["Connection", connectionSummary(record)],
+            ] as const
+          ).map(([label, value]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+
+        <footer className="fleet-card-foot">
+          <span>
+            {channel ? `${channelBadgeLabel(channel)} · ` : ""}
+            {freshness}
+          </span>
+          <button
+            className="secondary-button small"
+            type="button"
+            onClick={() => navigate(href)}
+            aria-label={`Details for ${record.target.alias}`}
+          >
+            Details
+          </button>
+        </footer>
+      </article>
+    </li>
   );
 }
 
@@ -2761,10 +2706,10 @@ export function ConnectPage({
   const visibleDevdMessage = devdFirmwareOverrideMessage ?? devdMessage;
   const devdSummary =
     devdStatus === "checking"
-      ? "Loading device records"
+      ? "checking"
       : devdStatus === "available"
-        ? `${discoveredLogicalDevices.length} devices across ${devdDevices.length} reported channels`
-        : "Not reachable";
+        ? "reachable"
+        : "not reachable";
   const showLanFallback =
     !devdDiscoveryOnly &&
     (runtimeMode === "standalone_no_devd" ||
@@ -2778,13 +2723,23 @@ export function ConnectPage({
   return (
     <section className="page-flow connect-wide">
       <ConnectPageHeading
-        description={
+        description={[
+          devdTarget ? `devd ${devdSummary}` : "no devd target",
+          `${devdDevices.length} ${devdDevices.length === 1 ? "record" : "records"}`,
+          `${records.length} saved`,
+          showFallbackConnectPanels
+            ? serialSupported
+              ? "Web Serial ready"
+              : "Web Serial unavailable"
+            : null,
           devdDiscoveryOnly
-            ? "Use this page to add hardware from current mains-aegis-devd device records. USB devices attach through devd, while LAN devices connect directly to the hardware HTTP API."
-            : runtimeMode === "public_static"
-              ? "This GitHub Pages build connects to LAN devices directly from the browser. Use Chrome 142+ for manual targets or CIDR scans; hosted devd discovery is not assumed here."
-              : "Use this page to add a new device, bind a new USB port, or add a LAN endpoint. When mains-aegis-devd is reachable, current USB CDC and LAN device records appear here automatically."
-        }
+            ? "LAN via devd"
+            : showLanScanPanel
+              ? "LAN direct + CIDR scan"
+              : "LAN direct",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       />
       {devdTarget ? (
       <section
@@ -2793,21 +2748,14 @@ export function ConnectPage({
       >
         <header className="devd-discovery-header">
           <div>
-            <span className="eyebrow">mains-aegis-devd</span>
-            <h3>
-              <Server size={19} /> mains-aegis-devd device records
-            </h3>
-            <p>
-          {devdStatus === "unavailable"
-                ? devdDiscoveryOnly
-                  ? "This hosted UI depends on mains-aegis-devd device records. Restart or reconnect devd to continue."
-                  : "Manual LAN entry is available below because devd cannot be reached."
-                : devdDiscoveryOnly
-                  ? "USB devices attach through devd. LAN devices are reported by devd, then connected directly to the hardware HTTP API."
-                  : publicStaticBuild
-                    ? "This public static build can also point at an explicit devd URL, but LAN direct entry remains available below as the primary browser path."
-                    : "Current USB and LAN device records refresh automatically while this page is open."}
-            </p>
+            <h2>
+              <Server size={18} /> mains-aegis-devd device records
+            </h2>
+            <span className="devd-discovery-facts">
+              {discoveredLogicalDevices.length}{" "}
+              {discoveredLogicalDevices.length === 1 ? "device" : "devices"} ·
+              last refresh {devdLastUpdatedLabel}
+            </span>
           </div>
           <div className="devd-discovery-status">
             <span
@@ -2928,7 +2876,7 @@ export function ConnectPage({
                     {channelBadgeLabel(defaultTransport)}
                   </span>
                   <div>
-                    <h4>{device.displayName}</h4>
+                    <h3>{device.displayName}</h3>
                     <p>{device.endpoint}</p>
                   </div>
                 </div>
@@ -2963,29 +2911,36 @@ export function ConnectPage({
                   ) : primaryChannel ? (
                     <>
                       {needsBindTargetSelection ? (
-                        <label className="devd-bind-target-select">
+                        <div className="devd-bind-target-select">
                           <span>Bind to</span>
-                          <select
-                            aria-label={`Bind USB target for ${device.displayName}`}
-                            value={selectedBindTargetId}
-                            onChange={(event) =>
+                          <Select
+                            value={selectedBindTargetId || undefined}
+                            onValueChange={(value) =>
                               setDevdBindTargets((current) => ({
                                 ...current,
-                                [primaryChannel.id]: event.target.value,
+                                [primaryChannel.id]: value,
                               }))
                             }
                           >
-                            <option value="">Choose saved device</option>
-                            {bindTargetOptions.map((option) => (
-                              <option
-                                key={option.deviceId}
-                                value={option.deviceId}
-                              >
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            <SelectTrigger
+                              aria-label={`Bind USB target for ${device.displayName}`}
+                            >
+                              <SelectValue placeholder="Choose saved device" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {bindTargetOptions.map((option) => (
+                                  <SelectItem
+                                    key={option.deviceId}
+                                    value={option.deviceId}
+                                  >
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        </div>
                       ) : null}
                       <button
                         className="secondary-button small"
@@ -3116,13 +3071,6 @@ export function ConnectPage({
             );
           })}
         </div>
-        <footer className="devd-discovery-footer">
-          <span>Last refresh: {devdLastUpdatedLabel}</span>
-          <span>
-            Events trigger refresh when the HTTP service supports
-            `/api/v1/devices/events`; polling remains active.
-          </span>
-        </footer>
         {visibleDevdMessage?.tone === "error" ? (
           <ConnectionCallout
             id="devd-connect-message"
@@ -3143,14 +3091,14 @@ export function ConnectPage({
           <section className="connect-panel usb-panel">
             <header className="connect-panel-header">
               <div>
-                <h3>
+                <h2>
                   <Usb size={18} /> Web Serial
-                </h3>
-                <p>
+                </h2>
+                <span className="connect-panel-facts">
                   {serialSupported
-                    ? "Browser-local fallback for USB CDC devices when devd is not available"
-                    : "Web Serial unavailable in this browser"}
-                </p>
+                    ? "USB CDC in this browser"
+                    : "not available in this browser"}
+                </span>
               </div>
               <span
                 className={`transport-badge ${serialSupported ? "serial" : "offline"}`}
@@ -3233,16 +3181,16 @@ export function ConnectPage({
           >
             <header className="connect-panel-header">
               <div>
-                <h3>
+                <h2>
                   <Globe2 size={18} /> LAN device API
-                </h3>
-                <p>
+                </h2>
+                <span className="connect-panel-facts">
                   {showLanFallback
                     ? publicStaticBuild
-                      ? "Primary browser-direct LAN path for the public static build"
-                      : "Fallback for direct hardware HTTP/SSE when devd is unreachable"
-                    : "Hidden during devd-backed discovery"}
-                </p>
+                      ? "browser-direct, primary path"
+                      : "direct HTTP/SSE fallback"
+                    : "handled by devd"}
+                </span>
               </div>
               <span
                 className={`transport-badge ${showLanFallback ? "http" : "offline"}`}
@@ -3341,8 +3289,7 @@ export function ConnectPage({
               <div className="lan-standby-note">
                 <Server size={16} />
                 <span>
-                  devd is handling LAN discovery. Manual entry stays disabled to
-                  avoid duplicate targets.
+                  devd handles LAN discovery; manual entry stays disabled.
                 </span>
               </div>
             )}
@@ -3351,12 +3298,12 @@ export function ConnectPage({
             <section className="connect-panel lan-scan-panel">
               <header className="connect-panel-header">
                 <div>
-                  <h3>
+                  <h2>
                     <Search size={18} /> CIDR scan
-                  </h3>
-                  <p>
-                    Manually scan one IPv4 subnet from this browser. Results stay local to this session until you explicitly add a device.
-                  </p>
+                  </h2>
+                  <span className="connect-panel-facts">
+                    2-256 hosts · results stay in this session
+                  </span>
                 </div>
                 <span className="transport-badge adapter">manual</span>
               </header>
@@ -3411,7 +3358,7 @@ export function ConnectPage({
                     <div className="devd-device-main">
                       <span className="transport-badge http">LAN</span>
                       <div>
-                        <h4>{candidate.alias}</h4>
+                        <h3>{candidate.alias}</h3>
                         <div className="devd-device-endpoints">
                           {candidate.endpoints.map((endpoint) => (
                             <p key={endpoint} title={endpoint}>
@@ -3476,6 +3423,15 @@ export function ConnectPage({
         </div>
       ) : null}
 
+      <header className="connect-panel-header">
+        <div>
+          <h2>Saved devices</h2>
+          <span className="connect-panel-facts">
+            {records.length} {records.length === 1 ? "device" : "devices"} in this
+            browser
+          </span>
+        </div>
+      </header>
       <div className="table-list">
         {records.map((record) => (
           <div className="table-row" key={record.target.deviceId}>
@@ -3494,6 +3450,14 @@ export function ConnectPage({
               ) : null}
             </button>
             <div className="row-actions">
+              <button
+                className="secondary-button small"
+                type="button"
+                onClick={() => navigate(deviceDefaultHref(record))}
+                aria-label={`Open ${record.target.alias} page`}
+              >
+                Open
+              </button>
               <ConnectionBadges record={record} />
               {availableRecordChannels(record).length > 1
                 ? (() => {
@@ -3904,100 +3868,478 @@ function manualChargeControlFeedback(
   return errorFeedback(error);
 }
 
-function DeviceOverviewPage({ record }: { record: DeviceRecord }) {
+type OverviewAttentionItem = {
+  key: string;
+  title: string;
+  detail: string;
+  href: string;
+  tone: "warning" | "critical";
+};
+
+function overviewAttentionItems(
+  record: DeviceRecord,
+  snapshot: ActiveAlertsSnapshot | null,
+): OverviewAttentionItem[] {
+  const items: OverviewAttentionItem[] = [];
+  const alerts = [...(snapshot?.alerts ?? [])].sort(
+    (left, right) =>
+      (left.severity === "critical" ? 0 : 1) -
+      (right.severity === "critical" ? 0 : 1),
+  );
+  const primary = alerts[0];
+  if (primary) {
+    const copy = alertCopy[primary.alert_id];
+    items.push({
+      key: `alert:${primary.alert_id}:${primary.instance_id}`,
+      title: copy?.title ?? primary.alert_id,
+      detail: primary.summary ?? copy?.summary ?? "",
+      href: deviceSectionHref(record, "alerts"),
+      tone: primary.severity,
+    });
+  }
+  const issue = record.status?.battery.issue_detail;
+  if (issue) {
+    const guidance = batteryIssueGuidance(issue, record.status);
+    items.push({
+      key: `issue:${issue}`,
+      title: guidance.title,
+      detail: guidance.cause,
+      href: `${deviceSectionHref(record, "battery")}#issue-detail`,
+      tone: "warning",
+    });
+  }
+  return items;
+}
+
+function overviewInputSourceLabel(
+  status: UpsStatus | null | undefined,
+): string {
+  switch (status?.input.source) {
+    case "dcin":
+      return "DCIN";
+    case "usbc":
+      return "USB-C";
+    case "auto":
+      return "Auto input";
+    case "unknown":
+      return "Unknown input";
+    default:
+      return status?.input.source ?? "--";
+  }
+}
+
+function overviewLoadWord(record: DeviceRecord): string {
+  if (record.connectionState === "offline") return "Unknown";
+  if (!record.status) return "Unknown";
+  const load = loadSummary(record);
+  if (load === "Powered") return "Both outputs live";
+  if (load === "Partially powered") return "One output live";
+  if (load === "Not powered") return "Output off";
+  return "Unknown";
+}
+
+function overviewOutputPowerW10(
+  status: UpsStatus | null | undefined,
+): number | null {
+  if (!status) return null;
+  let totalW10 = 0;
+  let seen = false;
+  for (const channel of [status.output.out_a, status.output.out_b]) {
+    if (!channel.enabled) continue;
+    if (
+      typeof channel.vbus_mv !== "number" ||
+      typeof channel.iout_ma !== "number"
+    ) {
+      continue;
+    }
+    totalW10 += Math.round(
+      (channel.vbus_mv * Math.abs(channel.iout_ma)) / 100_000,
+    );
+    seen = true;
+  }
+  return seen ? totalW10 : null;
+}
+
+function overviewBackupWord(status: UpsStatus | null | undefined): string {
+  if (!status) return "Unknown";
+  if (status.battery.no_battery) return "No pack";
+  if (status.battery.discharge_ready === false) return "Not ready";
+  const soc = status.battery.soc_pct;
+  if (typeof soc !== "number") return "Unknown";
+  return soc < 25 ? "Low" : "Ready";
+}
+
+function overviewAlertSoundWord(alerts: ActiveAlert[]): string {
+  if (alerts.length === 0) return "—";
+  if (alerts.some((alert) => alert.sound_state === "audible")) return "Audible";
+  if (alerts.every((alert) => alert.sound_state === "muted")) return "Muted";
+  return "Silent";
+}
+
+function overviewSessionText(record: DeviceRecord): string {
+  const summary = record.chargeControlDetail?.summary;
+  const snapshot = record.status?.charge_control;
+  if (summary?.manual_active) {
+    const remaining = formatRemainingMinutes(summary.remaining_minutes);
+    return `Manual charging${summary.takeover ? " (takeover)" : ""}${
+      remaining === "--" ? "" : ` - ${remaining} left`
+    }`;
+  }
+  if (snapshot?.stop_inhibit || summary?.stop_inhibit) {
+    return "Manual stop latched";
+  }
+  const mode = summary?.mode ?? snapshot?.mode ?? "auto";
+  return `${mode} charging`;
+}
+
+type OverviewTone = "ok" | "warning" | "critical" | "info" | "offline" | "neutral";
+
+type OverviewReadout = {
+  label: string;
+  value: string;
+  tone?: OverviewTone;
+};
+
+type OverviewReadoutGroup = {
+  key: string;
+  title: string;
+  rows: OverviewReadout[];
+  tone: OverviewTone;
+  href: string;
+};
+
+type PowerPathNode = {
+  key: "input" | "charger" | "output" | "battery";
+  label: string;
+  value: string;
+  detail: string;
+  state: string;
+  tone: OverviewTone;
+  href: string;
+};
+
+function overviewVerdictWord(record: DeviceRecord): string {
   const status = record.status;
-  const batteryIssue = status?.battery.issue_detail;
-  const externalInput = inputSourceSummary(status);
-  const batteryGuidance = batteryIssue
-    ? batteryIssueGuidance(batteryIssue, status)
-    : null;
+  if (record.connectionState === "offline") return "Offline";
+  if (!status) return "Waiting for data";
+  if (status.mode === "fault") return "Output blocked";
+  if (status.battery.no_battery || status.battery.discharge_ready === false) {
+    return "No backup";
+  }
+  if (status.mode === "backup") return "On battery";
+  if (status.output.active === "none") return "Output off";
+  return "Load protected";
+}
+
+function overviewPowerPath(record: DeviceRecord): PowerPathNode[] {
+  const status = record.status;
+  const offline = record.connectionState === "offline";
+  const mainsPresent = status?.input.mains_present;
+  const chargeAllowed = status?.charger.allow_charge;
+  const outputLive =
+    status?.output.active === "both"
+      ? "Both live"
+      : status?.output.active === "out_a" || status?.output.active === "out_b"
+        ? "One live"
+        : "Off";
+  const soc = status?.battery.soc_pct;
+  return [
+    {
+      key: "input",
+      label: "Mains input",
+      value: overviewInputSourceLabel(status),
+      detail: `${formatVoltage(status?.input.input_vbus_mv)} · ${formatCurrent(
+        status?.input.input_ibus_ma,
+      )}`,
+      state: offline ? "unknown" : mainsPresent === false ? "absent" : "present",
+      tone: offline ? "offline" : mainsPresent === false ? "warning" : "ok",
+      href: deviceSectionHref(record, "power"),
+    },
+    {
+      key: "charger",
+      label: "Charger",
+      value: status?.charger.state ?? "—",
+      detail: chargeAllowed
+        ? `${formatCurrent(status?.charger.ichg_ma)} into pack`
+        : "charge path closed",
+      state: chargeAllowed ? "charging" : "blocked",
+      tone: chargeAllowed ? "ok" : "warning",
+      href: deviceSectionHref(record, "power"),
+    },
+    {
+      key: "output",
+      label: "Load outputs",
+      value: outputLive,
+      detail: formatPowerWatts(overviewOutputPowerW10(status)),
+      state: outputLive === "Off" ? "not supplying" : "supplying",
+      tone:
+        status?.output.active === "none" ? "warning" : status?.mode === "backup" ? "info" : "ok",
+      href: deviceSectionHref(record, "power"),
+    },
+    {
+      key: "battery",
+      label: "Battery",
+      value: formatPercent(soc),
+      detail: `${formatVoltage(status?.battery.pack_mv)} · ${formatCurrent(
+        status?.battery.current_ma,
+      )}`,
+      state: overviewBackupWord(status).toLowerCase(),
+      tone: offline
+        ? "offline"
+        : status?.battery.no_battery || status?.battery.discharge_ready === false
+          ? "critical"
+          : typeof soc === "number" && soc < 25
+            ? "warning"
+            : "ok",
+      href: deviceSectionHref(record, "battery"),
+    },
+  ];
+}
+
+function overviewReadoutGroups(
+  record: DeviceRecord,
+  alerts?: ActiveAlertsViewState,
+): OverviewReadoutGroup[] {
+  const status = record.status;
+  const soc = status?.battery.soc_pct;
+  const alertList = alerts?.snapshot?.alerts ?? [];
+  const criticalAlerts = alertList.filter(
+    (alert) => alert.severity === "critical",
+  ).length;
+  const warningAlerts = alertList.length - criticalAlerts;
+  const thermalMax = maxTemp(status);
+  const thermalHot =
+    status?.thermal.tmp_a_state === "hot" || status?.thermal.tmp_b_state === "hot";
+  const thermalWarm =
+    status?.thermal.tmp_a_state === "warm" || status?.thermal.tmp_b_state === "warm";
+  const powerTone: OverviewTone =
+    record.connectionState === "offline"
+      ? "offline"
+      : status?.output.active === "none"
+        ? "warning"
+        : status?.mode === "backup"
+          ? "info"
+          : "ok";
+  const batteryTone: OverviewTone =
+    status?.battery.no_battery || status?.battery.discharge_ready === false
+      ? "critical"
+      : typeof soc === "number" && soc < 25
+        ? "warning"
+        : "ok";
+  const alertTone: OverviewTone = alerts?.error
+    ? "warning"
+    : criticalAlerts > 0
+      ? "critical"
+      : warningAlerts > 0
+        ? "warning"
+        : alerts?.snapshot
+          ? "ok"
+          : "neutral";
+  return [
+    {
+      key: "battery",
+      title: "Battery",
+      tone: batteryTone,
+      href: deviceSectionHref(record, "battery"),
+      rows: [
+        { label: "State of charge", value: formatPercent(soc) },
+        { label: "Pack", value: formatVoltage(status?.battery.pack_mv) },
+        {
+          label: "Current",
+          value: formatCurrent(status?.battery.current_ma),
+        },
+        { label: "Backup", value: overviewBackupWord(status), tone: batteryTone },
+      ],
+    },
+    {
+      key: "alerts",
+      title: "Alerts",
+      tone: alertTone,
+      href: deviceSectionHref(record, "alerts"),
+      rows: [
+        {
+          label: "Active",
+          value: alerts?.error
+            ? "Unavailable"
+            : alerts?.snapshot
+              ? String(alertList.length)
+              : "—",
+          tone: alertTone,
+        },
+        { label: "Critical", value: String(criticalAlerts) },
+        { label: "Warning", value: String(warningAlerts) },
+        { label: "Sound", value: overviewAlertSoundWord(alertList) },
+      ],
+    },
+    {
+      key: "thermal",
+      title: "Thermal",
+      tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
+      href: deviceSectionHref(record, "thermal"),
+      rows: [
+        {
+          label: "TMP A",
+          value: `${formatTemp(status?.thermal.tmp_a_c)} · ${status?.thermal.tmp_a_state ?? "—"}`,
+        },
+        {
+          label: "TMP B",
+          value: `${formatTemp(status?.thermal.tmp_b_c)} · ${status?.thermal.tmp_b_state ?? "—"}`,
+        },
+        {
+          label: "Peak",
+          value: formatTemp(thermalMax),
+          tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
+        },
+      ],
+    },
+  ];
+}
+
+function OverviewGroupSection({ group }: { group: OverviewReadoutGroup }) {
   return (
-    <section className="page-flow" data-evidence-target="device-overview">
-      {batteryIssue ? (
-        <aside className="overview-health-callout" role="alert">
-          <AlertTriangle size={20} aria-hidden="true" />
-          <div>
-            <strong>{batteryGuidance?.title}</strong>
-            <p>{batteryGuidance?.cause}</p>
-            <p className="overview-health-impact">
-              <b>Impact:</b> {batteryGuidance?.impact}
-            </p>
+    <section className="overview-group" key={group.key}>
+      <h2 className="overview-group-title">
+        <a
+          href={withBasePath(group.href)}
+          onClick={(event) => {
+            event.preventDefault();
+            navigate(group.href);
+          }}
+        >
+          {group.title}
+        </a>
+        <ChevronRight size={14} aria-hidden="true" className="overview-group-chevron" />
+      </h2>
+      <dl className="overview-rows">
+        {group.rows.map((row) => (
+          <div
+            className={`overview-row${row.tone && row.tone !== "neutral" ? ` tone-${row.tone}` : ""}`}
+            key={row.label}
+          >
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
           </div>
-          <a href={`${deviceSectionHref(record, "battery")}#issue-detail`}>Open battery details</a>
-        </aside>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function DeviceOverviewPage({
+  record,
+  alerts,
+}: {
+  record: DeviceRecord;
+  alerts?: ActiveAlertsViewState;
+}) {
+  const attention = overviewAttentionItems(record, alerts?.snapshot ?? null);
+  const groups = overviewReadoutGroups(record, alerts);
+  const path = overviewPowerPath(record);
+  const hardwareCapability = resolveUpsHardwareCapability(record);
+  const hostProfile = record.status?.host?.power_profile ?? null;
+  const tools = [
+    { id: "power", label: "Power" },
+    { id: "settings", label: "Settings" },
+    { id: "device", label: "Device" },
+    { id: "firmware", label: "Firmware" },
+    { id: "api", label: "API & console" },
+  ] as const;
+  return (
+    <section className="page-flow device-overview" data-evidence-target="device-overview">
+      <section className="power-path" aria-label="Power path">
+        {path.map((node, index) => (
+          <Fragment key={node.key}>
+            {index > 0 ? (
+              <span
+                className={`power-path-link${node.tone === "warning" || node.tone === "critical" ? " is-broken" : ""}`}
+                aria-hidden="true"
+              >
+                <ChevronRight size={16} />
+              </span>
+            ) : null}
+            <a
+              className={`power-path-node tone-${node.tone}`}
+              href={withBasePath(node.href)}
+              onClick={(event) => {
+                event.preventDefault();
+                navigate(node.href);
+              }}
+            >
+              <span className="power-path-label">{node.label}</span>
+              <strong className="power-path-value">{node.value}</strong>
+              <span className="power-path-detail">{node.detail}</span>
+              <span className="power-path-state">{node.state}</span>
+            </a>
+          </Fragment>
+        ))}
+      </section>
+
+      {attention.length > 0 ? (
+        <section
+          className="overview-attention"
+          data-evidence-target="device-overview-attention"
+        >
+          <h2>Needs attention</h2>
+          <ul>
+            {attention.map((item) => (
+              <li key={item.key}>
+                <a
+                  className={`attention-row tone-${item.tone}`}
+                  href={withBasePath(item.href)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate(item.href);
+                  }}
+                >
+                  <span className="attention-row-mark">
+                    <AlertTriangle size={18} aria-hidden="true" />
+                  </span>
+                  <span className="attention-row-copy">
+                    <strong>{item.title}</strong>
+                    <span>{item.detail}</span>
+                  </span>
+                  <span className="attention-row-go" aria-hidden="true">
+                    Open
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
-      <div className="overview-source-summary">
-        <div>
-          <span className="eyebrow">Current power path</span>
-          <strong>{externalInput.title}</strong>
-          <span>{externalInput.detail}</span>
-        </div>
-        <div className="overview-source-metrics">
-          <MetricLine label="VBUS" value={formatVoltage(status?.input.input_vbus_mv)} />
-          <MetricLine label="Battery" value={formatCurrent(status?.battery.current_ma)} />
-        </div>
+
+      <div className="overview-groups">
+        {groups.map((group) => (
+          <OverviewGroupSection key={group.key} group={group} />
+        ))}
       </div>
-      <div className="detail-grid">
-        <InfoPanel title="Input" icon={PlugZap}>
-          <MetricLine
-            label="External input"
-            value={externalInput.title}
-          />
-          <MetricLine
-            label="VBUS"
-            value={formatVoltage(status?.input.input_vbus_mv)}
-          />
-          <MetricLine
-            label="IBUS"
-            value={formatCurrent(status?.input.input_ibus_ma)}
-          />
-        </InfoPanel>
-        <InfoPanel title="Battery health" icon={BatteryCharging}>
-          <MetricLine
-            label="SOC"
-            value={formatPercent(status?.battery.soc_pct)}
-          />
-          <MetricLine
-            label="Pack"
-            value={formatVoltage(status?.battery.pack_mv)}
-          />
-          <MetricLine
-            label="Ready"
-            value={boolLabel(status?.battery.discharge_ready, "yes", "no")}
-          />
-          <MetricLine label="Charge" value={status?.charger.allow_charge ? "allowed" : "blocked"} />
-          <p id="issue-detail" className="panel-note battery-issue-summary">
-            {batteryGuidance ? (
-              <>
-                <strong>{batteryGuidance.title}</strong>
-                <span>{batteryGuidance.cause}</span>
-              </>
-            ) : "No active battery protection reported."}
-          </p>
-        </InfoPanel>
-        <InfoPanel title="Outputs" icon={Cable}>
-          <MetricLine label="Active" value={status?.output.active ?? "--"} />
-          <MetricLine
-            label="OUT A"
-            value={channelLabel(status?.output.out_a)}
-          />
-          <MetricLine
-            label="OUT B"
-            value={channelLabel(status?.output.out_b)}
-          />
-        </InfoPanel>
-        <InfoPanel title="Thermal" icon={Thermometer}>
-          <MetricLine
-            label="TMP A"
-            value={`${formatTemp(status?.thermal.tmp_a_c)} / ${status?.thermal.tmp_a_state ?? "--"}`}
-          />
-          <MetricLine
-            label="TMP B"
-            value={`${formatTemp(status?.thermal.tmp_b_c)} / ${status?.thermal.tmp_b_state ?? "--"}`}
-          />
-          <MetricLine label="Max" value={formatTemp(maxTemp(status))} />
-        </InfoPanel>
-      </div>
+
+      <footer className="overview-footer">
+        <nav className="overview-tools" aria-label="Device tools">
+          {tools.map((tool) => {
+            const href = deviceSectionHref(record, tool.id);
+            return (
+              <a
+                key={tool.id}
+                href={withBasePath(href)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(href);
+                }}
+              >
+                {tool.label}
+              </a>
+            );
+          })}
+        </nav>
+        <p className="overview-facts">
+          {overviewSessionText(record)}
+          {hostProfile ? ` · host ${hostProfile}` : ""}
+          {` · ${hardwareCapabilityHeadline(hardwareCapability)} · firmware ${
+            record.identity?.firmware.package_version ?? "unknown"
+          }`}
+        </p>
+      </footer>
     </section>
   );
 }
@@ -4824,6 +5166,271 @@ function alertErrorMessage(cause: unknown): string {
   return `${envelope.code}: ${envelope.message}`;
 }
 
+type PowerFlowStage = {
+  label: string;
+  value: string;
+  unit: string;
+  sub?: string;
+  state: string;
+  tone: OverviewTone;
+  meterPercent?: number;
+  meterTone?: OverviewTone;
+};
+
+/* "19.24 V" reads as a value and its unit, so a stage can size them apart. */
+function splitReading(formatted: string): { value: string; unit: string } {
+  const match = formatted.match(/^(-?[\d.,]+)\s*(.*)$/);
+  return match
+    ? { value: match[1] ?? formatted, unit: match[2] ?? "" }
+    : { value: formatted, unit: "" };
+}
+
+function PowerFlowCell({
+  stage,
+  className = "power-flow-stage",
+}: {
+  stage: PowerFlowStage;
+  className?: string;
+}) {
+  return (
+    <div className={`${className} tone-${stage.tone}`}>
+      <span className="power-flow-label">{stage.label}</span>
+      <span className="power-flow-reading">
+        {stage.value}
+        {stage.unit ? <small>{stage.unit}</small> : null}
+      </span>
+      {stage.sub ? <span className="power-flow-sub">{stage.sub}</span> : null}
+      {typeof stage.meterPercent === "number" ? (
+        <span
+          className="power-pressure-bar"
+          aria-label={`${stage.label} ${stage.meterPercent}%`}
+        >
+          <span
+            className={`power-pressure-fill power-pressure-fill-${stage.meterTone ?? stage.tone}`}
+            style={{ width: `${stage.meterPercent}%` }}
+          />
+        </span>
+      ) : null}
+      <span className="power-flow-state">{stage.state}</span>
+    </div>
+  );
+}
+
+/* The page is this diagram. Stages read left to right; the connector between
+ * two of them carries whatever crosses that boundary, so the row is the
+ * argument rather than three numbers sitting near each other. */
+function PowerFlow({
+  variant,
+  stages,
+  edges,
+  branches,
+  footer,
+}: {
+  variant: "serial" | "pair";
+  stages: PowerFlowStage[];
+  edges: { value: string; broken: boolean }[];
+  branches?: PowerFlowStage[];
+  footer?: ReactNode;
+}) {
+  return (
+    <>
+      <section className={`power-flow is-${variant}`} aria-label="Power path">
+        {stages.map((stage, index) => (
+          <Fragment key={stage.label}>
+            {index > 0 ? (
+              <div
+                className={`power-flow-edge${edges[index - 1]?.broken ? " is-broken" : ""}`}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+                <span className="power-flow-sub">{edges[index - 1]?.value}</span>
+              </div>
+            ) : null}
+            <PowerFlowCell stage={stage} />
+          </Fragment>
+        ))}
+      </section>
+      {branches?.length ? (
+        <section className="power-flow-branches" aria-label="Output branches">
+          {branches.map((branch) => (
+            <PowerFlowCell
+              key={branch.label}
+              stage={branch}
+              className="power-flow-branch"
+            />
+          ))}
+          {footer}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function StateChip({ word, tone }: { word: string; tone: OverviewTone }) {
+  return <span className={`severity-badge severity-${tone}`}>{word}</span>;
+}
+
+/* A measured quantity is drawn against its threshold, not printed as a pair. */
+function Meter({
+  label,
+  value,
+  percent,
+  tone,
+  thresholdPercent,
+  caption,
+}: {
+  label: string;
+  value: string;
+  percent: number;
+  tone: OverviewTone;
+  thresholdPercent?: number;
+  caption?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  return (
+    <div className="power-meter">
+      <div className="power-meter-head">
+        <span className="power-meter-label">{label}</span>
+        <span className="power-meter-value">{value}</span>
+      </div>
+      <div className="power-meter-track">
+        <span
+          className={`power-meter-fill tone-${tone}`}
+          style={{ width: `${clamped}%` }}
+        />
+        {typeof thresholdPercent === "number" ? (
+          <span
+            className="power-meter-tick"
+            style={{ insetInlineStart: `${Math.max(0, Math.min(100, thresholdPercent))}%` }}
+          />
+        ) : null}
+      </div>
+      {caption ? <span className="power-meter-caption">{caption}</span> : null}
+    </div>
+  );
+}
+
+/* Policy, actual and hard limit share one axis, so the gap is visible. */
+function ChargeScale({
+  policyMa,
+  actualMa,
+}: {
+  policyMa: number | null | undefined;
+  actualMa: number | null | undefined;
+}) {
+  const policy = policyMa ?? 0;
+  const actual = actualMa ?? 0;
+  const max = Math.max(policy, actual, 1) * 1.12;
+  const pct = (value: number) => Math.max(0, Math.min(100, (value / max) * 100));
+  return (
+    <div className="power-scale">
+      <div className="power-scale-track">
+        <span className="power-scale-fill" style={{ width: `${pct(actual)}%` }} />
+        <span className="power-scale-marker" style={{ insetInlineStart: `${pct(policy)}%` }} />
+      </div>
+      <div className="power-scale-legend">
+        <span>
+          policy <b>{formatCurrent(policyMa)}</b>
+        </span>
+        <span>
+          actual <b>{formatCurrent(actualMa)}</b>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* States that gate one another read as a chain. */
+function Chain({
+  steps,
+}: {
+  steps: { label: string; value: string; tone: OverviewTone }[];
+}) {
+  return (
+    <div className="power-chain">
+      {steps.map((step, index) => (
+        <span className="power-chain-step" key={step.label}>
+          {index > 0 ? (
+            <ChevronRight size={14} className="power-chain-arrow" aria-hidden="true" />
+          ) : null}
+          {step.label}
+          <StateChip word={step.value} tone={step.tone} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/* Readiness is one node of the manual-charge machine: its state plus the
+ * transition that is available now. The parts it is built from (state, next
+ * action, loop guard, remaining) are decomposed in the tooltip. */
+function ReadinessState({
+  stateWord,
+  tone,
+  actionWord,
+  guardWord,
+  remaining,
+}: {
+  stateWord: string;
+  tone: OverviewTone;
+  actionWord: string;
+  guardWord: string;
+  remaining: string | null;
+}) {
+  const tipId = useId();
+  const transition =
+    actionWord === "start"
+      ? "start available"
+      : actionWord === "stop"
+        ? "stop available"
+        : actionWord === "confirm loop"
+          ? "confirm loop needed"
+          : "no action";
+  return (
+    <span className="power-state" tabIndex={0} aria-describedby={tipId}>
+      <span className={`severity-badge severity-${tone}`}>{stateWord}</span>
+      <span className="power-state-transition">{transition}</span>
+      <span className="power-state-tip" role="tooltip" id={tipId}>
+        <span>
+          <b>state</b>
+          {stateWord}
+        </span>
+        <span>
+          <b>next action</b>
+          {actionWord}
+        </span>
+        <span>
+          <b>loop guard</b>
+          {guardWord}
+        </span>
+        {remaining ? (
+          <span>
+            <b>remaining</b>
+            {remaining}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+/* Evidence is a health row: a dot and the fact it proves. */
+function HealthRow({
+  items,
+}: {
+  items: { label: string; value: string; tone: OverviewTone }[];
+}) {
+  return (
+    <section className="power-health" aria-label="Direct evidence">
+      {items.map((item) => (
+        <span className="power-health-item" key={item.label}>
+          <span className={`power-health-dot tone-${item.tone}`} aria-hidden="true" />
+          {item.label} <strong>{item.value}</strong>
+        </span>
+      ))}
+    </section>
+  );
+}
+
 function PowerPage({ record }: { record: DeviceRecord }) {
   const {
     setManualChargePrefs,
@@ -4968,56 +5575,55 @@ function PowerPage({ record }: { record: DeviceRecord }) {
   const chargeControlTone = chargeControlSeverity(liveDetail);
   const chargeControlLoading = liveDetail == null;
   const requestDetail = previewDetail ?? liveDetail;
-  const currentReason =
-    liveDetail?.readiness.block?.message ??
-    powerReasonLabel(liveDetail?.summary.last_stop_reason);
   const directEvidence = chargeControlEvidenceText(liveDetail);
   const directEvidenceEntries = chargeControlEvidenceEntries(liveDetail);
+  /* A bare number in the evidence array is a raw register code, not a health
+   * fact; the same quantity is shown decoded in the preset line. */
+  const directEvidenceItems = directEvidenceEntries
+    .filter((entry) => !/^-?\d+$/.test(String(entry.value ?? "").trim()))
+    .map((entry) => ({
+      label: entry.label,
+      value: chargeControlEvidenceValue(entry.value),
+      tone: "ok" as OverviewTone,
+    }));
   const chargeCurrentSource = chargePowerPathLabel(
     liveDetail?.telemetry.input_source ?? status?.input.source,
   );
   const chargeBoundPath = chargeControlPathLabel(liveDetail);
-  const chargePolicyTarget = formatCurrent(
-    liveDetail?.telemetry.policy_target_ichg_ma,
-  );
-  const chargeInputLimitSummary = liveDetail?.telemetry.input_limit_summary ?? "--";
-  const chargeIbatActual = formatCurrent(liveDetail?.telemetry.ibat_actual_ma);
-  const chargeLoopLabel = chargeControlLoopLabel(liveDetail);
-  const controlDetailEntries = [
+  /* The collapsed trigger states the limit that is binding now: the input cap
+   * while input pressure is limiting, otherwise the output cap. */
+  const inputCurrentLimited = status?.input.pressure_state === "limited";
+  const presetHeadline = inputCurrentLimited
+    ? {
+        value: liveDetail?.telemetry.input_limit_summary ?? "--",
+        role: "input limit",
+      }
+    : {
+        value: liveDetail?.telemetry.output_limit_summary ?? "--",
+        role: "output limit",
+      };
+  /* Setpoints grouped by the domain they constrain; each entry is a reading
+   * with its role underneath, not a label/value row. */
+  const presetGroups = [
     {
-      label: "Target voltage",
-      value: formatVoltage(liveDetail?.telemetry.target_voltage_mv),
+      label: "Voltage",
+      items: [
+        { role: "target", value: formatVoltage(liveDetail?.telemetry.target_voltage_mv) },
+        { role: "VINDPM", value: formatVoltage(liveDetail?.telemetry.vindpm_mv) },
+      ],
     },
     {
-      label: "Input limit",
-      value: liveDetail?.telemetry.input_limit_summary ?? "--",
+      label: "Input",
+      items: [
+        { role: "limit", value: liveDetail?.telemetry.input_limit_summary ?? "--" },
+        { role: "IINDPM", value: formatCurrent(liveDetail?.telemetry.iindpm_ma) },
+      ],
     },
     {
-      label: "Output limit",
-      value: liveDetail?.telemetry.output_limit_summary ?? "--",
-    },
-    {
-      label: "VINDPM",
-      value: formatVoltage(liveDetail?.telemetry.vindpm_mv),
-    },
-    {
-      label: "IINDPM",
-      value: formatCurrent(liveDetail?.telemetry.iindpm_ma),
-    },
-    {
-      label: "Output power",
-      value: formatPowerWatts(liveDetail?.telemetry.output_power_w10),
-    },
-  ];
-  const readinessEntries = [
-    { label: "Current reason", value: currentReason },
-    {
-      label: "Loop avoid",
-      value: chargeControlLoopLabel(liveDetail),
-    },
-    {
-      label: "Remaining",
-      value: formatRemainingMinutes(liveDetail?.summary.remaining_minutes),
+      label: "Output",
+      items: [
+        { role: "limit", value: liveDetail?.telemetry.output_limit_summary ?? "--" },
+      ],
     },
   ];
 
@@ -5097,317 +5703,374 @@ function PowerPage({ record }: { record: DeviceRecord }) {
     }
   }
 
+  const readinessState = liveDetail?.readiness.state ?? "unknown";
+  const readinessWord =
+    readinessState === "ready"
+      ? "startable now"
+      : readinessState === "blocked"
+        ? "blocked"
+        : readinessState === "running"
+          ? "session active"
+          : readinessState === "confirm_required"
+            ? "needs confirm"
+            : readinessState;
+  const readinessTone: OverviewTone =
+    readinessState === "blocked"
+      ? "critical"
+      : readinessState === "confirm_required"
+        ? "warning"
+        : readinessState === "ready" ||
+            readinessState === "running" ||
+            readinessState === "idle"
+          ? "ok"
+          : "info";
+
+  /* The band states a blocker or a held session; the generic "ready"
+   * reassurance is carried by the chain's own state word. */
+  const readinessNote =
+    liveDetail?.readiness.block?.message ??
+    (readinessState === "blocked" ||
+    readinessState === "confirm_required" ||
+    readinessState === "running"
+      ? chargeControlReadinessHint(liveDetail)
+      : null);
+
+  const plannedPath = liveDetail?.readiness.planned_path;
+  const requestedPathLabel = chargePowerPathLabel(plannedPath?.requested);
+  const pathDiffers = requestedPathLabel !== chargeBoundPath;
+  const readinessActionWord =
+    liveDetail?.readiness.action === "confirm_loop"
+      ? "confirm loop"
+      : (liveDetail?.readiness.action ?? "--");
+  const telemetryFresh =
+    liveDetail?.telemetry.power_telemetry_fresh ??
+    status?.charge_control?.power_telemetry_fresh ??
+    null;
+
+  const chargingStages: PowerFlowStage[] = [
+    {
+      label: "Mains input",
+      ...splitReading(formatVoltage(resolvePreTpsVinMv(status?.input))),
+      state: pressureState.toLowerCase(),
+      tone: pressureSeverity,
+      meterPercent: pressureScore,
+      meterTone: pressureSeverity,
+    },
+    {
+      label: "Charger",
+      ...splitReading(formatCurrent(status?.charger.ichg_ma)),
+      sub: `limit ${formatCurrent(status?.charger.limit_threshold_ma)}`,
+      state: status?.charger.limit_active ? "limited" : "tracking",
+      tone: status?.charger.limit_active ? "warning" : "ok",
+    },
+    {
+      label: "Pack",
+      ...splitReading(formatVoltage(status?.battery.pack_mv)),
+      sub: formatPercent(status?.battery.soc_pct),
+      state: status?.charger.allow_charge ? "charging" : "idle",
+      tone: record.connectionState === "offline" ? "offline" : "ok",
+    },
+  ];
+
+  const chargingEdges = [
+    {
+      value: formatCurrent(status?.input.vin_iin_ma),
+      broken: pressureSeverity === "warning" || pressureSeverity === "critical",
+    },
+    {
+      /* The boundary carries what enters the next stage (pack current), not
+       * the charger's own output reading printed a second time. */
+      value: formatCurrent(status?.charger.ibat_ma),
+      broken: Boolean(status?.charger.limit_active),
+    },
+  ];
+
+  const outputWatts =
+    ((status?.output.out_a.iout_ma ?? 0) * (status?.output.out_a.vbus_mv ?? 0) +
+      (status?.output.out_b.iout_ma ?? 0) * (status?.output.out_b.vbus_mv ?? 0)) /
+    1_000_000;
+
+  const dischargingStages: PowerFlowStage[] = [
+    {
+      label: "DC IN",
+      ...splitReading(formatVoltage(resolvePreTpsVinMv(status?.input))),
+      sub: `TPS ${powerThresholdSummary(tpsTotalIoutMa, tpsLimitThresholdMa)}`,
+      state: pressureState.toLowerCase(),
+      tone: pressureSeverity,
+      meterPercent: pressureScore,
+      meterTone: pressureSeverity,
+    },
+    {
+      label: "Outputs",
+      ...splitReading(formatPowerWatts(outputWatts)),
+      sub: `gate ${status?.output.gate_reason ?? "none"}`,
+      state: status?.output.active === "none" ? "off" : "live",
+      tone: status?.output.active === "none" ? "offline" : "ok",
+    },
+  ];
+
+  const dischargingEdges = [
+    { value: `recoverable ${status?.output.recoverable ?? "--"}`, broken: false },
+  ];
+
+  const outputBranches: PowerFlowStage[] = [
+    {
+      label: "OUT A",
+      ...splitReading(formatVoltage(status?.output.out_a.vbus_mv)),
+      sub: formatCurrent(status?.output.out_a.iout_ma),
+      state: status?.output.out_a.enabled
+        ? (status?.output.out_a.state ?? "enabled")
+        : "disabled",
+      tone: status?.output.out_a.enabled ? "ok" : "offline",
+    },
+    {
+      label: "OUT B",
+      ...splitReading(formatVoltage(status?.output.out_b.vbus_mv)),
+      sub: formatCurrent(status?.output.out_b.iout_ma),
+      state: status?.output.out_b.enabled
+        ? (status?.output.out_b.state ?? "enabled")
+        : "disabled",
+      tone: status?.output.out_b.enabled ? "ok" : "offline",
+    },
+  ];
+
   return (
     <section className="page-flow">
       <section className="power-domain-section" data-evidence-target="power-charging">
-        <div className="power-domain-header">
-          <span className="power-domain-icon">
-            <BatteryCharging size={18} />
-          </span>
-          <div>
-            <h2>Charging</h2>
-            <p>
-              Manual and automatic charge control, selected input path, source
-              pressure, and charger runtime.
-            </p>
+        <header className="power-section-head">
+          <h2>Charging</h2>
+        </header>
+
+        <PowerFlow
+          variant="serial"
+          stages={chargingStages}
+          edges={chargingEdges}
+        />
+
+        <div className="power-cluster-grid">
+        <section className="power-cluster" data-evidence-target="charge-control">
+          <div className="power-cluster-head">
+            <h3>Input</h3>
+            <StateChip word={pressureState.toLowerCase()} tone={pressureSeverity} />
+            <span className="power-cluster-caption">
+              {status?.input.source ? status.input.source.toUpperCase() : "--"} · mains{" "}
+              {boolLabel(status?.input.mains_present, "present", "absent")}
+            </span>
           </div>
-        </div>
+          <Meter
+            label="DC IN pressure"
+            value={`${pressureScore}%`}
+            percent={pressureScore}
+            tone={pressureSeverity}
+            caption={`reason ${pressureReasonLabel} · TPS ${powerThresholdSummary(
+              tpsTotalIoutMa,
+              tpsLimitThresholdMa,
+            )}`}
+          />
+          <p className="power-cluster-caption">
+            VIN baseline <b>{formatVoltage(status?.input.vin_baseline_mv)}</b> → now{" "}
+            <b>{formatVoltage(resolvePreTpsVinMv(status?.input))}</b> · drop{" "}
+            <b>{formatVoltage(status?.input.vin_drop_mv)}</b> at{" "}
+            <b>{formatCurrent(status?.input.vin_iin_ma)}</b> in
+          </p>
+        </section>
 
-        <section
-          className="info-panel charge-control-panel"
-          data-evidence-target="charge-control"
-        >
-          <header>
-            <BatteryCharging size={18} />
-            <h2>Charge Control</h2>
-          </header>
-          <div className="charge-control-shell">
-            <div className="charge-control-overview">
-              <div className="charge-control-hero">
-                <div className="charge-control-status">
-                  <span className={`severity-badge severity-${chargeControlTone}`}>
-                    {chargeModeLabel(liveDetail)}
-                  </span>
-                  <strong>{chargeControlHeadline(liveDetail)}</strong>
-                  <p>{chargeControlSummaryText(liveDetail)}</p>
-                </div>
-              </div>
-              <div className="charge-control-kpis charge-control-kpis-overview">
-                <div className="charge-kpi">
-                  <span>Current source</span>
-                  <strong>{chargeCurrentSource}</strong>
-                  <em>{status?.charger.state ?? "--"}</em>
-                </div>
-                <div className="charge-kpi">
-                  <span>Bound path</span>
-                  <strong>{chargeBoundPath}</strong>
-                  <em>{chargePowerPathLabel(status?.input.source)}</em>
-                </div>
-                <div className="charge-kpi">
-                  <span>Policy target</span>
-                  <strong>{chargePolicyTarget}</strong>
-                  <em>{chargeInputLimitSummary}</em>
-                </div>
-                <div className="charge-kpi">
-                  <span>IBAT actual</span>
-                  <strong>{chargeIbatActual}</strong>
-                  <em>{chargeLoopLabel}</em>
-                </div>
-              </div>
+        <section className="power-cluster">
+          <div className="power-cluster-head">
+            <h3>Charger</h3>
+            <StateChip
+              word={status?.charger.limit_active ? "limited" : "tracking"}
+              tone={status?.charger.limit_active ? "warning" : "ok"}
+            />
+            <span className="power-cluster-caption">
+              {status?.charger.state ?? "--"} · {status?.charger.detail_status ?? "--"}
+            </span>
+            {telemetryFresh == null ? null : (
+              <StateChip
+                word={telemetryFresh ? "fresh" : "stale"}
+                tone={telemetryFresh ? "ok" : "warning"}
+              />
+            )}
+          </div>
+          <ChargeScale
+            policyMa={status?.charger.policy_target_ichg_ma}
+            actualMa={status?.charger.ichg_ma}
+          />
+          <Chain
+            steps={[
+              {
+                label: "allow charge",
+                value: boolLabel(status?.charger.allow_charge, "yes", "no"),
+                tone: status?.charger.allow_charge ? "ok" : "warning",
+              },
+              {
+                label: "limit",
+                value: boolLabel(status?.charger.limit_active, "yes", "no"),
+                tone: status?.charger.limit_active ? "warning" : "ok",
+              },
+              {
+                label: "stop cause",
+                value: stopSummary,
+                tone: stopSummary === "none" ? "ok" : "warning",
+              },
+            ]}
+          />
+          <p className="power-cluster-caption">
+            limit threshold <b>{formatCurrent(status?.charger.limit_threshold_ma)}</b> · limit
+            reason <b>{limitReasonLabel}</b> · IBAT{" "}
+            <b>{formatCurrent(status?.charger.ibat_ma)}</b>
+          </p>
+        </section>
+
+        <section className="power-cluster power-cluster--control">
+          <div className="power-cluster-head">
+            <div className="power-cluster-title">
+              <h3>Control</h3>
+              <span className="charge-control-status">
+                <StateChip word={chargeModeLabel(liveDetail)} tone={chargeControlTone} />
+              </span>
+              {liveDetail?.summary.takeover ? (
+                <StateChip word="takeover" tone="info" />
+              ) : null}
+              {liveDetail?.summary.stop_inhibit ? (
+                <StateChip word="stop held" tone="warning" />
+              ) : null}
             </div>
-
-            <div className="charge-control-body">
-              <div className="charge-control-main">
-                <section className="charge-control-section">
-                  <h3>Control detail</h3>
-                  <div className="charge-control-fact-grid">
-                    {controlDetailEntries.map((entry) => (
-                      <div className="charge-control-fact" key={entry.label}>
-                        <span>{entry.label}</span>
-                        <strong>{entry.value}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                {directEvidenceEntries.length ? (
-                  <section className="charge-control-section">
-                    <h3>Direct evidence</h3>
-                    <div className="charge-evidence-grid">
-                      {directEvidenceEntries.map((entry) => (
-                        <div
-                          className="charge-evidence-card"
-                          key={`${entry.source}:${entry.code}`}
-                        >
-                          <span>{entry.label}</span>
-                          <strong>{chargeControlEvidenceValue(entry.value)}</strong>
-                        </div>
+            <span className="power-cluster-action">
+              <button
+                className="secondary-button small"
+                data-importance="critical"
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  setFeedback(null);
+                  setDialogFeedback(null);
+                  setPreviewDetail(null);
+                  setRequestDialogOpen(true);
+                }}
+              >
+                {liveDetail?.summary.manual_active
+                  ? "Manage manual charge"
+                  : "Request manual charge"}
+              </button>
+              {feedback ? <FeedbackMessage feedback={feedback} /> : null}
+            </span>
+          </div>
+          <div className="power-cluster-body">
+            <div className="power-cluster-main">
+              <span className="power-cluster-caption">
+                current <b>{chargeCurrentSource}</b> ·{" "}
+                {pathDiffers ? (
+                  <>
+                    requested <b>{requestedPathLabel}</b> → bound <b>{chargeBoundPath}</b>
+                  </>
+                ) : (
+                  <>
+                    path <b>{chargeBoundPath}</b>
+                  </>
+                )}
+              </span>
+              <ReadinessState
+                stateWord={readinessWord}
+                tone={readinessTone}
+                actionWord={readinessActionWord}
+                guardWord={chargeControlLoopLabel(liveDetail)}
+                remaining={
+                  liveDetail?.summary.remaining_minutes != null
+                    ? formatRemainingMinutes(liveDetail.summary.remaining_minutes)
+                    : null
+                }
+              />
+              {readinessNote ? (
+                <p className="power-cluster-caption">{readinessNote}</p>
+              ) : null}
+            </div>
+            <div className="power-cluster-aside">
+              <details className="power-preset-fold">
+                <summary>
+                  <span className="power-preset-headline">
+                    <b>{presetHeadline.value}</b>
+                    <span>{presetHeadline.role}</span>
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    className="power-preset-chevron"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="power-preset">
+                  {presetGroups.map((group) => (
+                    <div className="power-preset-group" key={group.label}>
+                      <span className="power-preset-label">{group.label}</span>
+                      {group.items.map((item) => (
+                        <span className="power-preset-item" key={item.role}>
+                          <b>{item.value}</b>
+                          <span>{item.role}</span>
+                        </span>
                       ))}
                     </div>
-                  </section>
-                ) : directEvidence ? (
-                  <section className="charge-control-section">
-                    <h3>Direct evidence</h3>
-                    <p className="charge-control-section-copy">{directEvidence}</p>
-                  </section>
-                ) : null}
-              </div>
-              <aside className="charge-control-rail" aria-label="Charge readiness and evidence">
-                <div className="charge-control-rail-group charge-control-rail-action">
-                  <h3>Next step</h3>
-                  <p className="charge-control-rail-copy">
-                    {chargeControlActionHint(liveDetail)}
-                  </p>
-                  <div className="form-actions charge-control-actions charge-control-actions-inline">
-                    <button
-                      className="primary-button"
-                      data-importance="critical"
-                      type="button"
-                      disabled={busy !== null}
-                      onClick={() => {
-                        setFeedback(null);
-                        setDialogFeedback(null);
-                        setPreviewDetail(null);
-                        setRequestDialogOpen(true);
-                      }}
-                    >
-                      {liveDetail?.summary.manual_active
-                        ? "Manage manual charge"
-                        : "Request manual charge"}
-                    </button>
-                  </div>
-                  {feedback ? <FeedbackMessage feedback={feedback} /> : null}
+                  ))}
                 </div>
-
-                <div className="charge-control-rail-group">
-                  <h3>Readiness</h3>
-                  <p className="charge-control-rail-copy">
-                    {chargeControlReadinessHint(liveDetail)}
-                  </p>
-                  <div className="charge-control-readiness-grid">
-                    {readinessEntries.map((entry) => (
-                      <div className="charge-control-readiness-card" key={entry.label}>
-                        <span>{entry.label}</span>
-                        <strong>{entry.value}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </aside>
+              </details>
             </div>
           </div>
         </section>
-
-        <div className="detail-grid charge-diagnostics-grid">
-          <InfoPanel title="Input" icon={PlugZap}>
-            <div className="power-pressure-summary">
-              <span className={`severity-badge severity-${pressureSeverity}`}>
-                {pressureState}
-              </span>
-              <strong>{pressureScore}%</strong>
-              <span>{pressureReasonLabel}</span>
-            </div>
-            <div
-              className="power-pressure-bar"
-              aria-label={`Input pressure ${pressureScore}%`}
-            >
-              <span
-                className={`power-pressure-fill power-pressure-fill-${pressureSeverity}`}
-                style={{ width: `${pressureScore}%` }}
-              />
-            </div>
-            <MetricLine label="Source" value={status?.input.source ?? "--"} />
-            <MetricLine
-              label="Mains present"
-              value={boolLabel(status?.input.mains_present, "yes", "no")}
-            />
-            <MetricLine
-              label="Pre-TPS VIN"
-              value={formatVoltage(resolvePreTpsVinMv(status?.input))}
-            />
-            <MetricLine
-              label="VIN IIN"
-              value={formatCurrent(status?.input.vin_iin_ma)}
-            />
-            <MetricLine
-              label="Pressure"
-              value={`${pressureState} / ${pressureScore}%`}
-            />
-            <MetricLine
-              label="Reason"
-              value={pressureReasonLabel}
-            />
-            <MetricLine
-              label="TPS output"
-              value={powerThresholdSummary(tpsTotalIoutMa, tpsLimitThresholdMa)}
-            />
-            <MetricLine
-              label="VIN baseline"
-              value={formatVoltage(status?.input.vin_baseline_mv)}
-            />
-            <MetricLine
-              label="VIN drop"
-              value={formatVoltage(status?.input.vin_drop_mv)}
-            />
-          </InfoPanel>
-          <InfoPanel title="Charger" icon={BatteryCharging}>
-            <MetricLine label="State" value={status?.charger.state ?? "--"} />
-            <div className="power-limit-summary">
-              <span className={`severity-badge severity-${pressureSeverity}`}>
-                {status?.charger.limit_active ? "limited" : "tracking"}
-              </span>
-              <strong>{formatCurrent(status?.charger.policy_target_ichg_ma)}</strong>
-              <span>{limitReasonLabel}</span>
-            </div>
-            <MetricLine
-              label="Stop cause"
-              value={stopSummary}
-            />
-            <MetricLine
-              label="Detail"
-              value={status?.charger.detail_status ?? "--"}
-            />
-            <MetricLine
-              label="Allow charge"
-              value={boolLabel(status?.charger.allow_charge, "yes", "no")}
-            />
-            <MetricLine
-              label="ICHG"
-              value={formatCurrent(status?.charger.ichg_ma)}
-            />
-            <MetricLine
-              label="Policy target"
-              value={formatCurrent(status?.charger.policy_target_ichg_ma)}
-            />
-            <MetricLine
-              label="Limit"
-              value={boolLabel(status?.charger.limit_active, "yes", "no")}
-            />
-            <MetricLine
-              label="Limit reason"
-              value={limitReasonLabel}
-            />
-            <MetricLine
-              label="Limit threshold"
-              value={formatCurrent(status?.charger.limit_threshold_ma)}
-            />
-            <MetricLine
-              label="IBAT"
-              value={formatCurrent(status?.charger.ibat_ma)}
-            />
-          </InfoPanel>
+        {directEvidenceItems.length ? (
+          <HealthRow items={directEvidenceItems} />
+        ) : directEvidence ? (
+          <p className="power-cluster-caption power-evidence-fallback">
+            {directEvidence}
+          </p>
+        ) : null}
         </div>
+
       </section>
 
       <section className="power-domain-section" data-evidence-target="power-discharging">
-        <div className="power-domain-header">
-          <span className="power-domain-icon">
-            <Cable size={18} />
-          </span>
-          <div>
-            <h2>Discharging</h2>
-            <p>
-              Output gate state and live load on each UPS output path.
-            </p>
-          </div>
-        </div>
+        <header className="power-section-head">
+          <h2>Discharging</h2>
+        </header>
 
-        <div className="detail-grid charge-diagnostics-grid">
-          <InfoPanel
-            title="Output gate"
-            icon={Cable}
-            className="charge-diagnostics-span-two"
-          >
-            <MetricLine
-              label="Requested"
-              value={status?.output.requested ?? "--"}
-            />
-            <MetricLine label="Active" value={status?.output.active ?? "--"} />
-            <MetricLine
-              label="Recoverable"
-              value={status?.output.recoverable ?? "--"}
-            />
-            <MetricLine
-              label="Gate reason"
-              value={status?.output.gate_reason ?? "none"}
-            />
-          </InfoPanel>
-          <InfoPanel title="OUT A" icon={Activity}>
-            <MetricLine
-              label="State"
-              value={status?.output.out_a.state ?? "--"}
-            />
-            <MetricLine
-              label="Enabled"
-              value={boolLabel(status?.output.out_a.enabled, "yes", "no")}
-            />
-            <MetricLine
-              label="Voltage"
-              value={formatVoltage(status?.output.out_a.vbus_mv)}
-            />
-            <MetricLine
-              label="Current"
-              value={formatCurrent(status?.output.out_a.iout_ma)}
-            />
-          </InfoPanel>
-          <InfoPanel title="OUT B" icon={Activity}>
-            <MetricLine
-              label="State"
-              value={status?.output.out_b.state ?? "--"}
-            />
-            <MetricLine
-              label="Enabled"
-              value={boolLabel(status?.output.out_b.enabled, "yes", "no")}
-            />
-            <MetricLine
-              label="Voltage"
-              value={formatVoltage(status?.output.out_b.vbus_mv)}
-            />
-            <MetricLine
-              label="Current"
-              value={formatCurrent(status?.output.out_b.iout_ma)}
-            />
-          </InfoPanel>
-        </div>
+        <PowerFlow
+          variant="pair"
+          stages={dischargingStages}
+          edges={dischargingEdges}
+          branches={outputBranches}
+          footer={
+            <div className="power-gate-row">
+              <div className="power-gate-label">
+                <h3>Gate</h3>
+                <StateChip
+                  word={status?.output.gate_reason ?? "none"}
+                  tone={
+                    status?.output.gate_reason && status.output.gate_reason !== "none"
+                      ? "warning"
+                      : "ok"
+                  }
+                />
+              </div>
+              <Chain
+                steps={[
+                  {
+                    label: "requested",
+                    value: status?.output.requested ?? "--",
+                    tone: "info",
+                  },
+                  {
+                    label: "active",
+                    value: status?.output.active ?? "--",
+                    tone: status?.output.active === "none" ? "offline" : "ok",
+                  },
+                  {
+                    label: "recoverable",
+                    value: status?.output.recoverable ?? "--",
+                    tone: "ok",
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
       </section>
       <Dialog.Root
         open={requestDialogOpen}
@@ -5678,23 +6341,6 @@ function chargeControlSeverity(
   return "ok";
 }
 
-function chargeControlHeadline(
-  detail: ChargeControlDetail | null | undefined,
-): string {
-  if (!detail) return "Loading charge control details";
-  switch (detail.readiness.state) {
-    case "running":
-      return "Manual charge session active";
-    case "blocked":
-      return "Manual charge is not ready";
-    case "confirm_required":
-      return "USB-C loop confirmation required";
-    case "ready":
-      return "Manual charge is ready to start";
-    default:
-      return "Automatic charging state";
-  }
-}
 
 function chargeControlSummaryText(
   detail: ChargeControlDetail | null | undefined,
@@ -5750,26 +6396,14 @@ function chargeControlReadinessHint(
   return "The current preset is startable now and the device is ready to accept a manual charge request.";
 }
 
-function chargeControlActionHint(
-  detail: ChargeControlDetail | null | undefined,
-): string {
-  if (!detail) return "Charge-control actions are loading from the device.";
-  if (detail.summary.manual_active) {
-    return "Open the dialog to stop this session or update its defaults.";
-  }
-  if (detail.readiness.state === "confirm_required") {
-    return "Open the request dialog and confirm the temporary USB-C loop override.";
-  }
-  if (detail.readiness.state === "blocked") {
-    return "Open the request dialog after the current block clears.";
-  }
-  return "Open the request dialog to review the preset and start manual charge.";
-}
 
 function chargeControlLoopLabel(
   detail: ChargeControlDetail | null | undefined,
 ): string {
   if (!detail) return "--";
+  if (detail.readiness.loop_override.required) {
+    return detail.readiness.loop_override.active ? "override active" : "confirmation required";
+  }
   if (detail.readiness.state === "confirm_required")
     return "confirmation required";
   if (detail.summary.loop_override_active) return "override active";
@@ -5851,7 +6485,7 @@ function chargeControlEvidenceEntries(
   detail: ChargeControlDetail | null | undefined,
 ): ChargeControlDetail["evidence"] {
   if (!detail) return [];
-  return detail.evidence.slice(0, 4);
+  return detail.evidence;
 }
 
 function chargeControlEvidenceValue(
@@ -7139,45 +7773,37 @@ function ApiDebugPage({ record }: { record: DeviceRecord }) {
   );
 }
 
-function DeviceStatusBand({ record }: { record: DeviceRecord }) {
+function DeviceVerdictLine({
+  record,
+  alerts,
+}: {
+  record: DeviceRecord;
+  alerts?: ActiveAlertsViewState;
+}) {
   const status = record.status;
   const severity = deviceSeverity(record);
   const stream = streamPresentation(record);
-  const hardwareCapability = resolveUpsHardwareCapability(record);
+  const primary = [...(alerts?.snapshot?.alerts ?? [])].sort(
+    (left, right) =>
+      (left.severity === "critical" ? 0 : 1) -
+      (right.severity === "critical" ? 0 : 1),
+  )[0];
+  const topAlert = primary ? (alertCopy[primary.alert_id]?.title ?? primary.alert_id) : null;
   return (
-    <div className="status-band status-band-color-warm">
-      <div className="live-cell">
-        <span className="eyebrow">Operating state</span>
-        <strong className="live-value">{modeLabel(status?.mode)}</strong>
-      </div>
-      <div className="live-cell">
-        <span className="eyebrow">Output</span>
-        <strong className="live-value">{status?.output.active ?? "--"}</strong>
-      </div>
-      <div className="live-cell">
-        <span className="eyebrow">Battery</span>
-        <strong className="live-value">
-          {formatPercent(status?.battery.soc_pct)}
-        </strong>
-      </div>
-      <div className="live-cell">
-        <span className="eyebrow">Hardware</span>
-        <strong className="live-value">
-          {hardwareCapabilityHeadline(hardwareCapability)}
-        </strong>
-        <span className="live-detail">
-          {hardwareCapabilityMetricDetail(hardwareCapability)}
-        </span>
-      </div>
-      <div className="live-cell">
-        <span className="eyebrow">Data</span>
-        <strong className="live-value">{stream.label}</strong>
-        <span className={`live-detail tone-${stream.tone}`}>
-          {stream.detail}
-        </span>
-      </div>
-      <span className={`severity-badge live-state severity-${severity}`}>
-        {severity}
+    <div className={`device-verdict severity-${severity}`} data-evidence-target="device-verdict">
+      <strong className="device-verdict-word">{overviewVerdictWord(record)}</strong>
+      <span className={`severity-chip severity-${severity}`}>{severity}</span>
+      <span className="device-verdict-facts">
+        {stream.label}
+        {` · ${overviewInputSourceLabel(status)} ${formatVoltage(
+          status?.input.input_vbus_mv,
+        )}`}
+        {` · ${overviewLoadWord(record)}`}
+        {typeof status?.battery.soc_pct === "number"
+          ? ` · ${status.battery.soc_pct}% battery`
+          : ""}
+        {topAlert ? ` · ${topAlert}` : ""}
+        {record.lastUpdated ? ` · updated ${timeAgo(record.lastUpdated)}` : ""}
       </span>
     </div>
   );
@@ -7297,38 +7923,6 @@ function streamPresentation(record: DeviceRecord): StreamPresentation {
     detail: `${record.streamState}${freshness}`,
     tone: "info",
   };
-}
-
-function Metric({
-  label,
-  value,
-  tone = "neutral",
-  onClick,
-}: {
-  label: string;
-  value: number;
-  tone?: "neutral" | "critical" | "warning" | "offline" | "ok";
-  onClick?: () => void;
-}) {
-  if (onClick) {
-    return (
-      <button
-        className={`top-metric is-actionable tone-${tone}`}
-        type="button"
-        onClick={onClick}
-        aria-label={`Open ${value} ${label.toLowerCase()} alerts`}
-      >
-        <span>{label}</span>
-        <strong>{value}</strong>
-      </button>
-    );
-  }
-  return (
-    <div className={`top-metric tone-${tone}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
 }
 
 function MetricLine({
@@ -8107,61 +8701,6 @@ function UsbDeveloperConsole({
   );
 }
 
-function StatusPair({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </>
-  );
-}
-
-function BatteryLevelIcon({
-  status,
-}: {
-  status: UpsStatus | null | undefined;
-}) {
-  const soc = status?.battery.soc_pct;
-  const Icon =
-    soc === null || soc === undefined
-      ? BatteryWarning
-      : soc < 20
-        ? BatteryWarning
-        : soc < 45
-          ? BatteryLow
-          : soc < 75
-            ? BatteryMedium
-            : BatteryFull;
-  return <Icon size={18} aria-hidden="true" />;
-}
-
-function PowerMetricIcon({ record }: { record: DeviceRecord }) {
-  const source = powerSourceLabel(record);
-  if (source === "Battery")
-    return <BatteryBackupIcon size={18} aria-hidden="true" />;
-  const Icon =
-    source === "Offline" || source === "No mains" ? AlertTriangle : PlugZap;
-  return <Icon size={18} aria-hidden="true" />;
-}
-
-function BatteryBackupIcon({
-  size = 18,
-  ...props
-}: SVGProps<SVGSVGElement> & { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...props}>
-      <rect x="3" y="7" width="16" height="10" rx="2.4" fill="currentColor" />
-      <rect x="20" y="10" width="2" height="4" rx="0.8" fill="currentColor" />
-    </svg>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: Severity }) {
-  return (
-    <span className={`severity-badge severity-${severity}`}>{severity}</span>
-  );
-}
-
 function pressureSeverityForState(
   state: string | null | undefined,
 ): Severity {
@@ -8307,6 +8846,17 @@ function batteryIssueGuidance(
   const batteryCurrent = formatCurrent(status?.battery.current_ma);
   const input = inputSourceSummary(status);
   switch (reason) {
+    case "low_soc":
+      return {
+        title: "Battery state of charge is low",
+        cause:
+          "The pack is at or below the low-SOC threshold. Charging may still be allowed, but backup runtime is limited.",
+        impact: `${input.title} is available, and the battery reports ${formatPercent(
+          status?.battery.soc_pct,
+        )} remaining (battery current: ${batteryCurrent}).`,
+        action:
+          "Keep mains connected and let the pack charge; avoid relying on this device for long backup runs.",
+      };
     case "xchg_blocked":
       return {
         title: "Battery charging is blocked by the BMS",
@@ -8361,7 +8911,7 @@ function batteryIssueGuidance(
 
 function deviceSectionHref(
   record: DeviceRecord,
-  section: "battery" | "power",
+  section: Exclude<Route["section"], "fleet" | "connect">,
 ): string {
   const href = `/devices/${encodeURIComponent(record.target.deviceId)}/${section}`;
   const search = new URLSearchParams(window.location.search);
@@ -8689,17 +9239,6 @@ function hardwareCapabilitySourceLabel(
   return "Not reported";
 }
 
-function hardwareCapabilitySummary(record: DeviceRecord): string {
-  const capability = resolveUpsHardwareCapability(record);
-  if (capability.outputProfile && capability.ratedVoutMv !== null) {
-    return `${hardwareOutputProfileLabel(capability.outputProfile)} / ${ratedVoutMillivoltLabel(capability.ratedVoutMv)}`;
-  }
-  if (capability.ratedVoutMv !== null) {
-    return ratedVoutMillivoltLabel(capability.ratedVoutMv);
-  }
-  return "Pending";
-}
-
 function powerSourceLabel(record: DeviceRecord): string {
   if (record.connectionState === "offline") return "Offline";
   const status = record.status;
@@ -8723,8 +9262,7 @@ function loadSummary(record: DeviceRecord): string {
 
 function batterySummary(record: DeviceRecord): string {
   if (record.connectionState === "offline") return "Unknown";
-  const status = record.status;
-  const battery = status?.battery;
+  const battery = record.status?.battery;
   if (!battery) return "--";
   if (battery.no_battery) return "Not detected";
   if (battery.state === "fault") return "Needs check";
@@ -8740,10 +9278,7 @@ function attentionSummary(record: DeviceRecord): string {
   if (!status) return record.error?.message ?? "--";
   if (status.output.gate_reason && status.output.gate_reason !== "none")
     return "Protection active";
-  if (
-    status.thermal?.tmp_a_state === "hot" ||
-    status.thermal?.tmp_b_state === "hot"
-  )
+  if (status.thermal?.tmp_a_state === "hot" || status.thermal?.tmp_b_state === "hot")
     return "High temperature";
   if (status.battery.issue_detail) return "Battery attention";
   if (severity === "critical") return "Immediate attention";
@@ -8810,13 +9345,6 @@ function splitErrorMessage(message: string): [string | null, string] {
     message.slice(0, separator).trim(),
     message.slice(separator + 1).trim(),
   ];
-}
-
-function channelLabel(
-  channel: UpsStatus["output"]["out_a"] | undefined,
-): string {
-  if (!channel) return "--";
-  return `${channel.enabled ? "on" : "off"} / ${channel.state}`;
 }
 
 function boolLabel(

@@ -176,6 +176,9 @@ export type ChargeControlDetail = {
 export type UpsStatus = {
   device_id?: string;
   mode: "standby" | "assist" | "backup" | "off" | "fault" | string;
+  host?: {
+    power_profile?: "power_saver" | "balanced" | "performance" | string | null;
+  };
   input: {
     source?: "dcin" | "usbc" | "auto" | "unknown" | string;
     mains_present: boolean;
@@ -194,6 +197,8 @@ export type UpsStatus = {
     pressure_reason?: string | null;
     vin_baseline_mv?: number | null;
     vin_drop_mv?: number | null;
+    assist_power_stage?: string | null;
+    backup_reason?: string | null;
   };
   output: {
     requested: "none" | "out_a" | "out_b" | "both" | string;

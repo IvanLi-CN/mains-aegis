@@ -4,29 +4,33 @@ name: Cohere
 description: Cohere's 2026 web system is a controlled enterprise AI interface built from stark white editorial space, deep green-black product bands, soft mineral surfaces, rounded media cards, and a distinctive type split between monospaced-feeling display headlines and precise Unica77 UI text.
 
 colors:
-  primary: "#17171c"
-  cohere-black: "#000000"
-  ink: "#212121"
-  deep-green: "#003c33"
-  dark-navy: "#071829"
-  canvas: "#ffffff"
-  soft-stone: "#eeece7"
-  pale-green: "#edfce9"
-  pale-blue: "#f1f5ff"
-  hairline: "#d9d9dd"
-  border-light: "#e5e7eb"
-  card-border: "#f2f2f2"
-  muted: "#93939f"
-  slate: "#75758a"
-  body-muted: "#616161"
-  action-blue: "#1863dc"
-  focus-blue: "#4c6ee6"
-  coral: "#ff7759"
-  coral-soft: "#ffad9b"
-  form-focus: "#9b60aa"
-  on-primary: "#ffffff"
-  on-dark: "#ffffff"
-  error: "#b30000"
+  # Instrument-console palette. Values live in web/src/styles/tokens.css as
+  # oklch per theme; the hexes here are the light-theme reference swatches.
+  canvas: "#f9fbfc"
+  surface: "#f4f7f8"
+  panel: "#ffffff"
+  ink: "#15191d"
+  muted: "#525960"
+  hairline: "#dfe3e6"
+  primary: "#123a44"
+  primary-strong: "#0b2c35"
+  on-primary: "#f8fbfb"
+  focus: "#1546a0"
+  ok: "#0e5f36"
+  warning: "#744700"
+  critical: "#a50e15"
+  info: "#123f92"
+  offline: "#55595f"
+  band-surface: "#0d2027"
+  band-ink: "#eef4f5"
+  severity-ok-surface: "#e8f6ee"
+  severity-warning-surface: "#f8f2e4"
+  severity-critical-surface: "#f6e8e9"
+  severity-info-surface: "#eaeffb"
+  severity-offline-surface: "#eceef0"
+  coral: "#a8452a"
+  code-surface: "#15191d"
+  code-text: "#e6eff0"
 
 typography:
   hero-display:
@@ -317,15 +321,23 @@ Cohere is mostly flat. Depth comes from surface alternation, media contrast, rou
 
 ### Radius Scale
 
+The shipped scale is role-based, not size-based. These three tokens in `web/src/styles/tokens.css` are the whole vocabulary:
+
 | Token | Value | Role |
 |---|---:|---|
-| `xs` | 4px | Small images, search fields, article thumbnails, utility elements |
-| `sm` | 8px | Blog chips, cards, small media, dialogs |
-| `md` | 16px | Medium product cards and grouped blocks |
-| `lg` | 22px | Signature media-card and soft placeholder radius |
-| `xl` | 30px | Research/topic filter pills |
-| `pill` | 32px | Primary CTA buttons |
-| `full` | 9999px | Round status elements and fully pill-shaped controls |
+| `--radius-pill` | 999px | Interactive controls and status marks: buttons, nav links, segmented/filter controls, badges, the select trigger |
+| `--radius-card` | 8px | Surfaces that sit *in* the page flow: cards, tiles, inline panels, chips, inline notes |
+| `--radius-control` | 10px | Boxed fields and compact blocks that are not pills: text inputs, code blocks |
+| `--radius-popover` | 16px | Surfaces that *float over* the page: dropdown panels, menus, floating control panels, dialogs |
+
+Rules:
+
+- **The pill is the identity.** Anything the user presses takes `--radius-pill`: buttons, nav links, segmented controls, badges, and a select trigger. Never shrink a control's radius to a surface value so it matches a panel — that removes the system's signature.
+- **A control and what it opens are one design.** Any menu, dropdown panel or floating control panel is a *popover*: the same `--radius-popover` container, the same `--color-panel` surface, the same `--color-hairline` border, the same `--shadow-popover`, 6px inner padding and a 2px gap between rows. Its rows are the control's own rows, so they take `--radius-pill` like the trigger they belong to, with the same text size and text inset, and they never wrap. One recipe for every popover — never a per-component variant.
+- Inline panels (content that sits in the page flow) are not popovers: they keep `--radius-card`.
+- Do not model one control's panel on a different component's menu. Sharing a component family, not looking like the nearest neighbour, is what keeps a pair coherent.
+- Write the role token, never a literal radius.
+- The Cohere-era size list (4 / 8 / 16 / 22 / 30 / 32px) is the historical source of these roles, not a menu to pick from; stray literal radii are replaced by the role tokens page by page.
 
 ### Image Treatment
 
@@ -368,6 +380,26 @@ Content block with thin-line geometric illustration, 24px heading, body copy, an
 ### **`dark-feature-band`**
 
 Deep green or navy full-width section used for product capabilities, security claims, and feature breakdowns. Text turns white; cards use darker translucent surfaces, pale borders, and abstract line illustrations.
+
+### **`instrument-bar`**
+
+Retired. It was a five-cell metric strip (hero-metric template) and is not part of this system any more; the device overview leads with a verdict line and a power path instead. `--color-band-*` stays only for surfaces that genuinely need a deep slab, and a slab is one flat surface with full-width rules, never per-cell one-sided borders.
+
+### **`device-verdict`**
+
+One unframed line that answers the operator's question in a word from a fixed vocabulary (`Load protected`, `On battery`, `Output blocked`, `No backup`, `Offline`, `Waiting for data`), followed by the severity chip and a terse fact tail (data state, source and voltage, load state, charge, the top active alert's name, freshness). No box, no big number, no supporting-stats cluster: the verdict word is the only large type on the line, at 22px in the display face.
+
+### **`power-path`**
+
+The device's own idea, drawn as an open row: `Mains input → Charger → Load outputs → Battery`, separated by chevrons in `--color-hairline` and closed by full-width rules above and below. Each node is a link to its detail page and carries a label, a value, a measured detail line, and a state word (`present`, `charging`, `supplying`, `low`) tinted by that node's status hue. A node whose flow is broken turns its chevron and state to the warning hue. At ≤960px the nodes stack into a column; the chevrons are dropped and rules separate the rows. Never wrap the nodes in cards.
+
+### **`overview-rows`**
+
+Unframed label/value rows under a linked group heading (`Battery`, `Alerts`, `Thermal`), separated by hairlines, in a two-column grid that collapses to one column at ≤1180px. Labels are `--color-muted` at 12px; values are ink at 14px/600 with `font-variant-numeric: tabular-nums`; a value in trouble takes its status text hue. This is the pattern for device readouts — do not re-wrap it in cards.
+
+### **Palette rule**
+
+One hue per status, tuned per theme so the same token can be used as text: light status hues sit at L 43-46% (≥4.5:1 on canvas, panel and their own pale fills), dark ones at L 70-82% (≥4.5:1 on the graphite panel and their own deep fills). `--color-severity-*-surface` are tints of those hues; borders and separators are mixed from them rather than authored separately. Band tokens (`--color-band-*`) are theme-invariant. Never bind a surface to `--color-primary`/`--color-primary-strong`/`--color-on-primary`: those are foreground accent tokens that invert with the theme.
 
 ### **`product-card`**
 

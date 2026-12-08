@@ -135,7 +135,7 @@ describe("active alert presentation", () => {
     expect(source).toContain("activeAlertsByDevice={fleetAlerts.snapshots}");
     expect(source).toContain('const criticalTarget = alertTargetDeviceId("critical")');
     expect(source).toContain('const warningTarget = alertTargetDeviceId("warning")');
-    expect(source).toContain("top-metric is-actionable");
+    expect(source).toContain('className="fleet-count tone-critical"');
     expect(source).toContain("currentRecords.map(async (record) =>");
   });
 
@@ -187,14 +187,14 @@ describe("page presentation ownership", () => {
       );
     const overviewMarkup = renderDeviceRoute("overview");
     expect(overviewMarkup).toContain("<h1>Overview</h1>");
-    expect(overviewMarkup).toContain("status-band");
+    expect(overviewMarkup).toContain("device-verdict");
     expect(overviewMarkup).not.toContain('data-evidence-target="fleet-summary"');
 
     for (const section of deviceRouteSections.slice(1)) {
       const markup = renderDeviceRoute(section);
       expect(markup).toContain(`<h1>${resolvePagePresentation(section).title}</h1>`);
       expect(markup).toContain('data-evidence-target="ability-content"');
-      expect(markup).not.toContain("status-band");
+      expect(markup).not.toContain("device-verdict");
       expect(markup).not.toContain('data-evidence-target="fleet-summary"');
     }
   });
@@ -378,7 +378,7 @@ describe("page presentation ownership", () => {
     expect(source).toContain('data-evidence-target="fleet-summary"');
     expect(source).toContain('data-evidence-target="device-page-header"');
     expect(source).toContain("presentation.showDeviceOverview ?");
-    expect(source).toContain("<DeviceStatusBand record={record} />");
+    expect(source).toContain("<DeviceVerdictLine record={record} alerts={alerts} />");
     expect(source).toContain("<DeviceDataContext record={record} />");
   });
 });
