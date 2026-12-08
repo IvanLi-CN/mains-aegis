@@ -346,10 +346,6 @@ a {
   max-width: 880px;
 }
 
-.battery-issue-detail b {
-  font-weight: 700;
-}
-
 .connect-wide {
   width: 100%;
   gap: 22px;
@@ -642,45 +638,6 @@ a {
 .panel-note,
 .table-row span {
   color: var(--color-muted);
-}
-
-.battery-issue-detail {
-  display: grid;
-  gap: 8px;
-  color: var(--color-ink);
-}
-
-.battery-issue-detail strong {
-  color: var(--color-critical);
-}
-
-.battery-issue-detail p,
-.battery-issue-detail small {
-  margin: 0;
-}
-
-.battery-issue-detail small {
-  color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.battery-issue-summary {
-  display: grid;
-  gap: 4px;
-  color: var(--color-ink);
-}
-
-.battery-issue-summary strong {
-  color: var(--color-critical);
-  font-size: 13px;
-}
-
-.battery-issue-summary span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .status-dot {
@@ -2486,44 +2443,6 @@ textarea::placeholder {
   font-size: 18px;
 }
 
-.battery-balance-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.battery-balance-summary span {
-  border: 1px solid var(--color-hairline);
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-panel) 92%, var(--color-canvas));
-  color: var(--color-muted);
-  padding: 4px 9px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.battery-balance-summary .balance-delta {
-  color: var(--color-ink);
-}
-
-.battery-balance-summary .balance-delta-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 12%, var(--color-panel));
-}
-
-.battery-balance-summary .balance-delta-watch {
-  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
-}
-
-.battery-balance-summary .balance-delta-warning,
-.battery-balance-summary .balance-delta-critical {
-  border-color: color-mix(in oklch, var(--color-critical) 46%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 10%, var(--color-panel));
-}
-
 .power-domain-section {
   display: grid;
   gap: 0;
@@ -3378,70 +3297,6 @@ textarea::placeholder {
 
 .power-pressure-fill-info {
   background: color-mix(in oklch, var(--color-blue) 74%, var(--color-panel));
-}
-
-.battery-cell-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.battery-cell-tile {
-  min-width: 0;
-  border: 1px solid var(--color-hairline);
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--color-panel) 86%, var(--color-selected));
-  padding: 10px;
-}
-
-.battery-cell-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 34%, var(--color-hairline));
-}
-
-.battery-cell-watch {
-  border-color: color-mix(in oklch, var(--color-warning) 46%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 9%, var(--color-panel));
-}
-
-.battery-cell-warning,
-.battery-cell-critical {
-  border-color: color-mix(in oklch, var(--color-critical) 44%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 8%, var(--color-panel));
-}
-
-.battery-cell-tile span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.battery-cell-tile em {
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-ok) 18%, var(--color-panel));
-  color: var(--color-ok);
-  padding: 1px 5px;
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 800;
-}
-
-.battery-cell-tile strong {
-  display: block;
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-  font-size: 17px;
-  line-height: 1.2;
-}
-
-.battery-cell-tile small {
-  display: block;
-  margin-top: 4px;
-  color: var(--color-muted);
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .metric-line {
@@ -6405,5 +6260,553 @@ textarea::placeholder {
   .attention-row-go {
     grid-column: 2;
     justify-self: start;
+  }
+}
+
+/* Battery page */
+
+.battery-page {
+  gap: 16px;
+}
+
+.battery-issue-banner {
+  display: flex;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-radius: var(--radius-card);
+  background: color-mix(in oklch, var(--color-warning) 8%, var(--color-panel));
+}
+
+.battery-issue-banner > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--color-severity-warning-text);
+}
+
+.battery-issue-banner-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.battery-issue-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.battery-issue-banner-head strong {
+  font-size: 15px;
+}
+
+.battery-issue-banner-head code {
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-warning) 14%, var(--color-panel));
+  color: var(--color-severity-warning-text);
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.battery-issue-banner p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.battery-issue-banner p b {
+  margin-inline-end: 6px;
+  color: var(--color-ink);
+}
+
+.battery-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  gap: 24px;
+  padding: 22px 24px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.battery-hero-soc {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.battery-eyebrow {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.battery-hero-number {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.battery-hero-number strong {
+  font-family: var(--font-display);
+  font-size: clamp(44px, 5vw, 64px);
+  font-weight: 500;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.battery-state-chip {
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.battery-state-chip.tone-ok {
+  border-color: color-mix(in oklch, var(--color-ok) 42%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-ok) 12%, var(--color-panel));
+  color: var(--color-ok);
+}
+
+.battery-state-chip.tone-warning {
+  border-color: color-mix(in oklch, var(--color-warning) 46%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
+  color: var(--color-severity-warning-text);
+}
+
+.battery-state-chip.tone-critical {
+  border-color: color-mix(in oklch, var(--color-critical) 46%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-critical) 10%, var(--color-panel));
+  color: var(--color-critical);
+}
+
+.battery-state-chip.tone-offline,
+.battery-state-chip.tone-neutral {
+  color: var(--color-muted);
+}
+
+.battery-soc-track {
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-ink) 8%, var(--color-canvas));
+  overflow: hidden;
+}
+
+.battery-soc-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-ok);
+}
+
+.battery-soc-fill.tone-warning {
+  background: var(--color-warning);
+}
+
+.battery-soc-fill.tone-critical {
+  background: var(--color-critical);
+}
+
+.battery-soc-fill.tone-offline,
+.battery-soc-fill.tone-neutral {
+  background: var(--color-muted);
+}
+
+.battery-hero-facts {
+  display: flex;
+  gap: 28px;
+}
+
+.battery-hero-facts span {
+  display: grid;
+  gap: 2px;
+}
+
+.battery-hero-facts b {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.battery-hero-facts small {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.battery-readiness {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  border-inline-start: 1px solid var(--color-hairline);
+  padding-inline-start: 20px;
+}
+
+.battery-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.battery-chip {
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-panel) 92%, var(--color-canvas));
+  padding: 4px 10px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.battery-chip.tone-ok {
+  border-color: color-mix(in oklch, var(--color-ok) 38%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+  color: var(--color-ok);
+}
+
+.battery-chip.tone-warning {
+  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
+  color: var(--color-severity-warning-text);
+}
+
+.battery-chip.tone-critical {
+  border-color: color-mix(in oklch, var(--color-critical) 42%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-critical) 9%, var(--color-panel));
+  color: var(--color-critical);
+}
+
+.battery-last-result {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.battery-last-result b {
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.battery-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.battery-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.battery-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.battery-panel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+
+.battery-panel-head h2 svg {
+  color: var(--color-muted);
+}
+
+.battery-delta {
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.battery-delta.tone-ok {
+  border-color: color-mix(in oklch, var(--color-ok) 40%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+  color: var(--color-ok);
+}
+
+.battery-delta.tone-watch,
+.battery-delta.tone-warning {
+  border-color: color-mix(in oklch, var(--color-warning) 44%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
+  color: var(--color-severity-warning-text);
+}
+
+.battery-delta.tone-critical {
+  border-color: color-mix(in oklch, var(--color-critical) 44%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-critical) 9%, var(--color-panel));
+  color: var(--color-critical);
+}
+
+.battery-cell-chart {
+  display: grid;
+  gap: 8px;
+}
+
+.battery-cell-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 74px 72px;
+  align-items: center;
+  gap: 10px;
+}
+
+.battery-cell-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.battery-cell-name em {
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-status-info) 16%, var(--color-panel));
+  color: var(--color-status-info);
+  padding: 1px 5px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.battery-cell-track {
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-ink) 7%, var(--color-canvas));
+  overflow: hidden;
+}
+
+.battery-cell-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-ok);
+}
+
+.battery-cell-row.is-balancing .battery-cell-fill {
+  background: var(--color-status-info);
+}
+
+.battery-cell-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.battery-cell-offset {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.battery-cell-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.battery-cell-facts .is-warning {
+  color: var(--color-severity-warning-text);
+  font-weight: 700;
+}
+
+.battery-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  background: color-mix(in oklch, var(--color-ink) 3%, var(--color-canvas));
+  color: var(--color-muted);
+}
+
+.battery-empty > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.battery-empty strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.battery-empty span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.battery-path {
+  display: grid;
+  gap: 10px;
+}
+
+.battery-path-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.battery-path-label {
+  width: 78px;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.battery-path-node {
+  border: 1px solid var(--color-hairline);
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--color-panel) 90%, var(--color-canvas));
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.battery-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.battery-gate small {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.battery-gate b {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.battery-gate.tone-ok {
+  border-color: color-mix(in oklch, var(--color-ok) 40%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+}
+
+.battery-gate.tone-ok b {
+  color: var(--color-ok);
+}
+
+.battery-gate.tone-open b,
+.battery-gate.tone-unknown b {
+  color: var(--color-muted);
+}
+
+.battery-path-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.battery-precharge-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.battery-precharge-facts span {
+  display: grid;
+  gap: 2px;
+}
+
+.battery-precharge-facts small {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.battery-precharge-facts b {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.battery-precharge-idle {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.battery-precharge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.battery-precharge-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.battery-precharge-note.is-error {
+  color: var(--color-critical);
+}
+
+@media (max-width: 900px) {
+  .battery-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .battery-readiness {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--color-hairline);
+    padding-inline-start: 0;
+    padding-block-start: 14px;
+  }
+
+  .battery-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .battery-cell-row {
+    grid-template-columns: 46px minmax(0, 1fr) 64px 64px;
+    gap: 8px;
+  }
+
+  .battery-path-label {
+    width: auto;
   }
 }

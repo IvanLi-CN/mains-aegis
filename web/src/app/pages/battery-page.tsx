@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, BatteryCharging, Cpu } from "lucide-react";
+import { Activity, AlertTriangle, BatteryCharging, ChevronRight, PlugZap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -14,87 +14,368 @@ import type {
   UvPrechargePolicy,
 } from "../../api/types";
 import { formatCurrent, formatPercent, formatVoltage } from "../../utils/format";
-import { batteryIssueGuidance } from "../shared/battery-issues";
+import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
 import { ButtonLabel } from "../shared/feedback";
-import { boolLabel } from "../shared/format";
-import { InfoPanel, MetricLine } from "../shared/info-panel";
 
 export function BatteryPage({ record }: { record: DeviceRecord }) {
   const battery = record.status?.battery;
-  const batteryGuidance = battery?.issue_detail
+  const guidance = battery?.issue_detail
     ? batteryIssueGuidance(battery.issue_detail, record.status)
     : null;
   const cells = normalizeCellVoltages(battery?.cell_mv);
   const cellModel = buildCellBalanceModel(cells, battery);
+  const precharge = useUvPrecharge(record, battery);
   return (
-    <section className="page-flow">
-      <div className="detail-grid">
-        <InfoPanel title="Pack status" icon={BatteryCharging}>
-          <MetricLine label="State" value={battery?.state ?? "--"} />
-          <MetricLine label="SOC" value={formatPercent(battery?.soc_pct)} />
-          <MetricLine label="Pack voltage" value={formatVoltage(battery?.pack_mv)} />
-          <MetricLine label="Current" value={formatCurrent(battery?.current_ma)} />
-        </InfoPanel>
-        <InfoPanel title="Cell voltages" icon={Activity}>
-          <div className="battery-balance-summary">
-            <span className={`balance-delta balance-delta-${cellModel.severity}`}>
-              Delta {formatMillivolts(cellModel.deltaMv)}
-            </span>
-            <span>{cellModel.balanceLabel}</span>
-            <span>Start {formatMillivolts(cellModel.startDeltaMv)}</span>
-          </div>
-          <section className="battery-cell-grid" aria-label="BMS cell voltages">
-            {cellModel.cells.map((cell, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
-              <div className={`battery-cell-tile battery-cell-${cell.severity}`} key={index}>
-                <span>
+    <section className="page-flow battery-page">
+      {guidance ? <BatteryIssueBanner guidance={guidance} code={battery?.issue_detail} /> : null}
+      <BatteryHero battery={battery} />
+      <div className="battery-panels">
+        <CellBalancePanel battery={battery} cells={cells} model={cellModel} />
+        <BatteryPathPanel battery={battery} />
+      </div>
+      <PrechargeSection precharge={precharge} />
+    </section>
+  );
+}
+
+function BatteryIssueBanner({
+  guidance,
+  code,
+}: {
+  guidance: BatteryIssueGuidance;
+  code: string | null | undefined;
+}) {
+  return (
+    <section className="battery-issue-banner" aria-label="Battery issue">
+      <AlertTriangle size={20} aria-hidden="true" />
+      <div className="battery-issue-banner-body">
+        <div className="battery-issue-banner-head">
+          <strong>{guidance.title}</strong>
+          {code ? <code>{code}</code> : null}
+        </div>
+        <p>{guidance.cause}</p>
+        <p>
+          <b>Impact</b> {guidance.impact}
+        </p>
+        <p>
+          <b>Next step</b> {guidance.action}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined }) {
+  const tone = batteryStateTone(battery?.state);
+  const soc =
+    typeof battery?.soc_pct === "number" ? Math.min(100, Math.max(0, battery.soc_pct)) : null;
+  return (
+    <section className="battery-hero" aria-label="Battery state">
+      <div className="battery-hero-soc">
+        <span className="battery-eyebrow">State of charge</span>
+        <div className="battery-hero-number">
+          <strong>{formatPercent(battery?.soc_pct)}</strong>
+          <span className={`battery-state-chip tone-${tone}`}>{battery?.state ?? "unknown"}</span>
+        </div>
+        <div
+          className="battery-soc-track"
+          role="img"
+          aria-label={`State of charge ${formatPercent(battery?.soc_pct)}`}
+        >
+          <span className={`battery-soc-fill tone-${tone}`} style={{ width: `${soc ?? 0}%` }} />
+        </div>
+        <div className="battery-hero-facts">
+          <span>
+            <b>{formatVoltage(battery?.pack_mv)}</b>
+            <small>Pack voltage</small>
+          </span>
+          <span>
+            <b>{formatCurrent(battery?.current_ma)}</b>
+            <small>Pack current</small>
+          </span>
+        </div>
+      </div>
+      <div className="battery-readiness">
+        <span className="battery-eyebrow">Readiness</span>
+        <div className="battery-chip-row">
+          <span className={`battery-chip tone-${battery?.no_battery ? "critical" : "ok"}`}>
+            {battery?.no_battery ? "No pack detected" : "Pack detected"}
+          </span>
+          <span
+            className={`battery-chip tone-${battery?.discharge_ready === false ? "warning" : "ok"}`}
+          >
+            {battery?.discharge_ready === false ? "Discharge blocked" : "Discharge ready"}
+          </span>
+          <span
+            className={`battery-chip tone-${battery?.recovery_pending ? "warning" : "neutral"}`}
+          >
+            {battery?.recovery_pending ? "Recovery pending" : "No recovery pending"}
+          </span>
+        </div>
+        <p className="battery-last-result">
+          Last BMS result <b>{battery?.last_result ?? "none"}</b>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function CellBalancePanel({
+  battery,
+  cells,
+  model,
+}: {
+  battery: UpsStatus["battery"] | undefined;
+  cells: Array<number | null>;
+  model: CellBalanceModel;
+}) {
+  const numeric = cells.filter((cell): cell is number => typeof cell === "number");
+  const min = numeric.length > 0 ? Math.min(...numeric) : null;
+  const max = numeric.length > 0 ? Math.max(...numeric) : null;
+  const scaleLow = min !== null ? Math.max(0, min - 50) : 0;
+  const scaleHigh = max !== null ? max + 50 : 1;
+  const widthFor = (value: number | null) =>
+    value === null
+      ? 0
+      : Math.max(6, Math.min(100, ((value - scaleLow) / (scaleHigh - scaleLow)) * 100));
+  return (
+    <section className="battery-panel battery-panel--cells" aria-label="Cell balance">
+      <header className="battery-panel-head">
+        <h2>
+          <Activity size={18} aria-hidden="true" />
+          Cell balance
+        </h2>
+        <span className={`battery-delta tone-${model.severity}`}>
+          Δ {formatMillivolts(model.deltaMv)}
+        </span>
+      </header>
+      {numeric.length > 0 ? (
+        <>
+          <div className="battery-cell-chart">
+            {model.cells.map((cell, index) => (
+              <div
+                className={`battery-cell-row${cell.isBalancing ? " is-balancing" : ""}`}
+                // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
+                key={index}
+              >
+                <span className="battery-cell-name">
                   C{index + 1}
                   {cell.isBalancing ? <em>BAL</em> : null}
                 </span>
-                <strong>{formatVoltage(cell.value)}</strong>
-                <small>{formatCellOffset(cell.offsetMv)}</small>
+                <span className="battery-cell-track">
+                  <span
+                    className="battery-cell-fill"
+                    style={{ width: `${widthFor(cell.value)}%` }}
+                  />
+                </span>
+                <span className="battery-cell-value">{formatVoltage(cell.value)}</span>
+                <span className="battery-cell-offset">{formatCellOffset(cell.offsetMv)}</span>
               </div>
             ))}
-          </section>
-        </InfoPanel>
-        <InfoPanel title="BMS readiness" icon={Cpu}>
-          <MetricLine label="No battery" value={boolLabel(battery?.no_battery, "yes", "no")} />
-          <MetricLine
-            label="Discharge ready"
-            value={boolLabel(battery?.discharge_ready, "yes", "no")}
-          />
-          <MetricLine
-            label="Recovery pending"
-            value={boolLabel(battery?.recovery_pending, "yes", "no")}
-          />
-          <MetricLine label="Last result" value={battery?.last_result ?? "--"} />
-        </InfoPanel>
-        <InfoPanel title="BMS MOS" icon={Cpu}>
-          <MetricLine label="CHG MOS" value={fetLabel(battery?.charge_fet_on)} />
-          <MetricLine label="DSG MOS" value={fetLabel(battery?.discharge_fet_on)} />
-          <MetricLine label="PCHG MOS" value={fetLabel(battery?.precharge_fet_on)} />
-        </InfoPanel>
-        <InfoPanel title="Issue detail" icon={AlertTriangle}>
-          {batteryGuidance ? (
-            <div className="battery-issue-detail">
-              <strong>{batteryGuidance.title}</strong>
-              <p>{batteryGuidance.cause}</p>
-              <p>
-                <b>Impact:</b> {batteryGuidance.impact}
-              </p>
-              <p>
-                <b>Next step:</b> {batteryGuidance.action}
-              </p>
-              <small>Diagnostic code: {battery?.issue_detail}</small>
-            </div>
-          ) : (
-            <p className="panel-note">
-              No active battery issue reported by the v1 status snapshot.
-            </p>
-          )}
-        </InfoPanel>
-        <LowVoltagePrechargePanel record={record} battery={battery} />
+          </div>
+          <footer className="battery-cell-facts">
+            <span>{model.balanceLabel}</span>
+            <span>Start Δ {formatMillivolts(model.startDeltaMv)}</span>
+            <span className={battery?.balance_cfg_match === false ? "is-warning" : ""}>
+              {battery?.balance_cfg_match === false ? "Config mismatch" : "Config matches"}
+            </span>
+            {typeof battery?.balance_cell === "number" ? (
+              <span>Bleeding C{battery.balance_cell}</span>
+            ) : null}
+          </footer>
+        </>
+      ) : (
+        <div className="battery-empty">
+          <Activity size={18} aria-hidden="true" />
+          <div>
+            <strong>No cell telemetry</strong>
+            <span>
+              This snapshot carries pack totals only. Per-cell voltages and balance state appear
+              when the BMS reports them.
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BatteryPathPanel({ battery }: { battery: UpsStatus["battery"] | undefined }) {
+  return (
+    <section className="battery-panel" aria-label="Charge and discharge path">
+      <header className="battery-panel-head">
+        <h2>
+          <PlugZap size={18} aria-hidden="true" />
+          Charge &amp; discharge
+        </h2>
+      </header>
+      <div className="battery-path">
+        <PathRow
+          label="Charge"
+          from="Charger"
+          gate="CHG MOS"
+          gateState={battery?.charge_fet_on}
+          to="Pack"
+        />
+        <PathRow
+          label="Discharge"
+          from="Pack"
+          gate="DSG MOS"
+          gateState={battery?.discharge_fet_on}
+          to="Outputs"
+        />
+        <PathRow
+          label="Recovery"
+          from="Charger"
+          gate="PCHG MOS"
+          gateState={battery?.precharge_fet_on}
+          to="Pack"
+        />
       </div>
+      <p className="battery-path-note">
+        A closed gate carries current; an open gate isolates that direction until the BMS re-enables
+        it.
+      </p>
+    </section>
+  );
+}
+
+function PathRow({
+  label,
+  from,
+  gate,
+  gateState,
+  to,
+}: {
+  label: string;
+  from: string;
+  gate: string;
+  gateState: boolean | null | undefined;
+  to: string;
+}) {
+  const tone = gateState === true ? "ok" : gateState === false ? "open" : "unknown";
+  return (
+    <div className="battery-path-row">
+      <span className="battery-path-label">{label}</span>
+      <span className="battery-path-node">{from}</span>
+      <ChevronRight size={14} aria-hidden="true" />
+      <span className={`battery-gate tone-${tone}`}>
+        <small>{gate}</small>
+        <b>{fetLabel(gateState)}</b>
+      </span>
+      <ChevronRight size={14} aria-hidden="true" />
+      <span className="battery-path-node">{to}</span>
+    </div>
+  );
+}
+
+function PrechargeSection({ precharge }: { precharge: UvPrechargeState }) {
+  const policy = precharge.policy;
+  const flags = [
+    policy?.uv_suspect ? "UV suspected" : null,
+    policy?.uv_precharge_blocked ? "Blocked" : null,
+    policy?.uv_precharge_baseline_unverified ? "Baseline unverified" : null,
+    policy?.uv_precharge_reset_verified ? "Reset verified" : null,
+    policy?.uv_precharge_source ? `Source ${policy.uv_precharge_source}` : null,
+  ].filter((flag): flag is string => Boolean(flag));
+  return (
+    <section className="battery-panel battery-precharge" aria-label="Low-voltage precharge">
+      <header className="battery-panel-head">
+        <h2>
+          <BatteryCharging size={18} aria-hidden="true" />
+          Low-voltage precharge
+        </h2>
+        {policy ? (
+          <span className="battery-chip tone-neutral">
+            {policy.uv_precharge_state ?? "unknown"}
+          </span>
+        ) : null}
+      </header>
+      {policy ? (
+        <>
+          <div className="battery-precharge-facts">
+            <span>
+              <small>Target current</small>
+              <b>{formatCurrent(policy.uv_precharge_target_ichg_ma)}</b>
+            </span>
+            <span>
+              <small>Result</small>
+              <b>{policy.uv_precharge_result ?? "--"}</b>
+            </span>
+            <span>
+              <small>Reason</small>
+              <b>{policy.uv_precharge_reason ?? "--"}</b>
+            </span>
+          </div>
+          {flags.length > 0 ? (
+            <div className="battery-chip-row">
+              {flags.map((flag) => (
+                <span className="battery-chip tone-neutral" key={flag}>
+                  {flag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <p className="battery-precharge-idle">
+          {precharge.canRead
+            ? "Armed automatically when the BMS reports cell undervoltage; no request is pending."
+            : "Use the CLI or a devd connection to inspect the precharge policy."}
+        </p>
+      )}
+      {precharge.canRequest ? (
+        precharge.confirming ? (
+          <div className="battery-precharge-actions">
+            <p className="field-help">
+              This resets the BQ40 and bypasses the low-voltage charge block for up to 60 minutes.
+              If protection retrips or recovery times out, automatic charging stays latched off
+              until another explicit action or a reboot.
+            </p>
+            <button
+              className="primary-button small"
+              type="button"
+              disabled={precharge.busy}
+              onClick={() => void precharge.start()}
+            >
+              <ButtonLabel
+                icon={BatteryCharging}
+                busy={precharge.busy}
+                busyText="Starting"
+                text="Confirm precharge"
+              />
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={precharge.busy}
+              onClick={() => precharge.setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="battery-precharge-actions">
+            <button
+              className="secondary-button danger-action"
+              type="button"
+              disabled={precharge.busy}
+              onClick={() => precharge.setConfirming(true)}
+            >
+              <ButtonLabel
+                icon={BatteryCharging}
+                busy={false}
+                busyText="Starting"
+                text="Start low-voltage precharge"
+              />
+            </button>
+          </div>
+        )
+      ) : null}
+      {precharge.message ? <p className="battery-precharge-note">{precharge.message}</p> : null}
+      {precharge.error ? (
+        <p className="battery-precharge-note is-error">{precharge.error}</p>
+      ) : null}
     </section>
   );
 }
@@ -196,83 +477,6 @@ function useUvPrecharge(
   };
 }
 
-function LowVoltagePrechargePanel({
-  record,
-  battery,
-}: {
-  record: DeviceRecord;
-  battery: UpsStatus["battery"] | undefined;
-}) {
-  const precharge = useUvPrecharge(record, battery);
-  return (
-    <InfoPanel title="Low-voltage precharge" icon={BatteryCharging}>
-      <MetricLine label="State" value={precharge.policy?.uv_precharge_state ?? "--"} />
-      <MetricLine label="Result" value={precharge.policy?.uv_precharge_result ?? "--"} />
-      <MetricLine label="Reason" value={precharge.policy?.uv_precharge_reason ?? "--"} />
-      <MetricLine
-        label="Target"
-        value={formatCurrent(precharge.policy?.uv_precharge_target_ichg_ma)}
-      />
-      {precharge.canRequest ? (
-        precharge.confirming ? (
-          <div className="tps-enable-interlock-actions">
-            <p className="field-help">
-              This resets the BQ40 and bypasses the low-voltage charge block for up to 60 minutes.
-              If protection retrips or recovery times out, automatic charging stays latched off
-              until another explicit action or a reboot.
-            </p>
-            <button
-              className="primary-button small"
-              type="button"
-              disabled={precharge.busy}
-              onClick={() => void precharge.start()}
-            >
-              <ButtonLabel
-                icon={BatteryCharging}
-                busy={precharge.busy}
-                busyText="Starting"
-                text="Confirm precharge"
-              />
-            </button>
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={precharge.busy}
-              onClick={() => precharge.setConfirming(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <div className="tps-enable-interlock-actions">
-            <button
-              className="secondary-button danger-action"
-              type="button"
-              disabled={precharge.busy}
-              onClick={() => precharge.setConfirming(true)}
-            >
-              <ButtonLabel
-                icon={BatteryCharging}
-                busy={false}
-                busyText="Starting"
-                text="Start low-voltage precharge"
-              />
-            </button>
-          </div>
-        )
-      ) : (
-        <p className="panel-note">
-          {precharge.canRead
-            ? "Available when the BMS reports cell undervoltage."
-            : "Use the CLI or devd connection to start low-voltage precharge."}
-        </p>
-      )}
-      {precharge.message ? <p className="panel-note">{precharge.message}</p> : null}
-      {precharge.error ? <p className="field-help">{precharge.error}</p> : null}
-    </InfoPanel>
-  );
-}
-
 function uvPrechargePolicyFromResponse(response: UvPrechargeActionResponse): UvPrechargePolicy {
   return {
     uv_precharge_state: response.state ?? response.uv_precharge_state ?? null,
@@ -368,7 +572,10 @@ function balanceStateLabel(battery: UpsStatus["battery"] | undefined): string {
   if (battery.balance_active === true) {
     if (typeof battery.balance_cell === "number") return `BAL C${battery.balance_cell}`;
     const mask = battery.balance_mask ?? 0;
-    if (mask !== 0 && (mask & (mask - 1)) !== 0) return "BAL MULTI";
+    const bleeding = [0, 1, 2, 3]
+      .filter((index) => (mask & (1 << index)) !== 0)
+      .map((index) => `C${index + 1}`);
+    if (bleeding.length > 1) return `BAL ${bleeding.join(", ")}`;
     return "BAL ACTIVE";
   }
   return "BAL --";
@@ -388,7 +595,22 @@ function formatCellOffset(value: number | null): string {
 }
 
 function fetLabel(value: boolean | null | undefined): string {
-  if (value === true) return "on";
-  if (value === false) return "off";
+  if (value === true) return "closed";
+  if (value === false) return "open";
   return "--";
+}
+
+function batteryStateTone(state: string | undefined): string {
+  switch (state) {
+    case "ok":
+      return "ok";
+    case "warning":
+      return "warning";
+    case "fault":
+      return "critical";
+    case "missing":
+      return "offline";
+    default:
+      return "neutral";
+  }
 }
