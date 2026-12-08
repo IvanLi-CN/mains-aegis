@@ -1,8 +1,1 @@
-{
-  "noExcessiveCognitiveComplexity": {
-    "web/src/device-registry/DeviceRegistry.tsx": 20
-  },
-  "noExcessiveLinesPerFunction": {
-    "web/src/device-registry/DeviceRegistry.tsx": 7
-  }
-}
+{}
