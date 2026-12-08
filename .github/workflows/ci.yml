@@ -56,6 +56,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Install web deps
         run: bun install --frozen-lockfile
+      - name: Lint web
+        run: bun run lint
+      - name: Check file length
+        run: bun run check:length
       - name: Check Web types
         run: bun run web:check
       - name: Test Web app

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { Server, Trash2, Wifi } from "lucide-react";
-import { ButtonLabel, ConnectionCallout, WifiProvisioningCallout, type UiFeedback } from "./App";
+import { expect, within } from "storybook/test";
+import { ButtonLabel, ConnectionCallout, type UiFeedback, WifiProvisioningCallout } from "./App";
 
 type FeedbackScenario = {
   title: string;
@@ -9,7 +9,13 @@ type FeedbackScenario = {
   body: React.ReactNode;
 };
 
-function WifiFormPreview({ busy, callout }: { busy: "save" | "clear" | null; callout?: React.ReactNode }) {
+function WifiFormPreview({
+  busy,
+  callout,
+}: {
+  busy: "save" | "clear" | null;
+  callout?: React.ReactNode;
+}) {
   return (
     <section className="info-panel settings-panel storybook-feedback-panel">
       <header>
@@ -25,7 +31,9 @@ function WifiFormPreview({ busy, callout }: { busy: "save" | "clear" | null; cal
           PSK
           <input name="wifi-psk" value="correct-horse" type="password" readOnly />
         </label>
-        <div className="secret-note">PSK is written over USB and cleared from the form after submit.</div>
+        <div className="secret-note">
+          PSK is written over USB and cleared from the form after submit.
+        </div>
         <div className="form-actions wifi-actions">
           <span className="wifi-save-anchor">
             <button className="primary-button" type="button" disabled={busy !== null}>
@@ -48,7 +56,10 @@ function FeedbackGallery({ scenarios }: { scenarios: FeedbackScenario[] }) {
       <header className="storybook-feedback-header">
         <span className="eyebrow">USB WiFi feedback states</span>
         <h1>Provisioning must report real hardware progress</h1>
-        <p>These states cover the visible contract for save, clear, device connection, loading, and failure feedback.</p>
+        <p>
+          These states cover the visible contract for save, clear, device connection, loading, and
+          failure feedback.
+        </p>
       </header>
       <div className="storybook-feedback-grid">
         {scenarios.map((scenario) => (
@@ -84,11 +95,14 @@ const scenarios: FeedbackScenario[] = [
   {
     title: "Connect failure bubble",
     description: "Hardware connection failures appear as a callout anchored to the command area.",
-    body: <ConnectionCallout id="story-connect-failure" message="transport_error: Failed to fetch" />,
+    body: (
+      <ConnectionCallout id="story-connect-failure" message="transport_error: Failed to fetch" />
+    ),
   },
   {
     title: "Save failure bubble",
-    description: "Save WiFi failures are anchored to the Save WiFi command and preserve the firmware error code.",
+    description:
+      "Save WiFi failures are anchored to the Save WiFi command and preserve the firmware error code.",
     body: (
       <WifiFormPreview
         busy={null}
@@ -98,7 +112,8 @@ const scenarios: FeedbackScenario[] = [
   },
   {
     title: "Clear failure bubble",
-    description: "Clear WiFi failures remain prominent because the EEPROM and runtime state may not match.",
+    description:
+      "Clear WiFi failures remain prominent because the EEPROM and runtime state may not match.",
     body: (
       <WifiFormPreview
         busy={null}
@@ -108,7 +123,8 @@ const scenarios: FeedbackScenario[] = [
   },
   {
     title: "Save pending",
-    description: "Save reports hardware progress while credentials are written, WiFi starts, and DHCP returns an address.",
+    description:
+      "Save reports hardware progress while credentials are written, WiFi starts, and DHCP returns an address.",
     body: (
       <div className="storybook-feedback-inline">
         <WifiFormPreview
@@ -116,7 +132,11 @@ const scenarios: FeedbackScenario[] = [
           callout={
             <WifiProvisioningCallout
               id="story-save-progress"
-              progress={{ phase: "connecting", message: "Connecting to LabNet and waiting for an IP address", network: { state: "connecting", ipv4: null, last_error: null } }}
+              progress={{
+                phase: "connecting",
+                message: "Connecting to LabNet and waiting for an IP address",
+                network: { state: "connecting", ipv4: null, last_error: null },
+              }}
             />
           }
         />
@@ -125,17 +145,23 @@ const scenarios: FeedbackScenario[] = [
   },
   {
     title: "Waiting for IP",
-    description: "The link can be up before DHCP has produced an address, so that state remains visible.",
+    description:
+      "The link can be up before DHCP has produced an address, so that state remains visible.",
     body: (
       <WifiProvisioningCallout
         id="story-ip-progress"
-        progress={{ phase: "ip", message: "WiFi link is up. Waiting for an IP address", network: { state: "connected", ipv4: null, last_error: null } }}
+        progress={{
+          phase: "ip",
+          message: "WiFi link is up. Waiting for an IP address",
+          network: { state: "connected", ipv4: null, last_error: null },
+        }}
       />
     ),
   },
   {
     title: "Clear pending",
-    description: "Clear stays loading until EEPROM clear ack and disabled network state are observed.",
+    description:
+      "Clear stays loading until EEPROM clear ack and disabled network state are observed.",
     body: (
       <div className="storybook-feedback-inline">
         <WifiFormPreview
@@ -143,7 +169,11 @@ const scenarios: FeedbackScenario[] = [
           callout={
             <WifiProvisioningCallout
               id="story-clear-progress"
-              progress={{ phase: "clearing", message: "Disconnecting WiFi and clearing runtime credentials", network: { state: "connected", ipv4: "192.168.31.42", last_error: null } }}
+              progress={{
+                phase: "clearing",
+                message: "Disconnecting WiFi and clearing runtime credentials",
+                network: { state: "connected", ipv4: "192.168.31.42", last_error: null },
+              }}
             />
           }
         />
@@ -153,7 +183,12 @@ const scenarios: FeedbackScenario[] = [
   {
     title: "Success feedback",
     description: "Success remains low noise after the hardware result is confirmed.",
-    body: <WifiFormPreview busy={null} callout={<WifiProvisioningCallout id="story-save-success" feedback={success} />} />,
+    body: (
+      <WifiFormPreview
+        busy={null}
+        callout={<WifiProvisioningCallout id="story-save-success" feedback={success} />}
+      />
+    ),
   },
 ];
 

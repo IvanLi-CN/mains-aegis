@@ -22,7 +22,10 @@ export function SegmentedControl<T extends string>({
   getOptionTitle,
 }: SegmentedControlProps<T>) {
   return (
-    <div className={cn("ui-segmented-control", variant !== "default" && `is-${variant}`, className)} aria-label={label}>
+    <fieldset
+      className={cn("ui-segmented-control", variant !== "default" && `is-${variant}`, className)}
+      aria-label={label}
+    >
       {options.map(([optionValue, optionLabel]) => (
         <button
           key={optionValue}
@@ -35,6 +38,6 @@ export function SegmentedControl<T extends string>({
           {optionLabel}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

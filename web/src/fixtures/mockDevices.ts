@@ -1,3 +1,7 @@
+import {
+  buildAdvancedPowerCapabilities,
+  buildAdvancedPowerDefaults,
+} from "../api/runtimeModeProfiles";
 import type {
   DeviceRecord,
   DeviceSettings,
@@ -8,10 +12,6 @@ import type {
   SerialTraceEntry,
   UpsStatus,
 } from "../api/types";
-import {
-  buildAdvancedPowerCapabilities,
-  buildAdvancedPowerDefaults,
-} from "../api/runtimeModeProfiles";
 
 type MockDefinition = {
   target: DeviceTarget;
@@ -32,9 +32,7 @@ export type DemoSeed =
   | "power-watch"
   | "power-limited"
   | "power-cooldown";
-export type StoredTargetPreset =
-  | "lan-companion-confirmed"
-  | "lan-companion-bind-target";
+export type StoredTargetPreset = "lan-companion-confirmed" | "lan-companion-bind-target";
 
 export const demoSeedIds: DemoSeed[] = [
   "default",
@@ -50,7 +48,12 @@ export const demoSeedIds: DemoSeed[] = [
 ];
 const now = "2026-04-28T00:00:00.000Z";
 
-function identity(deviceId: string, shortId: string, state: NetworkSummary["state"], ipv4: string | null): Identity {
+function identity(
+  deviceId: string,
+  shortId: string,
+  state: NetworkSummary["state"],
+  ipv4: string | null,
+): Identity {
   const network: NetworkSummary = {
     device_id: deviceId,
     hostname: deviceId,
@@ -216,7 +219,8 @@ function powerStatusVariant(
       source: "dcin",
       mains_present: true,
       input_vbus_mv: vinVbusMv,
-      input_ibus_ma: pressureState === "limited" ? 3280 : pressureState === "cooldown" ? 3020 : 1260,
+      input_ibus_ma:
+        pressureState === "limited" ? 3280 : pressureState === "cooldown" ? 3020 : 1260,
       pre_tps_vin_mv: vinVbusMv,
       vin_vbus_mv: vinVbusMv,
       vin_iin_ma: pressureState === "limited" ? 3280 : pressureState === "cooldown" ? 3020 : 1260,
@@ -251,28 +255,58 @@ function powerStatusVariant(
 
 export const mockDefinitions: MockDefinition[] = [
   {
-    target: { deviceId: "mains-aegis-a1b2c3", baseUrl: "mock:lab-standby", alias: "Lab rack A", location: "Bench 1", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-a1b2c3",
+      baseUrl: "mock:lab-standby",
+      alias: "Lab rack A",
+      location: "Bench 1",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-a1b2c3", "a1b2c3", "connected", "192.168.31.42"),
     network: identity("mains-aegis-a1b2c3", "a1b2c3", "connected", "192.168.31.42").network,
     status: status("standby", 67),
     connectionState: "online",
   },
   {
-    target: { deviceId: "mains-aegis-b4c5d6", baseUrl: "mock:lab-assist", alias: "NAS shelf UPS", location: "Rack 2U", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-b4c5d6",
+      baseUrl: "mock:lab-assist",
+      alias: "NAS shelf UPS",
+      location: "Rack 2U",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-b4c5d6", "b4c5d6", "connected", "192.168.31.43"),
     network: identity("mains-aegis-b4c5d6", "b4c5d6", "connected", "192.168.31.43").network,
-    status: status("assist", 54, { charger: { state: "ok", allow_charge: true, ichg_ma: 480, ibat_ma: 120, vbat_present: true } }),
+    status: status("assist", 54, {
+      charger: { state: "ok", allow_charge: true, ichg_ma: 480, ibat_ma: 120, vbat_present: true },
+    }),
     connectionState: "online",
   },
   {
-    target: { deviceId: "mains-aegis-c7d8e9", baseUrl: "mock:backup", alias: "Router backup", location: "Network closet", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-c7d8e9",
+      baseUrl: "mock:backup",
+      alias: "Router backup",
+      location: "Network closet",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-c7d8e9", "c7d8e9", "connected", "192.168.31.44"),
     network: identity("mains-aegis-c7d8e9", "c7d8e9", "connected", "192.168.31.44").network,
     status: status("backup", 41),
     connectionState: "online",
   },
   {
-    target: { deviceId: "mains-aegis-d1e2f3", baseUrl: "mock:warning", alias: "Printer shelf", location: "Studio", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-d1e2f3",
+      baseUrl: "mock:warning",
+      alias: "Printer shelf",
+      location: "Studio",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-d1e2f3", "d1e2f3", "connected", "192.168.31.45"),
     network: identity("mains-aegis-d1e2f3", "d1e2f3", "connected", "192.168.31.45").network,
     status: status("standby", 18, {
@@ -291,7 +325,14 @@ export const mockDefinitions: MockDefinition[] = [
     connectionState: "online",
   },
   {
-    target: { deviceId: "mains-aegis-e4f5a6", baseUrl: "mock:critical", alias: "Storage bay", location: "Bench 3", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-e4f5a6",
+      baseUrl: "mock:critical",
+      alias: "Storage bay",
+      location: "Bench 3",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-e4f5a6", "e4f5a6", "connected", "192.168.31.46"),
     network: identity("mains-aegis-e4f5a6", "e4f5a6", "connected", "192.168.31.46").network,
     status: status("fault", 33, {
@@ -316,7 +357,14 @@ export const mockDefinitions: MockDefinition[] = [
     connectionState: "error",
   },
   {
-    target: { deviceId: "mains-aegis-f7a8b9", baseUrl: "mock:offline", alias: "Spare pack", location: "Shelf", addedAt: now, mock: true },
+    target: {
+      deviceId: "mains-aegis-f7a8b9",
+      baseUrl: "mock:offline",
+      alias: "Spare pack",
+      location: "Shelf",
+      addedAt: now,
+      mock: true,
+    },
     identity: identity("mains-aegis-f7a8b9", "f7a8b9", "error", null),
     network: identity("mains-aegis-f7a8b9", "f7a8b9", "error", null).network,
     status: status("off", null, {
@@ -330,7 +378,18 @@ const powerMockDefinitions: MockDefinition[] = [
   {
     ...mockDefinitions[0],
     target: { ...mockDefinitions[0].target, baseUrl: "mock:power-headroom" },
-    status: powerStatusVariant("headroom", 8, "none", "CHG500", "none", 500, 500, 19_420, 19_480, 42),
+    status: powerStatusVariant(
+      "headroom",
+      8,
+      "none",
+      "CHG500",
+      "none",
+      500,
+      500,
+      19_420,
+      19_480,
+      42,
+    ),
   },
   {
     ...mockDefinitions[0],
@@ -382,7 +441,16 @@ const powerMockDefinitions: MockDefinition[] = [
   },
 ];
 
-const largeLocations = ["Bench 1", "Bench 2", "Rack 2U", "Network closet", "Storage bay", "Studio", "Shelf", "Lab cart"];
+const largeLocations = [
+  "Bench 1",
+  "Bench 2",
+  "Rack 2U",
+  "Network closet",
+  "Storage bay",
+  "Studio",
+  "Shelf",
+  "Lab cart",
+];
 const largeAliases = [
   "Lab rack A",
   "NAS shelf UPS",
@@ -404,7 +472,14 @@ const largeAliases = [
   "Long hostname UPS for wrapping validation",
 ];
 
-const largeModes: Array<UpsStatus["mode"]> = ["standby", "assist", "backup", "standby", "fault", "off"];
+const largeModes: Array<UpsStatus["mode"]> = [
+  "standby",
+  "assist",
+  "backup",
+  "standby",
+  "fault",
+  "off",
+];
 
 const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) => {
   const n = index + 1;
@@ -414,7 +489,12 @@ const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) =
   const isOffline = mode === "off" || index % 11 === 8;
   const isFault = mode === "fault";
   const soc = isOffline ? null : Math.max(9, 82 - index * 4);
-  const network = identity(deviceId, shortId, isOffline ? "error" : "connected", isOffline ? null : `192.168.31.${60 + n}`).network;
+  const network = identity(
+    deviceId,
+    shortId,
+    isOffline ? "error" : "connected",
+    isOffline ? null : `192.168.31.${60 + n}`,
+  ).network;
   return {
     target: {
       deviceId,
@@ -424,12 +504,27 @@ const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) =
       addedAt: now,
       mock: true,
     },
-    identity: identity(deviceId, shortId, isOffline ? "error" : "connected", isOffline ? null : `192.168.31.${60 + n}`),
+    identity: identity(
+      deviceId,
+      shortId,
+      isOffline ? "error" : "connected",
+      isOffline ? null : `192.168.31.${60 + n}`,
+    ),
     network,
     status: status(mode, soc, {
-      network: { state: isOffline ? "error" : "connected", ipv4: network.ipv4, last_error: isOffline ? "link_lost" : null },
+      network: {
+        state: isOffline ? "error" : "connected",
+        ipv4: network.ipv4,
+        last_error: isOffline ? "link_lost" : null,
+      },
       battery: {
-        state: isFault ? "fault" : soc !== null && soc < 25 ? "warning" : isOffline ? "missing" : "ok",
+        state: isFault
+          ? "fault"
+          : soc !== null && soc < 25
+            ? "warning"
+            : isOffline
+              ? "missing"
+              : "ok",
         pack_mv: soc === null ? null : 15100 - index * 32,
         current_ma: mode === "backup" ? -320 : isOffline ? null : 160,
         soc_pct: soc,
@@ -476,37 +571,30 @@ export function makeMockRecords(seed: DemoSeed = "default"): DeviceRecord[] {
       ...records.slice(1),
     ];
   }
-  if (seed === "large") return largeMockDefinitions.map((definition) => recordFromDefinition(definition));
+  if (seed === "large")
+    return largeMockDefinitions.map((definition) => recordFromDefinition(definition));
   if (seed === "power-headroom") {
     return [
       recordFromDefinition(powerMockDefinitions[0]),
-      ...mockDefinitions
-        .slice(1)
-        .map((definition) => recordFromDefinition(definition)),
+      ...mockDefinitions.slice(1).map((definition) => recordFromDefinition(definition)),
     ];
   }
   if (seed === "power-watch") {
     return [
       recordFromDefinition(powerMockDefinitions[1]),
-      ...mockDefinitions
-        .slice(1)
-        .map((definition) => recordFromDefinition(definition)),
+      ...mockDefinitions.slice(1).map((definition) => recordFromDefinition(definition)),
     ];
   }
   if (seed === "power-limited") {
     return [
       recordFromDefinition(powerMockDefinitions[2]),
-      ...mockDefinitions
-        .slice(1)
-        .map((definition) => recordFromDefinition(definition)),
+      ...mockDefinitions.slice(1).map((definition) => recordFromDefinition(definition)),
     ];
   }
   if (seed === "power-cooldown") {
     return [
       recordFromDefinition(powerMockDefinitions[3]),
-      ...mockDefinitions
-        .slice(1)
-        .map((definition) => recordFromDefinition(definition)),
+      ...mockDefinitions.slice(1).map((definition) => recordFromDefinition(definition)),
     ];
   }
   if (seed === "offline") {
@@ -529,15 +617,10 @@ export function makeMockRecords(seed: DemoSeed = "default"): DeviceRecord[] {
 export function isStoredTargetPreset(
   value: string | null | undefined,
 ): value is StoredTargetPreset {
-  return (
-    value === "lan-companion-confirmed" ||
-    value === "lan-companion-bind-target"
-  );
+  return value === "lan-companion-confirmed" || value === "lan-companion-bind-target";
 }
 
-export function makeStoredTargetPreset(
-  preset: StoredTargetPreset,
-): DeviceTarget[] {
+export function makeStoredTargetPreset(preset: StoredTargetPreset): DeviceTarget[] {
   if (preset === "lan-companion-bind-target") {
     return [
       {
@@ -723,7 +806,9 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
   serialLogs.push(
     ...Array.from({ length: 72 }, (_, index): SerialLogEntry => {
       const level = (["trace", "debug", "info", "debug", "warn", "trace"] as const)[index % 6];
-      const target = (["status", "telemetry", "charger", "network", "wifi", "serial_rx"] as const)[index % 6];
+      const target = (["status", "telemetry", "charger", "network", "wifi", "serial_rx"] as const)[
+        index % 6
+      ];
       const sample = index + 1;
       return {
         id: `mock-usb-log-generated-${sample}`,
@@ -751,7 +836,7 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-demo-hello",
       target: null,
       summary: "protocol handshake",
-      payload: "{\"type\":\"hello\",\"request_id\":\"web-demo-hello\"}",
+      payload: '{"type":"hello","request_id":"web-demo-hello"}',
     },
     {
       id: "mock-usb-trace-2",
@@ -762,7 +847,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-demo-hello",
       target: null,
       summary: "capabilities negotiated",
-      payload: "{\"type\":\"hello\",\"request_id\":\"web-demo-hello\",\"protocol\":\"mains-aegis.cdc.v1\",\"capabilities\":{\"status_stream\":true,\"structured_logs\":true,\"wifi_config\":true}}",
+      payload:
+        '{"type":"hello","request_id":"web-demo-hello","protocol":"mains-aegis.cdc.v1","capabilities":{"status_stream":true,"structured_logs":true,"wifi_config":true}}',
     },
     {
       id: "mock-usb-trace-3",
@@ -773,7 +859,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: null,
       target: "protocol",
       summary: "hello capabilities negotiated",
-      payload: "{\"type\":\"log\",\"level\":\"debug\",\"target\":\"protocol\",\"message\":\"hello capabilities negotiated\"}",
+      payload:
+        '{"type":"log","level":"debug","target":"protocol","message":"hello capabilities negotiated"}',
     },
     {
       id: "mock-usb-trace-4",
@@ -784,7 +871,7 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-status-001",
       target: "status",
       summary: "request current status",
-      payload: "{\"type\":\"request\",\"request_id\":\"web-status-001\",\"target\":\"status.get\"}",
+      payload: '{"type":"request","request_id":"web-status-001","target":"status.get"}',
     },
     {
       id: "mock-usb-trace-5",
@@ -795,7 +882,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-status-001",
       target: null,
       summary: "status snapshot standby battery 67%",
-      payload: "{\"type\":\"status\",\"request_id\":\"web-status-001\",\"mode\":\"standby\",\"battery\":{\"soc_pct\":67},\"output\":{\"active\":\"both\"}}",
+      payload:
+        '{"type":"status","request_id":"web-status-001","mode":"standby","battery":{"soc_pct":67},"output":{"active":"both"}}',
     },
     {
       id: "mock-usb-trace-6",
@@ -805,8 +893,10 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       frameType: "defmt",
       requestId: null,
       target: "defmt",
-      summary: "telemetry ch=out_a addr=0x74 vset_mv=12000 vbus_mv=12064 current_ma=20 dv_mv=64 vbus_reg=0x2f20 shunt_uv=200 oe=true fpwm=false status=0x1 scp=false ocp=false ovp=false vout_sr=0x30 cdc=0x0 iout_limit=0xc6 tmp_addr=0x48 temp_c_x16=499 therm_kill_n=1 temp_c=31.1875",
-      payload: "telemetry ch=out_a addr=0x74 vset_mv=12000 vbus_mv=12064 current_ma=20 dv_mv=64 vbus_reg=0x2f20 shunt_uv=200 oe=true fpwm=false status=0x1 scp=false ocp=false ovp=false vout_sr=0x30 cdc=0x0 iout_limit=0xc6 tmp_addr=0x48 temp_c_x16=499 therm_kill_n=1 temp_c=31.1875",
+      summary:
+        "telemetry ch=out_a addr=0x74 vset_mv=12000 vbus_mv=12064 current_ma=20 dv_mv=64 vbus_reg=0x2f20 shunt_uv=200 oe=true fpwm=false status=0x1 scp=false ocp=false ovp=false vout_sr=0x30 cdc=0x0 iout_limit=0xc6 tmp_addr=0x48 temp_c_x16=499 therm_kill_n=1 temp_c=31.1875",
+      payload:
+        "telemetry ch=out_a addr=0x74 vset_mv=12000 vbus_mv=12064 current_ma=20 dv_mv=64 vbus_reg=0x2f20 shunt_uv=200 oe=true fpwm=false status=0x1 scp=false ocp=false ovp=false vout_sr=0x30 cdc=0x0 iout_limit=0xc6 tmp_addr=0x48 temp_c_x16=499 therm_kill_n=1 temp_c=31.1875",
     },
     {
       id: "mock-usb-trace-7",
@@ -817,7 +907,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-settings-002",
       target: "settings",
       summary: "apply manual charge preference",
-      payload: "{\"type\":\"request\",\"request_id\":\"web-settings-002\",\"op\":\"set_manual_charge_prefs\",\"target\":\"rsoc_80\",\"speed\":\"ma_500\",\"timer_h\":2}",
+      payload:
+        '{"type":"request","request_id":"web-settings-002","op":"set_manual_charge_prefs","target":"rsoc_80","speed":"ma_500","timer_h":2}',
     },
     {
       id: "mock-usb-trace-8",
@@ -828,7 +919,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-settings-002",
       target: "settings",
       summary: "manual charge preference accepted",
-      payload: "{\"type\":\"response\",\"request_id\":\"web-settings-002\",\"ok\":true,\"result\":{\"manual_charge_prefs\":\"updated\"}}",
+      payload:
+        '{"type":"response","request_id":"web-settings-002","ok":true,"result":{"manual_charge_prefs":"updated"}}',
     },
     {
       id: "mock-usb-trace-9",
@@ -839,7 +931,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-wifi-003",
       target: "wifi",
       summary: "write WiFi credentials",
-      payload: "{\"type\":\"wifi_config\",\"request_id\":\"web-wifi-003\",\"ssid\":\"Lab-UPS\",\"psk\":\"***redacted***\"}",
+      payload:
+        '{"type":"wifi_config","request_id":"web-wifi-003","ssid":"Lab-UPS","psk":"***redacted***"}',
     },
     {
       id: "mock-usb-trace-10",
@@ -850,7 +943,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-wifi-003",
       target: "wifi",
       summary: "wifi config stored without PSK echo",
-      payload: "{\"type\":\"response\",\"request_id\":\"web-wifi-003\",\"ok\":true,\"target\":\"wifi_config\",\"ssid\":\"Lab-UPS\"}",
+      payload:
+        '{"type":"response","request_id":"web-wifi-003","ok":true,"target":"wifi_config","ssid":"Lab-UPS"}',
     },
     {
       id: "mock-usb-trace-11",
@@ -861,7 +955,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: null,
       target: "eeprom",
       summary: "wifi config crc updated",
-      payload: "{\"type\":\"log\",\"level\":\"debug\",\"target\":\"eeprom\",\"message\":\"wifi config crc updated\"}",
+      payload:
+        '{"type":"log","level":"debug","target":"eeprom","message":"wifi config crc updated"}',
     },
     {
       id: "mock-usb-trace-12",
@@ -872,7 +967,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: null,
       target: "network",
       summary: "station state idle until reboot",
-      payload: "{\"type\":\"log\",\"level\":\"info\",\"target\":\"network\",\"message\":\"station state idle until reboot\"}",
+      payload:
+        '{"type":"log","level":"info","target":"network","message":"station state idle until reboot"}',
     },
     {
       id: "mock-usb-trace-13",
@@ -883,7 +979,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-unsafe-004",
       target: "output",
       summary: "unsafe output control blocked",
-      payload: "{\"type\":\"request\",\"request_id\":\"web-unsafe-004\",\"target\":\"output_control\",\"action\":\"enable\"}",
+      payload:
+        '{"type":"request","request_id":"web-unsafe-004","target":"output_control","action":"enable"}',
     },
     {
       id: "mock-usb-trace-14",
@@ -894,7 +991,8 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       requestId: "web-unsafe-004",
       target: "output",
       summary: "unsafe request rejected",
-      payload: "{\"type\":\"error\",\"request_id\":\"web-unsafe-004\",\"code\":\"unsafe_operation\",\"message\":\"output control is not available over Web Serial\"}",
+      payload:
+        '{"type":"error","request_id":"web-unsafe-004","code":"unsafe_operation","message":"output control is not available over Web Serial"}',
     },
     {
       id: "mock-usb-trace-15",
@@ -966,7 +1064,11 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
               request_id: requestId,
               mode: "standby",
               battery: { soc_pct: 67 - (index % 4) },
-              output: { active: "both", out_a_mv: 12040 + (index % 18), out_a_ma: 18 + (index % 9) },
+              output: {
+                active: "both",
+                out_a_mv: 12040 + (index % 18),
+                out_a_ma: 18 + (index % 9),
+              },
             }),
           };
         case 1:
@@ -1008,7 +1110,11 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
             requestId,
             target: "status",
             summary: `poll status request ${sample}`,
-            payload: JSON.stringify({ type: "request", request_id: requestId, target: "status.get" }),
+            payload: JSON.stringify({
+              type: "request",
+              request_id: requestId,
+              target: "status.get",
+            }),
           };
         case 4:
           return {
@@ -1020,7 +1126,12 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
             requestId,
             target: "status",
             summary: `poll status response ${sample}`,
-            payload: JSON.stringify({ type: "response", request_id: requestId, ok: true, target: "status.get" }),
+            payload: JSON.stringify({
+              type: "response",
+              request_id: requestId,
+              ok: true,
+              target: "status.get",
+            }),
           };
         case 5:
           return {
@@ -1060,11 +1171,24 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
             frameType: index % 24 === 7 ? "error" : "response",
             requestId,
             target: "settings",
-            summary: index % 24 === 7 ? `settings validation warning ${sample}` : `settings update accepted ${sample}`,
+            summary:
+              index % 24 === 7
+                ? `settings validation warning ${sample}`
+                : `settings update accepted ${sample}`,
             payload: JSON.stringify(
               index % 24 === 7
-                ? { type: "error", request_id: requestId, code: "demo_validation", message: "demo warning sample" }
-                : { type: "response", request_id: requestId, ok: true, result: { log_level: sample % 3 === 0 ? "trace" : "debug" } },
+                ? {
+                    type: "error",
+                    request_id: requestId,
+                    code: "demo_validation",
+                    message: "demo warning sample",
+                  }
+                : {
+                    type: "response",
+                    request_id: requestId,
+                    ok: true,
+                    result: { log_level: sample % 3 === 0 ? "trace" : "debug" },
+                  },
             ),
           };
       }
@@ -1097,7 +1221,9 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
   };
 }
 
-export function makeMockDevdRecord(options: { baseUrl?: string; bound?: boolean } = {}): DeviceRecord {
+export function makeMockDevdRecord(
+  options: { baseUrl?: string; bound?: boolean } = {},
+): DeviceRecord {
   const baseUrl = options.baseUrl ?? "mock:devd";
   const bound = options.bound ?? true;
   const target: DeviceTarget = {
@@ -1111,14 +1237,14 @@ export function makeMockDevdRecord(options: { baseUrl?: string; bound?: boolean 
   };
   const identity = {
     ...mockDefinitions[0].identity,
-      device_id: target.deviceId,
-      hostname: bound ? "mains-aegis-devd-service" : "mains-aegis-devd-unbound",
-      hostname_fqdn: `${bound ? "mains-aegis-devd-service" : "mains-aegis-devd-unbound"}.local`,
-      short_id: bound ? "devd01" : "devd00",
-      firmware: {
-        ...mockDefinitions[0].identity.firmware,
-        package_version: "0.1.0",
-        build_profile: "release",
+    device_id: target.deviceId,
+    hostname: bound ? "mains-aegis-devd-service" : "mains-aegis-devd-unbound",
+    hostname_fqdn: `${bound ? "mains-aegis-devd-service" : "mains-aegis-devd-unbound"}.local`,
+    short_id: bound ? "devd01" : "devd00",
+    firmware: {
+      ...mockDefinitions[0].identity.firmware,
+      package_version: "0.1.0",
+      build_profile: "release",
       build_id: `${bound ? "devd01" : "devd00"}-clean-demo`,
       git_sha: "fea0b19",
       src_hash: bound ? "devd01" : "devd00",
@@ -1176,7 +1302,10 @@ function recordFromDefinition(mock: MockDefinition): DeviceRecord {
     status: mock.status,
     connectionState: mock.connectionState,
     streamState: mock.connectionState === "online" ? "streaming" : "polling",
-    error: mock.connectionState === "offline" ? { code: "link_lost", message: "device is offline", retryable: true, details: null } : null,
+    error:
+      mock.connectionState === "offline"
+        ? { code: "link_lost", message: "device is offline", retryable: true, details: null }
+        : null,
     lastUpdated: new Date().toISOString(),
   };
 }
@@ -1215,7 +1344,9 @@ function defaultMockDeviceSettings(): DeviceSettings {
 }
 
 function findMock(baseUrl: string): MockDefinition {
-  const match = [...mockDefinitions, ...powerMockDefinitions, ...largeMockDefinitions].find((definition) => definition.target.baseUrl === baseUrl);
+  const match = [...mockDefinitions, ...powerMockDefinitions, ...largeMockDefinitions].find(
+    (definition) => definition.target.baseUrl === baseUrl,
+  );
   if (!match) throw new Error(`unknown mock device: ${baseUrl}`);
   return match;
 }

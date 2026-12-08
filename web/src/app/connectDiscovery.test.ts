@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { DeviceRecord, DevdDevice } from "../api/types";
+import type { DevdDevice, DeviceRecord } from "../api/types";
 import {
   buildDiscoveredLogicalDevices,
   buildFleetEntries,
@@ -156,9 +156,7 @@ describe("buildDiscoveredLogicalDevices", () => {
     expect(logicalDevices).toHaveLength(1);
     expect(logicalDevices[0]?.key).toBe("mains-aegis-a1b2c3");
     expect(logicalDevices[0]?.displayName).toBe("Lab rack A");
-    expect(logicalDevices[0]?.existingRecord?.target.deviceId).toBe(
-      "mains-aegis-a1b2c3",
-    );
+    expect(logicalDevices[0]?.existingRecord?.target.deviceId).toBe("mains-aegis-a1b2c3");
     expect(logicalDevices[0]?.channels.devd?.id).toBe("usb-stable-a");
     expect(logicalDevices[0]?.channels.http?.id).toBe("mains-aegis-a1b2c3");
     expect(logicalDevices[0]?.availableTransports).toEqual(["http", "devd"]);
@@ -196,11 +194,7 @@ describe("buildDiscoveredLogicalDevices", () => {
 
 describe("buildFleetEntries", () => {
   test("keeps browser-saved devices when devd records are empty", () => {
-    const entries = buildFleetEntries(
-      [savedRecord("mains-aegis-a1b2c3")],
-      [],
-      "same-origin",
-    );
+    const entries = buildFleetEntries([savedRecord("mains-aegis-a1b2c3")], [], "same-origin");
 
     expect(entries).toHaveLength(1);
     expect(entries[0]?.saved).toBe(true);
@@ -209,19 +203,13 @@ describe("buildFleetEntries", () => {
   });
 
   test("surfaces devd-backed device records even when the browser has not saved the device", () => {
-    const entries = buildFleetEntries(
-      [],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    );
+    const entries = buildFleetEntries([], [lanDevice("mains-aegis-a1b2c3")], "same-origin");
 
     expect(entries).toHaveLength(1);
     expect(entries[0]?.saved).toBe(false);
     expect(entries[0]?.record.target.deviceId).toBe("mains-aegis-a1b2c3");
     expect(entries[0]?.record.target.location).toBe("devd records");
-    expect(entries[0]?.record.target.rememberedChannels?.http?.source).toBe(
-      "devd_discovery",
-    );
+    expect(entries[0]?.record.target.rememberedChannels?.http?.source).toBe("devd_discovery");
     expect(entries[0]?.record.connectionState).toBe("online");
   });
 
@@ -235,12 +223,8 @@ describe("buildFleetEntries", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]?.saved).toBe(true);
     expect(entries[0]?.record.target.alias).toBe("Lab rack A");
-    expect(entries[0]?.record.target.rememberedChannels?.http?.source).toBe(
-      "devd_discovery",
-    );
-    expect(entries[0]?.record.target.rememberedChannels?.devd?.devdDeviceId).toBe(
-      "usb-stable-a",
-    );
+    expect(entries[0]?.record.target.rememberedChannels?.http?.source).toBe("devd_discovery");
+    expect(entries[0]?.record.target.rememberedChannels?.devd?.devdDeviceId).toBe("usb-stable-a");
   });
 
   test("models LAN-only discovery as a direct HTTP entry", () => {
@@ -271,9 +255,9 @@ describe("buildFleetEntries", () => {
     expect(entries[0]?.record.target.rememberedChannels?.http?.baseUrl).toBe(
       "http://mains-aegis-a1b2c3.local",
     );
-    expect(
-      entries[0]?.record.target.rememberedChannels?.http?.fallbackBaseUrl,
-    ).toBe("http://192.168.31.99:80");
+    expect(entries[0]?.record.target.rememberedChannels?.http?.fallbackBaseUrl).toBe(
+      "http://192.168.31.99:80",
+    );
   });
 
   test("keeps staged fleet records unsaved when they are temporary", () => {
@@ -305,30 +289,15 @@ describe("buildFleetEntries", () => {
     } satisfies DeviceRecord;
 
     expect(buildFleetEntries([temporaryRecord], [], "same-origin")).toEqual([]);
-    expect(
-      resolveSelectedRecord(
-        "mains-aegis-a1b2c3",
-        [temporaryRecord],
-        [],
-        false,
-      ),
-    ).toBeNull();
+    expect(resolveSelectedRecord("mains-aegis-a1b2c3", [temporaryRecord], [], false)).toBeNull();
   });
 });
 
 describe("resolveSelectedRecord", () => {
   test("falls back to fleet entries when the device is not saved in the local registry", () => {
-    const fleetEntries = buildFleetEntries(
-      [],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    );
+    const fleetEntries = buildFleetEntries([], [lanDevice("mains-aegis-a1b2c3")], "same-origin");
 
-    const selected = resolveSelectedRecord(
-      "mains-aegis-a1b2c3",
-      [],
-      fleetEntries,
-    );
+    const selected = resolveSelectedRecord("mains-aegis-a1b2c3", [], fleetEntries);
 
     expect(selected?.target.deviceId).toBe("mains-aegis-a1b2c3");
     expect(selected?.target.location).toBe("devd records");
@@ -419,15 +388,9 @@ describe("resolveSelectedRecord", () => {
         },
       },
     };
-    const fleetEntries = [
-      { key: "mains-aegis-a1b2c3", record: fleetRecord, saved: false },
-    ];
+    const fleetEntries = [{ key: "mains-aegis-a1b2c3", record: fleetRecord, saved: false }];
 
-    const selected = resolveSelectedRecord(
-      "mains-aegis-a1b2c3",
-      [registryShell],
-      fleetEntries,
-    );
+    const selected = resolveSelectedRecord("mains-aegis-a1b2c3", [registryShell], fleetEntries);
 
     expect(selected).toBe(fleetRecord);
 
@@ -436,12 +399,7 @@ describe("resolveSelectedRecord", () => {
       status: fleetRecord.status,
     };
     expect(
-      resolveSelectedRecord(
-        "mains-aegis-a1b2c3",
-        [hydratedRegistry],
-        fleetEntries,
-        false,
-      ),
+      resolveSelectedRecord("mains-aegis-a1b2c3", [hydratedRegistry], fleetEntries, false),
     ).toBe(fleetRecord);
   });
 
@@ -601,9 +559,7 @@ describe("resolveSelectedRecord", () => {
 describe("resolveOwnerFacingDevdTarget", () => {
   test("ignores mock query targets outside demo mode", () => {
     expect(resolveOwnerFacingDevdTarget("mock:devd", false)).toBeUndefined();
-    expect(resolveOwnerFacingDevdTarget("same-origin", false)).toBe(
-      "same-origin",
-    );
+    expect(resolveOwnerFacingDevdTarget("same-origin", false)).toBe("same-origin");
   });
 
   test("keeps mock query targets in demo mode", () => {
@@ -739,16 +695,8 @@ describe("direct device route discovery", () => {
     const selected = resolveSelectedRecord("mains-aegis-a1b2c3", [], []);
     expect(selected).toBeNull();
 
-    const fleetEntries = buildFleetEntries(
-      [],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    );
-    const hydrated = resolveSelectedRecord(
-      "mains-aegis-a1b2c3",
-      [],
-      fleetEntries,
-    );
+    const fleetEntries = buildFleetEntries([], [lanDevice("mains-aegis-a1b2c3")], "same-origin");
+    const hydrated = resolveSelectedRecord("mains-aegis-a1b2c3", [], fleetEntries);
     expect(hydrated?.target.deviceId).toBe("mains-aegis-a1b2c3");
   });
 });

@@ -1,20 +1,20 @@
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   PwaUpdatePrompt,
-  shouldShowPwaUpdatePrompt,
   type PwaUpdateSnapshot,
+  shouldShowPwaUpdatePrompt,
 } from "./PwaUpdatePrompt";
 import {
-  registerMainsAegisServiceWorker,
   type PwaUpdateServiceWorker,
+  registerMainsAegisServiceWorker,
 } from "./serviceWorkerRegistration";
 
 const idleSnapshot: PwaUpdateSnapshot = { status: "idle", error: null };

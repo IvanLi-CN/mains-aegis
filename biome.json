@@ -1,0 +1,69 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "vcs": {
+    "clientKind": "git",
+    "enabled": true,
+    "useIgnoreFile": true,
+    "defaultBranch": "main"
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "useExhaustiveDependencies": "warn"
+      },
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "warn",
+          "options": { "maxAllowedComplexity": 25 }
+        },
+        "noExcessiveLinesPerFunction": {
+          "level": "warn",
+          "options": { "maxLines": 150, "skipBlankLines": true, "skipIifes": true }
+        }
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "jsxQuoteStyle": "double",
+      "quoteProperties": "asNeeded",
+      "trailingCommas": "all",
+      "semicolons": "always",
+      "arrowParentheses": "always",
+      "bracketSpacing": true,
+      "bracketSameLine": false
+    }
+  },
+  "json": {
+    "formatter": { "trailingCommas": "none" }
+  },
+  "css": {
+    "formatter": { "enabled": true }
+  },
+  "files": {
+    "includes": [
+      "web/src/**",
+      "web/*.ts",
+      "docs-site/src/**",
+      "docs-site/*.ts",
+      "scripts/**/*.mjs",
+      "scripts/**/*.ts",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/public",
+      "!**/.impeccable",
+      "!**/storybook-static",
+      "!**/*.min.*"
+    ],
+    "ignoreUnknown": true
+  }
+}

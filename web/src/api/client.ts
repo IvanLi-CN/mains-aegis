@@ -1,30 +1,30 @@
-import { getMockIdentity, getMockNetwork, getMockStatus } from "../fixtures/mockDevices";
 import { isDemoQueryEnabled } from "../demo/query";
+import { getMockIdentity, getMockNetwork, getMockStatus } from "../fixtures/mockDevices";
 import {
   buildAdvancedPowerCapabilities,
   buildAdvancedPowerDefaults,
   resolvePreTpsVinMv,
 } from "./runtimeModeProfiles";
 import type {
-  AdvancedPowerSettings,
   ActiveAlertsSnapshot,
-  AppRuntimeMode,
+  AdvancedPowerSettings,
   ApiErrorEnvelope,
+  AppRuntimeMode,
   ChargeCapabilities,
   ChargeControlDetail,
   ChargeControlSummary,
-  DevdScanTraceEntry,
-  DevdDevice,
   DefmtDecodeResult,
+  DevdDevice,
+  DevdDiagSnapshot,
+  DevdScanTraceEntry,
+  DevdWebLease,
+  DeviceSettings,
   FirmwareCatalog,
   Identity,
   NetworkSummary,
   ProbeResult,
-  DeviceSettings,
   SerialLogEntry,
   SerialTraceEntry,
-  DevdWebLease,
-  DevdDiagSnapshot,
   TpsEnableReleaseResponse,
   UpsStatus,
   UvPrechargeActionResponse,
@@ -114,11 +114,7 @@ type RequestOptions = {
 
 const ACTIVE_ALERT_REQUEST_TIMEOUT_MS = 1_500;
 
-async function requestJson<T>(
-  baseUrl: string,
-  path: string,
-  options?: RequestOptions,
-): Promise<T> {
+async function requestJson<T>(baseUrl: string, path: string, options?: RequestOptions): Promise<T> {
   return requestWithBody<T>(baseUrl, path, "GET", undefined, options);
 }
 
@@ -134,9 +130,7 @@ async function requestWithBody<T>(
   }
 
   const demoMockBaseUrl =
-    demoSeedEnabled() && canResolveDemoHttpMock(baseUrl)
-      ? normalizeBaseUrl(baseUrl)
-      : null;
+    demoSeedEnabled() && canResolveDemoHttpMock(baseUrl) ? normalizeBaseUrl(baseUrl) : null;
   if (demoMockBaseUrl) {
     return requestMock<T>(demoMockBaseUrl, path, method, body);
   }
@@ -221,34 +215,23 @@ function bridgeAuthHeaders(baseUrl: string): Record<string, string> {
 }
 
 export function bridgeAuthToken(baseUrl: string): string | null {
-  if (
-    typeof window === "undefined" ||
-    isMockBaseUrl(baseUrl) ||
-    normalizeBaseUrl(baseUrl) !== ""
-  )
+  if (typeof window === "undefined" || isMockBaseUrl(baseUrl) || normalizeBaseUrl(baseUrl) !== "")
     return null;
-  const token =
-    document
-      .querySelector<HTMLMetaElement>(APP_SESSION_META)
-      ?.content?.trim() ?? "";
+  const token = document.querySelector<HTMLMetaElement>(APP_SESSION_META)?.content?.trim() ?? "";
   return token && !token.startsWith(RUNTIME_PLACEHOLDER_PREFIX) ? token : null;
 }
 
 export function httpServiceMode(): string | null {
   if (typeof document === "undefined") return null;
   const mode =
-    document
-      .querySelector<HTMLMetaElement>(HTTP_SERVICE_MODE_META)
-      ?.content?.trim() ?? "";
+    document.querySelector<HTMLMetaElement>(HTTP_SERVICE_MODE_META)?.content?.trim() ?? "";
   return mode && !mode.startsWith(RUNTIME_PLACEHOLDER_PREFIX) ? mode : null;
 }
 
 export function appRuntimeMode(): AppRuntimeMode {
   if (typeof document === "undefined") return "unknown";
   const runtimeMode =
-    document
-      .querySelector<HTMLMetaElement>(APP_RUNTIME_MODE_META)
-      ?.content?.trim() ?? "";
+    document.querySelector<HTMLMetaElement>(APP_RUNTIME_MODE_META)?.content?.trim() ?? "";
   if (runtimeMode && !runtimeMode.startsWith(RUNTIME_PLACEHOLDER_PREFIX)) {
     if (
       runtimeMode === "hosted" ||
@@ -258,8 +241,7 @@ export function appRuntimeMode(): AppRuntimeMode {
       return runtimeMode;
     }
   }
-  if (httpServiceMode() === "hosted" && bridgeAuthToken("") !== null)
-    return "hosted";
+  if (httpServiceMode() === "hosted" && bridgeAuthToken("") !== null) return "hosted";
   if (httpServiceMode() === "api-only") return "http_service_api_only";
   return "unknown";
 }
@@ -272,9 +254,7 @@ export function isPublicStaticApp(): boolean {
   return appRuntimeMode() === "public_static";
 }
 
-export async function getBridgeBootstrap(
-  baseUrl: string,
-): Promise<BridgeBootstrap | null> {
+export async function getBridgeBootstrap(baseUrl: string): Promise<BridgeBootstrap | null> {
   if (isMockBaseUrl(baseUrl)) return null;
   try {
     return await requestJson<BridgeBootstrap>(baseUrl, "/api/v1/bootstrap");
@@ -299,11 +279,7 @@ function parseJsonPayload<T>(text: string): T | ApiErrorEnvelope | null {
   }
 }
 
-function describeHttpFailure(
-  response: Response,
-  path: string,
-  responseText: string,
-): string {
+function describeHttpFailure(response: Response, path: string, responseText: string): string {
   if (path === "/api/v1/defmt/decode" && response.status >= 500) {
     return "defmt decode API is unavailable. Check that the Web dev server proxies /api to the running mains-aegis-devd instance.";
   }
@@ -423,9 +399,7 @@ function requestMockDevd<T>(
     ? getMockIdentity("mock:lab-standby")
     : (devdIdentity ?? getMockIdentity("mock:usb"));
   const network = identity.network;
-  const status = getMockStatus(
-    hostedDiscoveryMock ? "mock:lab-standby" : "mock:usb",
-  );
+  const status = getMockStatus(hostedDiscoveryMock ? "mock:lab-standby" : "mock:usb");
   const usbIdentity = bindTargetMock
     ? bindTargetState?.boundLogicalDeviceId
       ? getMockIdentity("mock:lab-standby")
@@ -460,22 +434,18 @@ function requestMockDevd<T>(
             logical_device_id: bindTargetState.boundLogicalDeviceId,
           }
         : hostedDiscoveryMock && !bindTargetMock
-        ? {
-            alias: "USB demo CDC",
-            stable_id: multiChannelMock
-              ? "mock-devd-usb-standby"
-              : "mains-aegis-devd-service",
-            port_path: "/tmp/fixture-usb-demo",
-            created_at: "2026-04-28T00:00:00.000Z",
-            logical_device_id: multiChannelMock ? "mains-aegis-a1b2c3" : null,
-          }
-        : null,
+          ? {
+              alias: "USB demo CDC",
+              stable_id: multiChannelMock ? "mock-devd-usb-standby" : "mains-aegis-devd-service",
+              port_path: "/tmp/fixture-usb-demo",
+              created_at: "2026-04-28T00:00:00.000Z",
+              logical_device_id: multiChannelMock ? "mains-aegis-a1b2c3" : null,
+            }
+          : null,
     connection: "connected" as const,
     identity: usbIdentity,
     companion_lan_candidate:
-      bindTargetMock &&
-      bindTargetState?.boundLogicalDeviceId &&
-      !bindTargetState.dismissedCompanion
+      bindTargetMock && bindTargetState?.boundLogicalDeviceId && !bindTargetState.dismissedCompanion
         ? {
             mdns_host: "mains-aegis-a1b2c3.local",
             ip: "192.168.31.42",
@@ -485,28 +455,22 @@ function requestMockDevd<T>(
             source: "usb_bind_probe",
           }
         : hostedDiscoveryMock && !bindTargetMock
-        ? {
-            mdns_host: "mains-aegis-a1b2c3.local",
-            ip: "192.168.31.42",
-            port: 80,
-            detected_at: "2026-06-08T00:00:00.000Z",
-            verified_at: "2026-06-08T00:00:00.000Z",
-            source: "usb_bind_probe",
-          }
-        : null,
+          ? {
+              mdns_host: "mains-aegis-a1b2c3.local",
+              ip: "192.168.31.42",
+              port: 80,
+              detected_at: "2026-06-08T00:00:00.000Z",
+              verified_at: "2026-06-08T00:00:00.000Z",
+              source: "usb_bind_probe",
+            }
+          : null,
     selected_artifact_id: hostedDiscoveryMock
       ? "mains-aegis-esp32s3-release-web_serial-c805b6a"
       : null,
     log_decode: {
-      status:
-        hostedDiscoveryMock && !bindTargetMock ? "verified" : "unverified",
-      reason:
-        hostedDiscoveryMock && !bindTargetMock
-          ? null
-          : "Device is not bound yet.",
-      artifact_id: hostedDiscoveryMock
-        ? "mains-aegis-esp32s3-release-web_serial-c805b6a"
-        : null,
+      status: hostedDiscoveryMock && !bindTargetMock ? "verified" : "unverified",
+      reason: hostedDiscoveryMock && !bindTargetMock ? null : "Device is not bound yet.",
+      artifact_id: hostedDiscoveryMock ? "mains-aegis-esp32s3-release-web_serial-c805b6a" : null,
     },
   };
   const lanDevice = hostedDiscoveryMock
@@ -531,16 +495,14 @@ function requestMockDevd<T>(
     : null;
   const devices = lanDevice ? [usbDevice, lanDevice] : [usbDevice];
 
-  if (path === "/api/v1/ping" || path === "/health")
-    return Promise.resolve({ ok: true } as T);
+  if (path === "/api/v1/ping" || path === "/health") return Promise.resolve({ ok: true } as T);
   if (path === "/api/v1/identity") return Promise.resolve(identity as T);
   if (path === "/api/v1/network") return Promise.resolve(network as T);
   if (path === "/api/v1/status") return Promise.resolve(status as T);
   if (path === "/api/v1/alerts") return Promise.resolve(mockAlerts(baseUrl) as T);
   if (path === "/api/v1/charge-control")
     return Promise.resolve(mockChargeControlDetailForBaseUrl(baseUrl) as T);
-  if (path === "/api/v1/settings")
-    return Promise.resolve(mockSettingsForBaseUrl(baseUrl) as T);
+  if (path === "/api/v1/settings") return Promise.resolve(mockSettingsForBaseUrl(baseUrl) as T);
   if (path === "/api/v1/charge-control/preview" && method === "POST") {
     return Promise.resolve(previewMockManualChargeControl(baseUrl, body) as T);
   }
@@ -554,16 +516,10 @@ function requestMockDevd<T>(
   if (path.match(/^\/api\/v1\/devices\/[^/]+\/charge-control$/)) {
     return Promise.resolve(mockChargeControlDetailForBaseUrl(baseUrl) as T);
   }
-  if (
-    path.match(/^\/api\/v1\/devices\/[^/]+\/charge-control\/preview$/) &&
-    method === "POST"
-  ) {
+  if (path.match(/^\/api\/v1\/devices\/[^/]+\/charge-control\/preview$/) && method === "POST") {
     return Promise.resolve(previewMockManualChargeControl(baseUrl, body) as T);
   }
-  if (
-    path.match(/^\/api\/v1\/devices\/[^/]+\/control\/manual-charge$/) &&
-    method === "POST"
-  ) {
+  if (path.match(/^\/api\/v1\/devices\/[^/]+\/control\/manual-charge$/) && method === "POST") {
     return Promise.resolve(updateMockManualChargeControl(baseUrl, body) as T);
   }
   if (path.match(/^\/api\/v1\/devices\/[^/]+\/settings$/)) {
@@ -572,10 +528,7 @@ function requestMockDevd<T>(
   if (path.match(/^\/api\/v1\/devices\/[^/]+\/alerts$/)) {
     return Promise.resolve(mockAlerts(baseUrl) as T);
   }
-  if (
-    path.match(/^\/api\/v1\/devices\/[^/]+\/alerts\/[^/]+\/mute$/) &&
-    method === "POST"
-  ) {
+  if (path.match(/^\/api\/v1\/devices\/[^/]+\/alerts\/[^/]+\/mute$/) && method === "POST") {
     return Promise.resolve(muteMockAlert(baseUrl, path, body) as T);
   }
   if (path.match(/^\/api\/v1\/devices\/[^/]+\/diag-snapshot(?:\?.*)?$/)) {
@@ -630,10 +583,7 @@ function requestMockDevd<T>(
     updateMockAdvancedPower(baseUrl, body);
     return Promise.resolve({ advanced_power: "updated" } as T);
   }
-  if (
-    path.startsWith("/api/v1/settings/advanced-power/reset") &&
-    method === "POST"
-  ) {
+  if (path.startsWith("/api/v1/settings/advanced-power/reset") && method === "POST") {
     resetMockAdvancedPower(baseUrl);
     return Promise.resolve({ advanced_power: "reset" } as T);
   }
@@ -652,8 +602,7 @@ function requestMockDevd<T>(
         stable_id: usbDevice.id,
         port_path: usbDevice.port_path,
         created_at: "2026-04-28T00:00:00.000Z",
-        logical_device_id:
-          multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
+        logical_device_id: multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
       },
       log_decode: { status: "unverified", reason: null, artifact_id: null },
     } as T);
@@ -667,8 +616,7 @@ function requestMockDevd<T>(
         stable_id: usbDevice.id,
         port_path: usbDevice.port_path,
         created_at: "2026-04-28T00:00:00.000Z",
-        logical_device_id:
-          multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
+        logical_device_id: multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
         lan_companion: {
           mdns_host: mockLanBaseUrl ?? "mains-aegis-a1b2c3.local",
           ip: mockLanBaseUrl ?? "192.168.31.42",
@@ -695,8 +643,7 @@ function requestMockDevd<T>(
         stable_id: usbDevice.id,
         port_path: usbDevice.port_path,
         created_at: "2026-04-28T00:00:00.000Z",
-        logical_device_id:
-          multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
+        logical_device_id: multiChannelMock || bindTargetMock ? "mains-aegis-a1b2c3" : null,
       },
       companion_lan_candidate: null,
       lan_address: null,
@@ -735,41 +682,14 @@ function leaseQuery(leaseId?: string) {
   return leaseId ? `?lease_id=${encodeURIComponent(leaseId)}` : "";
 }
 
-export const getIdentity = (
-  baseUrl: string,
-  leaseId?: string,
-  options?: RequestOptions,
-) =>
-  requestJson<Identity>(
-    baseUrl,
-    `/api/v1/identity${leaseQuery(leaseId)}`,
-    options,
-  );
-export const getNetwork = (
-  baseUrl: string,
-  leaseId?: string,
-  options?: RequestOptions,
-) =>
-  requestJson<NetworkSummary>(
-    baseUrl,
-    `/api/v1/network${leaseQuery(leaseId)}`,
-    options,
-  );
-export const getStatus = (
-  baseUrl: string,
-  leaseId?: string,
-  options?: RequestOptions,
-) =>
-  requestJson<UpsStatus>(
-    baseUrl,
-    `/api/v1/status${leaseQuery(leaseId)}`,
-    options,
-  );
+export const getIdentity = (baseUrl: string, leaseId?: string, options?: RequestOptions) =>
+  requestJson<Identity>(baseUrl, `/api/v1/identity${leaseQuery(leaseId)}`, options);
+export const getNetwork = (baseUrl: string, leaseId?: string, options?: RequestOptions) =>
+  requestJson<NetworkSummary>(baseUrl, `/api/v1/network${leaseQuery(leaseId)}`, options);
+export const getStatus = (baseUrl: string, leaseId?: string, options?: RequestOptions) =>
+  requestJson<UpsStatus>(baseUrl, `/api/v1/status${leaseQuery(leaseId)}`, options);
 
-export function assertStatusDeviceIdentity(
-  status: UpsStatus,
-  expectedDeviceId: string,
-): void {
+export function assertStatusDeviceIdentity(status: UpsStatus, expectedDeviceId: string): void {
   if (!status.device_id || status.device_id === expectedDeviceId) return;
   throw new MainsAegisApiError({
     code: "device_identity_mismatch",
@@ -778,16 +698,8 @@ export function assertStatusDeviceIdentity(
     details: { actual: status.device_id, expected: expectedDeviceId },
   });
 }
-export const getSettings = (
-  baseUrl: string,
-  leaseId?: string,
-  options?: RequestOptions,
-) =>
-  requestJson<DeviceSettings>(
-    baseUrl,
-    `/api/v1/settings${leaseQuery(leaseId)}`,
-    options,
-  );
+export const getSettings = (baseUrl: string, leaseId?: string, options?: RequestOptions) =>
+  requestJson<DeviceSettings>(baseUrl, `/api/v1/settings${leaseQuery(leaseId)}`, options);
 export async function getDeviceChargeControl(
   baseUrl: string,
   leaseId?: string,
@@ -802,13 +714,7 @@ export async function getDeviceChargeControl(
     if (isChargeControlDetailPayload(payload)) return payload;
     const legacySummary = extractLegacyChargeControlSummary(payload);
     if (legacySummary) {
-      return loadCompatibleDeviceChargeControl(
-        baseUrl,
-        leaseId,
-        undefined,
-        legacySummary,
-        options,
-      );
+      return loadCompatibleDeviceChargeControl(baseUrl, leaseId, undefined, legacySummary, options);
     }
     return loadCompatibleDeviceChargeControl(baseUrl, leaseId, undefined, undefined, options);
   } catch (error) {
@@ -823,8 +729,7 @@ export const previewDeviceChargeControl = (
   input: ManualChargePreviewRequest,
   leaseId?: string,
   options?: RequestOptions,
-) =>
-  previewDeviceChargeControlCompat(baseUrl, input, leaseId, options);
+) => previewDeviceChargeControlCompat(baseUrl, input, leaseId, options);
 
 export type DevdSerialSession = {
   connected: boolean;
@@ -845,9 +750,7 @@ type RawDevdSerialSession = {
   settings?: DeviceSettings;
 };
 
-function isChargeControlDetailPayload(
-  payload: unknown,
-): payload is ChargeControlDetail {
+function isChargeControlDetailPayload(payload: unknown): payload is ChargeControlDetail {
   return Boolean(
     payload &&
       typeof payload === "object" &&
@@ -897,9 +800,7 @@ function defaultCompatChargeControlSummary(): ChargeControlCompatSummary {
   };
 }
 
-function compatManualChargeCurrentMa(
-  speed: DeviceSettings["manual_charge"]["speed"],
-): number {
+function compatManualChargeCurrentMa(speed: DeviceSettings["manual_charge"]["speed"]): number {
   if (speed === "ma_100") return 100;
   return 500;
 }
@@ -965,21 +866,15 @@ function compatChargeTelemetry(
   const inputSource = status.input.source ?? "unknown";
   const dcinLimit = settings.charge_capabilities?.dcin_input_limit_ma ?? 1000;
   const maxOutput = settings.charge_capabilities?.max_output_current_ma ?? 3500;
-  const pdMinVoltage =
-    settings.charge_capabilities?.usb_pd_high_power_min_voltage_mv ?? 9000;
-  const pdMaxVoltage =
-    settings.charge_capabilities?.usb_pd_high_power_max_voltage_mv ?? 20000;
-  const pdMinPowerMw =
-    settings.charge_capabilities?.usb_pd_high_power_min_power_mw ?? 20000;
+  const pdMinVoltage = settings.charge_capabilities?.usb_pd_high_power_min_voltage_mv ?? 9000;
+  const pdMaxVoltage = settings.charge_capabilities?.usb_pd_high_power_max_voltage_mv ?? 20000;
+  const pdMinPowerMw = settings.charge_capabilities?.usb_pd_high_power_min_power_mw ?? 20000;
   return {
     input_source: inputSource,
     policy_target_ichg_ma: status.charger.policy_target_ichg_ma ?? null,
     ibat_actual_ma: status.charger.ibat_ma ?? null,
-    target_voltage_mv:
-      settings.charge_capabilities?.target_voltage_mv ?? 16800,
-    iindpm_ma: status.charger.limit_active
-      ? status.charger.limit_threshold_ma ?? null
-      : null,
+    target_voltage_mv: settings.charge_capabilities?.target_voltage_mv ?? 16800,
+    iindpm_ma: status.charger.limit_active ? (status.charger.limit_threshold_ma ?? null) : null,
     vindpm_mv: resolvePreTpsVinMv(status.input) ?? null,
     output_power_w10: summary.output_power_w10 ?? null,
     power_telemetry_fresh: summary.power_telemetry_fresh ?? true,
@@ -1005,11 +900,7 @@ function compatChargeControlDetail(
     summary.requested_power_path ??
     settings.manual_charge.power_path ??
     "auto";
-  const boundPowerPath = compatBoundPowerPath(
-    status,
-    requestedPowerPath,
-    summary,
-  );
+  const boundPowerPath = compatBoundPowerPath(status, requestedPowerPath, summary);
   const telemetry = compatChargeTelemetry(status, settings, summary);
   const loopGuardThreshold =
     settings.charge_capabilities?.loop_start_max_power_without_confirm_w10 ?? 20;
@@ -1022,7 +913,7 @@ function compatChargeControlDetail(
     ? "running"
     : loopConfirmationRequired
       ? "confirm_required"
-      : summary.start_state ?? "ready";
+      : (summary.start_state ?? "ready");
   const readinessAction = summary.manual_active
     ? "stop"
     : readinessState === "confirm_required"
@@ -1031,14 +922,13 @@ function compatChargeControlDetail(
         ? "none"
         : "start";
   const startBlockCode =
-    typeof summary.start_block_reason === "string" &&
-    summary.start_block_reason.length > 0
+    typeof summary.start_block_reason === "string" && summary.start_block_reason.length > 0
       ? summary.start_block_reason
       : null;
   const remainingMinutes = summary.manual_active
-    ? summary.remaining_minutes ??
+    ? (summary.remaining_minutes ??
       previewRequest?.timer_minutes ??
-      settings.manual_charge.timer_h * 60
+      settings.manual_charge.timer_h * 60)
     : null;
   return {
     summary: {
@@ -1056,11 +946,7 @@ function compatChargeControlDetail(
       planned_path: {
         requested: requestedPowerPath,
         bound: boundPowerPath,
-        binding_reason: compatBindingReason(
-          requestedPowerPath,
-          boundPowerPath,
-          summary,
-        ),
+        binding_reason: compatBindingReason(requestedPowerPath, boundPowerPath, summary),
       },
       block:
         readinessState === "blocked"
@@ -1134,14 +1020,8 @@ async function loadCompatibleDeviceChargeControl(
     getStatus(baseUrl, leaseId, options),
     getSettings(baseUrl, leaseId, options),
   ]);
-  if (options?.expectedDeviceId)
-    assertStatusDeviceIdentity(status, options.expectedDeviceId);
-  return compatChargeControlDetail(
-    status,
-    settings,
-    previewRequest,
-    summaryOverride,
-  );
+  if (options?.expectedDeviceId) assertStatusDeviceIdentity(status, options.expectedDeviceId);
+  return compatChargeControlDetail(status, settings, previewRequest, summaryOverride);
 }
 
 async function previewDeviceChargeControlCompat(
@@ -1160,30 +1040,12 @@ async function previewDeviceChargeControlCompat(
     if (isChargeControlDetailPayload(payload)) return payload;
     const legacySummary = extractLegacyChargeControlSummary(payload);
     if (legacySummary) {
-      return loadCompatibleDeviceChargeControl(
-        baseUrl,
-        leaseId,
-        input,
-        legacySummary,
-        options,
-      );
+      return loadCompatibleDeviceChargeControl(baseUrl, leaseId, input, legacySummary, options);
     }
-    return loadCompatibleDeviceChargeControl(
-      baseUrl,
-      leaseId,
-      input,
-      undefined,
-      options,
-    );
+    return loadCompatibleDeviceChargeControl(baseUrl, leaseId, input, undefined, options);
   } catch (error) {
     if (shouldFallbackToCompatibleChargeControl(error)) {
-      return loadCompatibleDeviceChargeControl(
-        baseUrl,
-        leaseId,
-        input,
-        undefined,
-        options,
-      );
+      return loadCompatibleDeviceChargeControl(baseUrl, leaseId, input, undefined, options);
     }
     throw error;
   }
@@ -1203,21 +1065,9 @@ async function setDeviceManualChargeControlCompat(
   if (isChargeControlDetailPayload(payload)) return payload;
   const legacySummary = extractLegacyChargeControlSummary(payload);
   if (legacySummary) {
-    return loadCompatibleDeviceChargeControl(
-      baseUrl,
-      undefined,
-      undefined,
-      legacySummary,
-      options,
-    );
+    return loadCompatibleDeviceChargeControl(baseUrl, undefined, undefined, legacySummary, options);
   }
-  return loadCompatibleDeviceChargeControl(
-    baseUrl,
-    undefined,
-    undefined,
-    undefined,
-    options,
-  );
+  return loadCompatibleDeviceChargeControl(baseUrl, undefined, undefined, undefined, options);
 }
 
 export type DevdSerialEvent = {
@@ -1255,19 +1105,14 @@ type DevdSerialSessionOptions = {
 
 function devdSerialSessionPath(options: DevdSerialSessionOptions = {}) {
   const params = new URLSearchParams();
-  if (options.logsLimit !== undefined)
-    params.set("logs_limit", String(options.logsLimit));
-  if (options.traceLimit !== undefined)
-    params.set("trace_limit", String(options.traceLimit));
+  if (options.logsLimit !== undefined) params.set("logs_limit", String(options.logsLimit));
+  if (options.traceLimit !== undefined) params.set("trace_limit", String(options.traceLimit));
   if (options.leaseId) params.set("lease_id", options.leaseId);
   const query = params.toString();
   return `/api/v1/serial/session${query ? `?${query}` : ""}`;
 }
 
-export const getDevdSerialSession = (
-  baseUrl: string,
-  options?: DevdSerialSessionOptions,
-) =>
+export const getDevdSerialSession = (baseUrl: string, options?: DevdSerialSessionOptions) =>
   requestJson<RawDevdSerialSession>(baseUrl, devdSerialSessionPath(options), {
     bridgeAuth: true,
   }).then((session) => ({
@@ -1295,11 +1140,7 @@ export const heartbeatDevdWebLease = (baseUrl: string, leaseId: string) =>
     undefined,
     { bridgeAuth: true },
   );
-export const releaseDevdWebLease = (
-  baseUrl: string,
-  leaseId: string,
-  keepalive = false,
-) => {
+export const releaseDevdWebLease = (baseUrl: string, leaseId: string, keepalive = false) => {
   const path = `/api/v1/serial/lease/${encodeURIComponent(leaseId)}`;
   if (keepalive && !isMockBaseUrl(baseUrl)) {
     return fetch(`${baseUrl}${path}`, {
@@ -1324,13 +1165,9 @@ export function subscribeDevdSerialEvents(
   const params = new URLSearchParams({ lease_id: leaseId });
   const token = bridgeAuthToken(baseUrl);
   if (token) params.set(APP_SESSION_QUERY_PARAM, token);
-  const eventSource = new EventSource(
-    `${baseUrl}/api/v1/serial/events?${params.toString()}`,
-  );
+  const eventSource = new EventSource(`${baseUrl}/api/v1/serial/events?${params.toString()}`);
   const handleEvent = (event: Event) => {
-    callbacks.onEvent(
-      JSON.parse((event as MessageEvent<string>).data) as DevdSerialEvent,
-    );
+    callbacks.onEvent(JSON.parse((event as MessageEvent<string>).data) as DevdSerialEvent);
   };
   eventSource.addEventListener("serial_trace", handleEvent);
   eventSource.addEventListener("serial_log", handleEvent);
@@ -1357,9 +1194,7 @@ export function subscribeDevdDeviceEvents(
     `${baseUrl}/api/v1/devices/events${query ? `?${query}` : ""}`,
   );
   const handleEvent = (event: Event) => {
-    callbacks.onEvent(
-      JSON.parse((event as MessageEvent<string>).data) as DevdDeviceEvent,
-    );
+    callbacks.onEvent(JSON.parse((event as MessageEvent<string>).data) as DevdDeviceEvent);
   };
   for (const kind of [
     "scan",
@@ -1384,40 +1219,23 @@ export type DevdWifiConfigApplyResult = {
   applied: true;
 };
 
-export const sendDeviceWifiConfig = (
-  baseUrl: string,
-  input: { ssid: string; psk: string },
-) => requestWithBody<unknown>(baseUrl, "/api/v1/wifi-config", "POST", input);
+export const sendDeviceWifiConfig = (baseUrl: string, input: { ssid: string; psk: string }) =>
+  requestWithBody<unknown>(baseUrl, "/api/v1/wifi-config", "POST", input);
 export const clearDeviceWifiConfig = (baseUrl: string) =>
   requestWithBody<unknown>(baseUrl, "/api/v1/wifi-config", "DELETE", undefined);
-export const setDeviceLogLevel = (
-  baseUrl: string,
-  level: DeviceSettings["log_level"],
-) =>
+export const setDeviceLogLevel = (baseUrl: string, level: DeviceSettings["log_level"]) =>
   requestWithBody<unknown>(baseUrl, "/api/v1/settings/log-level", "POST", {
     level,
   });
 export const setDeviceManualChargePrefs = (
   baseUrl: string,
   prefs: DeviceSettings["manual_charge"],
-) =>
-  requestWithBody<unknown>(
-    baseUrl,
-    "/api/v1/settings/manual-charge",
-    "POST",
-    prefs,
-);
+) => requestWithBody<unknown>(baseUrl, "/api/v1/settings/manual-charge", "POST", prefs);
 
-export const getDeviceAlerts = (
-  baseUrl: string,
-  options?: RequestOptions,
-) => requestJson<ActiveAlertsSnapshot>(baseUrl, "/api/v1/alerts", options);
+export const getDeviceAlerts = (baseUrl: string, options?: RequestOptions) =>
+  requestJson<ActiveAlertsSnapshot>(baseUrl, "/api/v1/alerts", options);
 
-export const muteDeviceAlert = (
-  baseUrl: string,
-  alertId: string,
-  instanceId: number,
-) =>
+export const muteDeviceAlert = (baseUrl: string, alertId: string, instanceId: number) =>
   requestWithBody<unknown>(
     baseUrl,
     `/api/v1/alerts/${encodeURIComponent(alertId)}/mute`,
@@ -1426,11 +1244,7 @@ export const muteDeviceAlert = (
     { timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS },
   );
 
-export const getDevdDeviceAlerts = (
-  baseUrl: string,
-  deviceId: string,
-  options?: RequestOptions,
-) =>
+export const getDevdDeviceAlerts = (baseUrl: string, deviceId: string, options?: RequestOptions) =>
   requestJson<ActiveAlertsSnapshot>(
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/alerts`,
@@ -1496,12 +1310,8 @@ export const setDeviceManualChargeControl = (
   baseUrl: string,
   input: ManualChargeControlRequest,
   options?: RequestOptions,
-) =>
-  setDeviceManualChargeControlCompat(baseUrl, input, options);
-export const getDevdDeviceChargeControl = (
-  baseUrl: string,
-  deviceId: string,
-) =>
+) => setDeviceManualChargeControlCompat(baseUrl, input, options);
+export const getDevdDeviceChargeControl = (baseUrl: string, deviceId: string) =>
   requestJson<ChargeControlDetail>(
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/charge-control`,
@@ -1513,10 +1323,7 @@ export const getDevdDeviceDiagSnapshot = (baseUrl: string, deviceId: string) =>
     `/api/v1/devices/${encodeURIComponent(deviceId)}/diag-snapshot?package=mcu.runtime`,
     { bridgeAuth: true },
   );
-export const requestDevdBmsLowVoltagePrecharge = (
-  baseUrl: string,
-  deviceId: string,
-) =>
+export const requestDevdBmsLowVoltagePrecharge = (baseUrl: string, deviceId: string) =>
   requestWithBody<UvPrechargeActionResponse>(
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/recovery/bms-low-voltage-precharge`,
@@ -1556,11 +1363,7 @@ export const getDirectUvPrechargePolicy = async (
   return pkg?.payload?.policy ?? pkg?.policy ?? null;
 };
 
-export const releaseDevdTpsEnableInterlock = (
-  baseUrl: string,
-  deviceId: string,
-  leaseId: string,
-) =>
+export const releaseDevdTpsEnableInterlock = (baseUrl: string, deviceId: string, leaseId: string) =>
   requestWithBody<TpsEnableReleaseResponse>(
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/tps-en/release`,
@@ -1584,23 +1387,10 @@ export const previewDevdDeviceChargeControl = (
     },
     { bridgeAuth: true },
   );
-export const setDeviceAdvancedPower = (
-  baseUrl: string,
-  advancedPower: AdvancedPowerSettings,
-) =>
-  requestWithBody<unknown>(
-    baseUrl,
-    "/api/v1/settings/advanced-power",
-    "POST",
-    advancedPower,
-  );
+export const setDeviceAdvancedPower = (baseUrl: string, advancedPower: AdvancedPowerSettings) =>
+  requestWithBody<unknown>(baseUrl, "/api/v1/settings/advanced-power", "POST", advancedPower);
 export const resetDeviceAdvancedPower = (baseUrl: string) =>
-  requestWithBody<unknown>(
-    baseUrl,
-    "/api/v1/settings/advanced-power/reset",
-    "POST",
-    {},
-  );
+  requestWithBody<unknown>(baseUrl, "/api/v1/settings/advanced-power/reset", "POST", {});
 export const sendDevdWifiConfig = (
   baseUrl: string,
   deviceId: string,
@@ -1614,11 +1404,7 @@ export const sendDevdWifiConfig = (
     { ...input, device_id: deviceId, lease_id: leaseId ?? undefined },
     { bridgeAuth: true },
   );
-export const clearDevdWifiConfig = (
-  baseUrl: string,
-  deviceId: string,
-  leaseId: string | null,
-) =>
+export const clearDevdWifiConfig = (baseUrl: string, deviceId: string, leaseId: string | null) =>
   requestWithBody<DevdWifiConfigApplyResult>(
     baseUrl,
     `/api/v1/wifi-config?${settingsTargetQuery(deviceId, leaseId)}`,
@@ -1685,11 +1471,7 @@ export const setDevdAdvancedPower = (
     },
     { bridgeAuth: true },
   );
-export const resetDevdAdvancedPower = (
-  baseUrl: string,
-  deviceId: string,
-  leaseId: string | null,
-) =>
+export const resetDevdAdvancedPower = (baseUrl: string, deviceId: string, leaseId: string | null) =>
   requestWithBody<unknown>(
     baseUrl,
     `/api/v1/settings/advanced-power/reset?${settingsTargetQuery(deviceId, leaseId)}`,
@@ -1719,12 +1501,7 @@ export async function probeDevice(
 
 export function toErrorEnvelope(error: unknown): ApiErrorEnvelope["error"] {
   if (error instanceof MainsAegisApiError) return error.envelope;
-  if (
-    error &&
-    typeof error === "object" &&
-    "envelope" in error &&
-    isApiError(error.envelope)
-  ) {
+  if (error && typeof error === "object" && "envelope" in error && isApiError(error.envelope)) {
     return error.envelope;
   }
   if (error instanceof Error) {
@@ -1775,19 +1552,11 @@ function isApiError(value: unknown): value is ApiErrorEnvelope["error"] {
 
 export const loadBundledFirmwareCatalog = () =>
   requestJson<FirmwareCatalog>("", "/firmware/firmware-catalog.json");
-export const loadFirmwareCatalogFromUrl = (url: string) =>
-  requestJson<FirmwareCatalog>("", url);
-export const decodeDefmtFrame = (
-  input: { elf_path: string; frame_hex: string },
-  baseUrl = "",
-) =>
-  requestWithBody<DefmtDecodeResult>(
-    baseUrl,
-    "/api/v1/defmt/decode",
-    "POST",
-    input,
-    { bridgeAuth: true },
-  );
+export const loadFirmwareCatalogFromUrl = (url: string) => requestJson<FirmwareCatalog>("", url);
+export const decodeDefmtFrame = (input: { elf_path: string; frame_hex: string }, baseUrl = "") =>
+  requestWithBody<DefmtDecodeResult>(baseUrl, "/api/v1/defmt/decode", "POST", input, {
+    bridgeAuth: true,
+  });
 export const listDevdDevices = (baseUrl = "") =>
   requestJson<{ devices: DevdDevice[] }>(baseUrl, "/api/v1/devices", {
     bridgeAuth: true,
@@ -1801,17 +1570,13 @@ export const scanDevdDevices = (baseUrl = "") =>
     { bridgeAuth: true },
   );
 export const getDevdDeviceIdentity = (baseUrl: string, deviceId: string) =>
-  requestJson<Identity>(
-    baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/identity`,
-    { bridgeAuth: true },
-  );
+  requestJson<Identity>(baseUrl, `/api/v1/devices/${encodeURIComponent(deviceId)}/identity`, {
+    bridgeAuth: true,
+  });
 export const getDevdDeviceSettings = (baseUrl: string, deviceId: string) =>
-  requestJson<DeviceSettings>(
-    baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/settings`,
-    { bridgeAuth: true },
-  );
+  requestJson<DeviceSettings>(baseUrl, `/api/v1/devices/${encodeURIComponent(deviceId)}/settings`, {
+    bridgeAuth: true,
+  });
 export const getDevdDeviceTrace = (
   baseUrl: string,
   deviceId: string,
@@ -1977,16 +1742,12 @@ function mockStatusForBaseUrl(baseUrl: string): UpsStatus {
   return mockStatusByBaseUrl.get(baseUrl)!;
 }
 
-function manualChargeCurrentMa(
-  speed: DeviceSettings["manual_charge"]["speed"],
-): number {
+function manualChargeCurrentMa(speed: DeviceSettings["manual_charge"]["speed"]): number {
   if (speed === "ma_100") return 100;
   return 500;
 }
 
-function manualChargePreviewFromSettings(
-  settings: DeviceSettings,
-): ManualChargePreviewRequest {
+function manualChargePreviewFromSettings(settings: DeviceSettings): ManualChargePreviewRequest {
   return {
     target: settings.manual_charge.target,
     current_ma: manualChargeCurrentMa(settings.manual_charge.speed),
@@ -2005,11 +1766,8 @@ function mockChargeTelemetry(
     input_source: inputSource,
     policy_target_ichg_ma: status.charger.policy_target_ichg_ma ?? null,
     ibat_actual_ma: status.charger.ibat_ma ?? null,
-    target_voltage_mv:
-      settings.charge_capabilities?.target_voltage_mv ?? 16_800,
-    iindpm_ma: status.charger.limit_active
-      ? status.charger.limit_threshold_ma ?? null
-      : null,
+    target_voltage_mv: settings.charge_capabilities?.target_voltage_mv ?? 16_800,
+    iindpm_ma: status.charger.limit_active ? (status.charger.limit_threshold_ma ?? null) : null,
     vindpm_mv: resolvePreTpsVinMv(status.input) ?? null,
     output_power_w10: status.charge_control?.output_power_w10 ?? 0,
     power_telemetry_fresh: status.charge_control?.power_telemetry_fresh ?? true,
@@ -2021,9 +1779,7 @@ function mockChargeTelemetry(
   };
 }
 
-function mockChargeControlSummaryFromDetail(
-  detail: ChargeControlDetail,
-): ChargeControlSummary {
+function mockChargeControlSummaryFromDetail(detail: ChargeControlDetail): ChargeControlSummary {
   return {
     mode: detail.summary.mode,
     manual_active: detail.summary.manual_active,
@@ -2042,8 +1798,7 @@ function mockChargeControlDetailForBaseUrl(baseUrl: string): ChargeControlDetail
   const status = mockStatusForBaseUrl(baseUrl);
   const settings = mockSettingsForBaseUrl(baseUrl);
   const summary = status.charge_control ?? defaultMockChargeControl();
-  const currentPath =
-    summary.bound_power_path ?? summary.requested_power_path ?? "auto";
+  const currentPath = summary.bound_power_path ?? summary.requested_power_path ?? "auto";
   return {
     summary: {
       mode: summary.mode,
@@ -2086,13 +1841,8 @@ function mockChargeControlDetailForBaseUrl(baseUrl: string): ChargeControlDetail
           : null,
       loop_override: {
         required: summary.start_state === "confirm_required",
-        active:
-          summary.manual_active && currentPath === "usbc" && summary.mode === "manual",
-        allowed_guards: [
-          "low_power_start_gate",
-          "telemetry_miss_latch",
-          "high_output_stop_latch",
-        ],
+        active: summary.manual_active && currentPath === "usbc" && summary.mode === "manual",
+        allowed_guards: ["low_power_start_gate", "telemetry_miss_latch", "high_output_stop_latch"],
       },
     },
     telemetry: mockChargeTelemetry(baseUrl, status, settings),
@@ -2151,10 +1901,7 @@ function updateMockManualChargePrefs(baseUrl: string, body: unknown) {
   });
 }
 
-function previewMockManualChargeControl(
-  baseUrl: string,
-  body: unknown,
-): ChargeControlDetail {
+function previewMockManualChargeControl(baseUrl: string, body: unknown): ChargeControlDetail {
   const settings = mockSettingsForBaseUrl(baseUrl);
   const status = mockStatusForBaseUrl(baseUrl);
   const input = (body ?? {}) as Partial<ManualChargePreviewRequest>;
@@ -2163,8 +1910,7 @@ function previewMockManualChargeControl(
   const outputPowerW10 = status.charge_control?.output_power_w10 ?? 0;
   const powerFresh = status.charge_control?.power_telemetry_fresh ?? true;
   const confirmRequired =
-    bound === "usbc" &&
-    (!powerFresh || outputPowerW10 === null || outputPowerW10 >= 20);
+    bound === "usbc" && (!powerFresh || outputPowerW10 === null || outputPowerW10 >= 20);
   const blockedFull = status.battery.soc_pct === 100;
   return {
     summary: {
@@ -2174,7 +1920,7 @@ function previewMockManualChargeControl(
       stop_inhibit: status.charge_control?.stop_inhibit ?? false,
       last_stop_reason: status.charge_control?.last_stop_reason ?? null,
       remaining_minutes: status.charge_control?.manual_active
-        ? input.timer_minutes ?? settings.manual_charge.timer_h * 60
+        ? (input.timer_minutes ?? settings.manual_charge.timer_h * 60)
         : null,
       loop_override_active: false,
     },
@@ -2200,11 +1946,7 @@ function previewMockManualChargeControl(
       loop_override: {
         required: confirmRequired,
         active: false,
-        allowed_guards: [
-          "low_power_start_gate",
-          "telemetry_miss_latch",
-          "high_output_stop_latch",
-        ],
+        allowed_guards: ["low_power_start_gate", "telemetry_miss_latch", "high_output_stop_latch"],
       },
     },
     telemetry: {
@@ -2245,13 +1987,10 @@ function updateMockManualChargeControl(
   const currentStatus = mockStatusForBaseUrl(baseUrl);
   const currentSettings = mockSettingsForBaseUrl(baseUrl);
   const input = (body ?? {}) as Partial<ManualChargeControlRequest>;
-  const currentChargeControl =
-    currentStatus.charge_control ?? defaultMockChargeControl();
+  const currentChargeControl = currentStatus.charge_control ?? defaultMockChargeControl();
   const action = input.action === "stop" ? "stop" : "start";
   const requestedPowerPath =
-    currentSettings.manual_charge.power_path ??
-    currentChargeControl.requested_power_path ??
-    "auto";
+    currentSettings.manual_charge.power_path ?? currentChargeControl.requested_power_path ?? "auto";
   if (action === "start") {
     const needsConfirm =
       requestedPowerPath === "usbc" &&
@@ -2289,8 +2028,7 @@ function updateMockManualChargeControl(
           takeover: true,
           stop_inhibit: false,
           requested_power_path: requestedPowerPath,
-          bound_power_path:
-            requestedPowerPath === "auto" ? "dcin" : requestedPowerPath,
+          bound_power_path: requestedPowerPath === "auto" ? "dcin" : requestedPowerPath,
           start_state: "running",
           output_power_w10: requestedPowerPath === "usbc" ? 24 : 0,
           power_telemetry_fresh: true,

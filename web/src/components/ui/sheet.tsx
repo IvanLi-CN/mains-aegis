@@ -10,15 +10,12 @@ const SheetTrigger = DialogPrimitive.Trigger;
 const SheetClose = DialogPrimitive.Close;
 const SheetPortal = DialogPrimitive.Portal;
 
-const SheetOverlay = forwardRef<ElementRef<typeof DialogPrimitive.Overlay>, ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>>(
-  ({ className, ...props }, ref) => (
-    <DialogPrimitive.Overlay
-      ref={ref}
-      className={cn("ui-sheet-overlay", className)}
-      {...props}
-    />
-  ),
-);
+const SheetOverlay = forwardRef<
+  ElementRef<typeof DialogPrimitive.Overlay>,
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Overlay ref={ref} className={cn("ui-sheet-overlay", className)} {...props} />
+));
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 type SheetContentProps = ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
@@ -44,7 +41,13 @@ const SheetContent = forwardRef<ElementRef<typeof DialogPrimitive.Content>, Shee
       >
         {children}
         <DialogPrimitive.Close asChild>
-          <Button variant="ghost" size="icon" className="ui-sheet-close" aria-label="Close panel" disabled={closeDisabled}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ui-sheet-close"
+            aria-label="Close panel"
+            disabled={closeDisabled}
+          >
             <X size={16} />
           </Button>
         </DialogPrimitive.Close>
@@ -59,14 +62,24 @@ const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 );
 SheetHeader.displayName = "SheetHeader";
 
-const SheetTitle = forwardRef<ElementRef<typeof DialogPrimitive.Title>, ComponentPropsWithoutRef<typeof DialogPrimitive.Title>>(
-  ({ className, ...props }, ref) => <DialogPrimitive.Title ref={ref} className={cn("ui-sheet-title", className)} {...props} />,
-);
+const SheetTitle = forwardRef<
+  ElementRef<typeof DialogPrimitive.Title>,
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Title ref={ref} className={cn("ui-sheet-title", className)} {...props} />
+));
 SheetTitle.displayName = DialogPrimitive.Title.displayName;
 
-const SheetDescription = forwardRef<ElementRef<typeof DialogPrimitive.Description>, ComponentPropsWithoutRef<typeof DialogPrimitive.Description>>(
-  ({ className, ...props }, ref) => <DialogPrimitive.Description ref={ref} className={cn("ui-sheet-description", className)} {...props} />,
-);
+const SheetDescription = forwardRef<
+  ElementRef<typeof DialogPrimitive.Description>,
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Description
+    ref={ref}
+    className={cn("ui-sheet-description", className)}
+    {...props}
+  />
+));
 SheetDescription.displayName = DialogPrimitive.Description.displayName;
 
 const SheetBody = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
@@ -81,12 +94,12 @@ SheetFooter.displayName = "SheetFooter";
 
 export {
   Sheet,
-  SheetTrigger,
+  SheetBody,
   SheetClose,
   SheetContent,
   SheetDescription,
-  SheetHeader,
-  SheetBody,
   SheetFooter,
+  SheetHeader,
   SheetTitle,
+  SheetTrigger,
 };

@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { canShowAutomaticPwaInstall } from "./PwaInstallPrompt";
 import {
-  PWA_INSTALL_SNOOZE_MS,
+  type BeforeInstallPromptEventLike,
   clearPwaInstallSnooze,
   isIosDevice,
   isStandaloneDisplayMode,
+  PWA_INSTALL_SNOOZE_MS,
   readPwaInstallSnooze,
   requestNativePwaInstall,
   resolvePwaInstallAvailability,
   writePwaInstallSnooze,
-  type BeforeInstallPromptEventLike,
 } from "./pwaInstall";
-import { canShowAutomaticPwaInstall } from "./PwaInstallPrompt";
 
 function makeStorage() {
   const values = new Map<string, string>();
@@ -23,9 +23,21 @@ function makeStorage() {
 
 describe("PWA install platform detection", () => {
   test("recognizes iPhone and iPadOS desktop user agents", () => {
-    expect(isIosDevice({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" })).toBe(true);
-    expect(isIosDevice({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 })).toBe(true);
-    expect(isIosDevice({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 })).toBe(false);
+    expect(
+      isIosDevice({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" }),
+    ).toBe(true);
+    expect(
+      isIosDevice({
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        maxTouchPoints: 5,
+      }),
+    ).toBe(true);
+    expect(
+      isIosDevice({
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        maxTouchPoints: 0,
+      }),
+    ).toBe(false);
   });
 
   test("recognizes standalone display mode and legacy iOS standalone", () => {
@@ -35,10 +47,18 @@ describe("PWA install platform detection", () => {
   });
 
   test("prioritizes installed, native, then iOS guide states", () => {
-    expect(resolvePwaInstallAvailability({ isInstalled: true, hasNativePrompt: true, isIos: true })).toBe("unavailable");
-    expect(resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: true, isIos: true })).toBe("native");
-    expect(resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: false, isIos: true })).toBe("ios-guide");
-    expect(resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: false, isIos: false })).toBe("unavailable");
+    expect(
+      resolvePwaInstallAvailability({ isInstalled: true, hasNativePrompt: true, isIos: true }),
+    ).toBe("unavailable");
+    expect(
+      resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: true, isIos: true }),
+    ).toBe("native");
+    expect(
+      resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: false, isIos: true }),
+    ).toBe("ios-guide");
+    expect(
+      resolvePwaInstallAvailability({ isInstalled: false, hasNativePrompt: false, isIos: false }),
+    ).toBe("unavailable");
   });
 });
 

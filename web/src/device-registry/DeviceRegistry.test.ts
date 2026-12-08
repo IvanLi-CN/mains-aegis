@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import type { DeviceRecord } from "../api/types";
 import {
   canApplyDeviceRead,
   isDevdLeaseInvalidError,
@@ -7,12 +7,11 @@ import {
   loadUsbProbeSettings,
   markClosedRuntimeUnavailableRecord,
   recoverReadRecord,
-  resolveManualHttpChannelPersistence,
   rememberedHttpBaseUrls,
+  resolveManualHttpChannelPersistence,
   sameDeviceRuntime,
   waitForPendingDevdLeaseRelease,
 } from "./DeviceRegistry";
-import type { DeviceRecord } from "../api/types";
 
 describe("loadUsbProbeSettings", () => {
   test("skips get_settings for hello frames that do not advertise settings support", async () => {
@@ -394,16 +393,14 @@ describe("canApplyDeviceRead", () => {
     };
 
     expect(canApplyDeviceRead(record, request, 2)).toBe(true);
-    expect(
-      canApplyDeviceRead(record, { ...request, baseUrl: record.target.baseUrl }, 2),
-    ).toBe(true);
-    expect(
-      canApplyDeviceRead(record, { ...request, baseUrl: "http://192.168.31.42" }, 2),
-    ).toBe(false);
+    expect(canApplyDeviceRead(record, { ...request, baseUrl: record.target.baseUrl }, 2)).toBe(
+      true,
+    );
+    expect(canApplyDeviceRead(record, { ...request, baseUrl: "http://192.168.31.42" }, 2)).toBe(
+      false,
+    );
     expect(canApplyDeviceRead(record, request, 3)).toBe(false);
-    expect(
-      canApplyDeviceRead(record, { ...request, transport: "devd" }, 2),
-    ).toBe(false);
+    expect(canApplyDeviceRead(record, { ...request, transport: "devd" }, 2)).toBe(false);
   });
 
   test("accepts a response from a remembered fallback endpoint", () => {
@@ -636,9 +633,7 @@ describe("markClosedRuntimeUnavailableRecord", () => {
       connectionState: "online" as const,
       streamState: "streaming" as const,
     };
-    expect(markClosedRuntimeUnavailableRecord(successor, previous)).toBe(
-      successor,
-    );
+    expect(markClosedRuntimeUnavailableRecord(successor, previous)).toBe(successor);
   });
 
   test("marks the closed runtime offline and disconnects devd leases", () => {
@@ -714,10 +709,7 @@ describe("waitForPendingDevdLeaseRelease", () => {
       ],
     ]);
 
-    const waiting = waitForPendingDevdLeaseRelease(
-      pendingLeases,
-      "mains-aegis-a1b2c3",
-    );
+    const waiting = waitForPendingDevdLeaseRelease(pendingLeases, "mains-aegis-a1b2c3");
     await Promise.resolve();
 
     expect(releaseCalls).toBe(1);

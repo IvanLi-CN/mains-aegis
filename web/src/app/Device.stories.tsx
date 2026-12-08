@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { DeviceRegistryProvider } from "../device-registry/DeviceRegistry";
-import { App } from "./App";
 import type { DemoSeed } from "../fixtures/mockDevices";
+import { App } from "./App";
 
 const STORAGE_KEY = "mains-aegis-web.devices.v1";
 
@@ -28,7 +28,11 @@ function renderApp(initialPath: string, seed: DemoSeed = "default") {
   window.localStorage.removeItem(STORAGE_KEY);
   const params = new URLSearchParams(window.location.search);
   params.set("demo", "true");
-  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+  );
   return (
     <DeviceRegistryProvider initialDemoSeed={seed}>
       <App initialPath={initialPath} />
@@ -53,9 +57,7 @@ export const BatteryDetail: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/battery"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "Battery" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Battery" })).toBeInTheDocument();
     await expect(await canvas.findByText("Cell voltages")).toBeInTheDocument();
     await expect(await canvas.findByText("Delta 13 mV")).toBeInTheDocument();
     await expect(await canvas.findByText("BAL MULTI")).toBeInTheDocument();
@@ -96,12 +98,8 @@ export const PowerDetail: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/power", "power-headroom"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "Charging" }),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("heading", { name: "Discharging" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Charging" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Discharging" })).toBeInTheDocument();
     await expect(await canvas.findByText("Input")).toBeInTheDocument();
     await expect(await canvas.findByText("Output gate")).toBeInTheDocument();
     await expect(await canvas.findByText("Policy target")).toBeInTheDocument();
@@ -174,9 +172,7 @@ export const SettingsAdvancedPower: Story = {
     ).toBeInTheDocument();
     await expect(await canvas.findByText("19V profile")).toBeInTheDocument();
     await expect(
-      await canvas.findByText(
-        /output_profile=19v · rated_vout_mv=19000/i,
-      ),
+      await canvas.findByText(/output_profile=19v · rated_vout_mv=19000/i),
     ).toBeInTheDocument();
     await expect(await canvas.findByDisplayValue("1200")).toBeInTheDocument();
     await expect(await canvas.findByDisplayValue("600")).toBeInTheDocument();
@@ -189,14 +185,11 @@ export const SettingsAdvancedPower: Story = {
     const applyPrefsButton = await canvas.findByRole("button", {
       name: "Apply prefs",
     });
-    expect(applyPrefsButton.getBoundingClientRect().height).toBeLessThanOrEqual(
-      80,
-    );
+    expect(applyPrefsButton.getBoundingClientRect().height).toBeLessThanOrEqual(80);
     const manualPrefsForm = applyPrefsButton.closest("form");
     expect(manualPrefsForm).not.toBeNull();
     const manualPreferenceControls = Array.from(
-      manualPrefsForm?.querySelectorAll(".ui-segmented-control.is-compact") ??
-        [],
+      manualPrefsForm?.querySelectorAll(".ui-segmented-control.is-compact") ?? [],
     );
     expect(manualPreferenceControls).toHaveLength(3);
     for (const control of manualPreferenceControls) {
@@ -224,8 +217,6 @@ export const DeviceHardwareCapabilities: Story = {
     await expect(await canvas.findByText("19v")).toBeInTheDocument();
     await expect(await canvas.findByText("rated_vout_mv")).toBeInTheDocument();
     await expect(await canvas.findByText("19000 mV")).toBeInTheDocument();
-    await expect(
-      await canvas.findByText("Hardware identity"),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByText("Hardware identity")).toBeInTheDocument();
   },
 };

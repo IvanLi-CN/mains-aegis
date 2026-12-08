@@ -257,13 +257,7 @@ export type UpsStatus = {
   };
 };
 
-export type UvPrechargeState =
-  | "idle"
-  | "verifying"
-  | "observing"
-  | "resetting"
-  | "failed"
-  | string;
+export type UvPrechargeState = "idle" | "verifying" | "observing" | "resetting" | "failed" | string;
 
 export type UvPrechargePolicy = {
   uv_precharge_state?: UvPrechargeState | null;
@@ -612,8 +606,4 @@ export type TpsEnableReleaseResponse = {
   output_gate_reason: string;
 };
 
-export type AppRuntimeMode =
-  | "hosted"
-  | "http_service_api_only"
-  | "public_static"
-  | "unknown";
+export type AppRuntimeMode = "hosted" | "http_service_api_only" | "public_static" | "unknown";

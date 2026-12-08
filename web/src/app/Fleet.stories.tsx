@@ -2,10 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { DeviceRegistryProvider } from "../device-registry/DeviceRegistry";
-import { App } from "./App";
+import type { DemoSeed } from "../fixtures/mockDevices";
 import { PwaInstallRuntime } from "../pwa/PwaInstallRuntime";
 import type { BeforeInstallPromptEventLike } from "../pwa/pwaInstall";
-import type { DemoSeed } from "../fixtures/mockDevices";
+import { App } from "./App";
 
 const STORAGE_KEY = "mains-aegis-web.devices.v1";
 
@@ -32,10 +32,7 @@ function renderApp(
 ) {
   window.localStorage.removeItem(STORAGE_KEY);
   if (options.storedTargets) {
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(options.storedTargets),
-    );
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(options.storedTargets));
   }
   const params = new URLSearchParams(window.location.search);
   if (seed) {
@@ -57,11 +54,7 @@ function renderApp(
   );
   return (
     <DeviceRegistryProvider initialDemoSeed={seed ?? undefined}>
-      {options.nativeInstall ? (
-        <PwaInstallStoryHarness>{app}</PwaInstallStoryHarness>
-      ) : (
-        app
-      )}
+      {options.nativeInstall ? <PwaInstallStoryHarness>{app}</PwaInstallStoryHarness> : app}
     </DeviceRegistryProvider>
   );
 }
@@ -100,7 +93,9 @@ export const Mobile: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
-    await expect((await canvas.findAllByRole("button", { name: "Open" })).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByRole("button", { name: "Open" })).length).toBeGreaterThan(
+      0,
+    );
   },
 };
 
@@ -109,26 +104,22 @@ export const DemoControl: Story = {
   render: () => renderApp("/"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.queryByRole("button", { name: "Install app" }),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Install app" })).not.toBeInTheDocument();
     await expect(
       await canvas.findByRole("button", { name: "Open demo control panel" }),
     ).toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Open demo control panel" }),
-    );
+    await userEvent.click(canvas.getByRole("button", { name: "Open demo control panel" }));
     await expect(await canvas.findByText("Demo Control")).toBeInTheDocument();
     await expect(
       canvas.getByRole("button", { name: "Move demo control panel" }),
     ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("combobox", { name: "Scenario" }));
-    await userEvent.click(await within(document.body).findByRole("option", { name: "Empty fleet" }));
+    await userEvent.click(
+      await within(document.body).findByRole("option", { name: "Empty fleet" }),
+    );
     await expect(await canvas.findByText("Empty fleet")).toBeInTheDocument();
     await expect(canvas.queryByText("Protection active")).not.toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Close demo control panel" }),
-    );
+    await userEvent.click(canvas.getByRole("button", { name: "Close demo control panel" }));
     await expect(canvas.queryByText("Demo Control")).not.toBeInTheDocument();
   },
 };
@@ -168,16 +159,10 @@ export const LiveDevdDiscovery: Story = {
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "UPS Fleet" }),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByText("mains-aegis-a1b2c3"),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
+    await expect(await canvas.findByText("mains-aegis-a1b2c3")).toBeInTheDocument();
     await expect(await canvas.findByText("devd record")).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Open" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
   },
 };
 
@@ -201,11 +186,7 @@ export const SavedAndLiveMerged: Story = {
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "Lab rack A" }),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Open" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Lab rack A" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
   },
 };

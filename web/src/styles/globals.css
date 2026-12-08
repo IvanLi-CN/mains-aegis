@@ -400,6 +400,8 @@ a {
   border-radius: var(--radius-pill);
   background: var(--color-panel);
   padding: 3px;
+  margin: 0;
+  min-inline-size: 0;
 }
 
 .ui-segmented-control button {
@@ -497,8 +499,7 @@ a {
   gap: 12px;
   flex: 1 1 auto;
   min-width: 0;
-  border: 1px solid
-    color-mix(in oklch, var(--color-ink) 12%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-ink) 12%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   padding: 16px;
@@ -757,11 +758,7 @@ textarea::placeholder {
 }
 
 .severity-badge.severity-source {
-  background: color-mix(
-    in oklch,
-    var(--color-primary-strong) 16%,
-    var(--color-panel)
-  );
+  background: color-mix(in oklch, var(--color-primary-strong) 16%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
@@ -838,11 +835,7 @@ textarea::placeholder {
 }
 
 .secondary-button.danger-action {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 56%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 56%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
   color: var(--color-severity-warning-text);
   font-weight: 650;
@@ -875,8 +868,7 @@ textarea::placeholder {
   align-items: center;
   gap: 10px;
   width: min(560px, calc(100vw - 32px));
-  border: 1px solid
-    color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   color: var(--color-ink);
@@ -892,11 +884,7 @@ textarea::placeholder {
 }
 
 .pwa-update-prompt.is-error {
-  border-color: color-mix(
-    in oklch,
-    var(--color-critical) 42%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-critical) 42%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-critical) 7%, var(--color-panel));
 }
 
@@ -1012,8 +1000,7 @@ textarea::placeholder {
   align-items: center;
   gap: 10px;
   width: min(560px, calc(100vw - 32px));
-  border: 1px solid
-    color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   color: var(--color-ink);
@@ -1170,14 +1157,34 @@ textarea::placeholder {
   border-bottom: 1px solid var(--color-hairline);
 }
 
-.alert-row:last-child { border-bottom: 0; }
-.alert-row.is-warning > svg { color: var(--color-warning); }
-.alert-row.is-critical > svg { color: var(--color-critical); }
+.alert-row:last-child {
+  border-bottom: 0;
+}
+.alert-row.is-warning > svg {
+  color: var(--color-warning);
+}
+.alert-row.is-critical > svg {
+  color: var(--color-critical);
+}
 
-.alert-row-copy { min-width: 0; }
-.alert-row-copy > div { display: flex; align-items: center; gap: 9px; }
-.alert-row-copy p { margin: 4px 0 0; color: var(--color-muted); font-size: 13px; }
-.alert-severity { color: var(--color-muted); font-size: 11px; text-transform: uppercase; }
+.alert-row-copy {
+  min-width: 0;
+}
+.alert-row-copy > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.alert-row-copy p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.alert-severity {
+  color: var(--color-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
 
 .alert-sound {
   display: flex;
@@ -1202,7 +1209,9 @@ textarea::placeholder {
     gap: 10px;
     padding: 14px 12px;
   }
-  .alert-sound > span { display: none; }
+  .alert-sound > span {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1279,10 +1288,7 @@ textarea::placeholder {
 }
 
 .connect-wide .connect-form {
-  grid-template-columns: minmax(360px, 2.4fr) minmax(160px, 1fr) minmax(
-      160px,
-      1fr
-    ) auto;
+  grid-template-columns: minmax(360px, 2.4fr) minmax(160px, 1fr) minmax(160px, 1fr) auto;
 }
 
 .connect-grid {
@@ -1364,8 +1370,7 @@ textarea::placeholder {
  * and the actions line up from row to row. */
 .devd-discovery-panel .devd-device-list {
   display: grid;
-  grid-template-columns:
-    minmax(0, 1fr) max-content max-content max-content max-content;
+  grid-template-columns: minmax(0, 1fr) max-content max-content max-content max-content;
   column-gap: 24px;
 }
 
@@ -1657,8 +1662,7 @@ textarea::placeholder {
   display: grid;
   width: min(320px, calc(100vw - 48px));
   gap: 5px;
-  border: 1px solid
-    color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-popover);
@@ -1679,8 +1683,7 @@ textarea::placeholder {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  border: 1px solid
-    color-mix(in oklch, var(--color-primary) 16%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-primary) 16%, var(--color-hairline));
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-panel) 90%, var(--color-primary) 5%);
   padding: 6px 10px;
@@ -1925,8 +1928,7 @@ textarea::placeholder {
   gap: 10px;
   width: min(340px, 42vw);
   transform: translateY(-50%);
-  border: 1px solid
-    color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: oklch(98.5% 0.018 78);
   color: var(--color-ink);
@@ -1946,8 +1948,7 @@ textarea::placeholder {
   gap: 10px;
   width: min(340px, 42vw);
   transform: translateY(-50%);
-  border: 1px solid
-    color-mix(in oklch, var(--color-success) 38%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-success) 38%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: oklch(98.5% 0.017 154);
   color: var(--color-ink);
@@ -1958,28 +1959,16 @@ textarea::placeholder {
 }
 
 .wifi-progress-callout.is-error {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 42%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
   background: oklch(98.5% 0.018 78);
 }
 
 .wifi-progress-callout .connection-callout-anchor {
-  border-color: color-mix(
-    in oklch,
-    var(--color-success) 38%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-success) 38%, var(--color-hairline));
 }
 
 .wifi-progress-callout.is-error .connection-callout-anchor {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 42%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
 }
 
 .wifi-progress-callout svg {
@@ -2065,10 +2054,8 @@ textarea::placeholder {
   width: 10px;
   height: 10px;
   transform: translateY(-50%) rotate(45deg);
-  border-bottom: 1px solid
-    color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
-  border-left: 1px solid
-    color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-bottom: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-left: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
   background: inherit;
 }
 
@@ -2088,18 +2075,12 @@ textarea::placeholder {
 }
 
 .connect-form.compact .form-actions.with-callout > .danger-action,
-.connect-wide
-  .connect-form.compact
-  .form-actions.with-callout
-  > .danger-action {
+.connect-wide .connect-form.compact .form-actions.with-callout > .danger-action {
   order: 2;
 }
 
 .connect-form.compact .form-actions.with-callout > .connection-callout,
-.connect-wide
-  .connect-form.compact
-  .form-actions.with-callout
-  > .connection-callout {
+.connect-wide .connect-form.compact .form-actions.with-callout > .connection-callout {
   position: absolute;
   top: calc(100% + 10px);
   left: 0;
@@ -2108,10 +2089,7 @@ textarea::placeholder {
   transform: none;
 }
 
-.connect-form.compact
-  .form-actions.with-callout
-  > .connection-callout
-  .connection-callout-anchor,
+.connect-form.compact .form-actions.with-callout > .connection-callout .connection-callout-anchor,
 .connect-wide
   .connect-form.compact
   .form-actions.with-callout
@@ -2536,26 +2514,14 @@ textarea::placeholder {
 }
 
 .battery-balance-summary .balance-delta-watch {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 42%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
 }
 
 .battery-balance-summary .balance-delta-warning,
 .battery-balance-summary .balance-delta-critical {
-  border-color: color-mix(
-    in oklch,
-    var(--color-critical) 46%,
-    var(--color-hairline)
-  );
-  background: color-mix(
-    in oklch,
-    var(--color-critical) 10%,
-    var(--color-panel)
-  );
+  border-color: color-mix(in oklch, var(--color-critical) 46%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-critical) 10%, var(--color-panel));
 }
 
 .power-domain-section {
@@ -2819,7 +2785,6 @@ textarea::placeholder {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-
 
 /* Every datum takes the form its meaning asks for — a reading, a meter with
  * its threshold, a scale of setpoints, a chain of states, a health dot — and
@@ -3168,7 +3133,6 @@ textarea::placeholder {
   background: var(--color-ink);
 }
 
-
 .power-scale-legend {
   display: flex;
   flex-wrap: wrap;
@@ -3212,6 +3176,12 @@ textarea::placeholder {
   gap: 10px;
   font-size: 12px;
   color: var(--color-muted);
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: help;
 }
 
 .power-state-transition {
@@ -3236,7 +3206,10 @@ textarea::placeholder {
   opacity: 0;
   visibility: hidden;
   transform: translateY(-2px);
-  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    visibility 120ms;
 }
 
 .power-state-tip span {
@@ -3388,11 +3361,7 @@ textarea::placeholder {
   min-width: 0;
   border: 1px solid var(--color-hairline);
   border-radius: 8px;
-  background: color-mix(
-    in oklch,
-    var(--color-panel) 86%,
-    var(--color-selected)
-  );
+  background: color-mix(in oklch, var(--color-panel) 86%, var(--color-selected));
   padding: 10px;
 }
 
@@ -3401,21 +3370,13 @@ textarea::placeholder {
 }
 
 .battery-cell-watch {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 46%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 46%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-warning) 9%, var(--color-panel));
 }
 
 .battery-cell-warning,
 .battery-cell-critical {
-  border-color: color-mix(
-    in oklch,
-    var(--color-critical) 44%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-critical) 44%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-critical) 8%, var(--color-panel));
 }
 
@@ -3475,10 +3436,7 @@ textarea::placeholder {
 
 .settings-layout {
   display: grid;
-  grid-template-columns: minmax(300px, 0.9fr) minmax(320px, 1fr) minmax(
-      360px,
-      1.1fr
-    );
+  grid-template-columns: minmax(300px, 0.9fr) minmax(320px, 1fr) minmax(360px, 1.1fr);
   gap: 14px;
   align-items: start;
 }
@@ -3741,8 +3699,7 @@ textarea::placeholder {
   grid-template-columns: 74px 52px minmax(72px, 0.35fr) minmax(0, 1fr);
   gap: 10px;
   align-items: baseline;
-  border-bottom: 1px solid
-    color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
   padding: 8px 10px;
   color: var(--color-code-text);
   font-family: var(--font-mono);
@@ -3839,11 +3796,7 @@ textarea::placeholder {
 .trace-help-trigger:hover,
 .trace-help-trigger:focus-visible {
   color: var(--color-primary-strong);
-  background: color-mix(
-    in oklch,
-    var(--color-panel) 84%,
-    var(--color-green) 16%
-  );
+  background: color-mix(in oklch, var(--color-panel) 84%, var(--color-green) 16%);
 }
 
 .trace-help-popover {
@@ -3854,8 +3807,7 @@ textarea::placeholder {
   display: grid;
   width: min(340px, calc(100vw - 48px));
   gap: 5px;
-  border: 1px solid
-    color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
+  border: 1px solid color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-popover);
@@ -3909,11 +3861,7 @@ textarea::placeholder {
   min-height: var(--control-height);
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-pill);
-  background: color-mix(
-    in oklch,
-    var(--color-panel) 88%,
-    var(--color-green) 12%
-  );
+  background: color-mix(in oklch, var(--color-panel) 88%, var(--color-green) 12%);
   color: var(--color-primary-strong);
   padding: 0 14px;
   font-size: 12px;
@@ -3926,16 +3874,8 @@ textarea::placeholder {
 }
 
 .trace-live-button:hover {
-  border-color: color-mix(
-    in oklch,
-    var(--color-primary) 42%,
-    var(--color-hairline)
-  );
-  background: color-mix(
-    in oklch,
-    var(--color-panel) 80%,
-    var(--color-green) 20%
-  );
+  border-color: color-mix(in oklch, var(--color-primary) 42%, var(--color-hairline));
+  background: color-mix(in oklch, var(--color-panel) 80%, var(--color-green) 20%);
 }
 
 .trace-live-button.is-following {
@@ -4076,7 +4016,6 @@ textarea::placeholder {
 .ui-select-content {
   z-index: 120;
   overflow: hidden;
-  min-width: 8rem;
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-popover);
   background: var(--color-panel);
@@ -4268,31 +4207,19 @@ textarea::placeholder {
 }
 
 .ui-badge-info {
-  border-color: color-mix(
-    in oklch,
-    var(--color-blue) 22%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-blue) 22%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-blue) 14%, var(--color-panel));
   color: color-mix(in oklch, var(--color-blue) 78%, var(--color-ink));
 }
 
 .ui-badge-warning {
-  border-color: color-mix(
-    in oklch,
-    var(--color-warning) 24%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-warning) 24%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-warning) 15%, var(--color-panel));
   color: color-mix(in oklch, var(--color-warning) 78%, var(--color-ink));
 }
 
 .ui-badge-current {
-  border-color: color-mix(
-    in oklch,
-    var(--color-primary) 24%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-primary) 12%, var(--color-panel));
   color: var(--color-primary-strong);
 }
@@ -4589,8 +4516,7 @@ textarea::placeholder {
   column-gap: 8px;
   row-gap: 6px;
   align-items: baseline;
-  border-bottom: 1px solid
-    color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
   padding: 7px 10px 8px;
   color: var(--color-code-text);
   font-family: var(--font-mono);
@@ -4604,8 +4530,7 @@ textarea::placeholder {
 
 .trace-compare-group {
   display: grid;
-  border-bottom: 1px solid
-    color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
 }
 
 .trace-compare-group:last-child {
@@ -4617,11 +4542,7 @@ textarea::placeholder {
 }
 
 .trace-row-original {
-  background: color-mix(
-    in oklch,
-    var(--color-code-surface) 88%,
-    var(--color-warning) 12%
-  );
+  background: color-mix(in oklch, var(--color-code-surface) 88%, var(--color-warning) 12%);
 }
 
 .trace-row span,
@@ -4647,11 +4568,7 @@ textarea::placeholder {
 }
 
 .trace-row.kind-ignored {
-  background: color-mix(
-    in oklch,
-    var(--color-code-surface) 90%,
-    var(--color-warning) 10%
-  );
+  background: color-mix(in oklch, var(--color-code-surface) 90%, var(--color-warning) 10%);
 }
 
 .trace-row p {
@@ -4684,8 +4601,7 @@ textarea::placeholder {
   overflow: auto;
   max-height: 180px;
   margin: 0;
-  border-top: 1px solid
-    color-mix(in oklch, var(--color-code-text) 10%, transparent);
+  border-top: 1px solid color-mix(in oklch, var(--color-code-text) 10%, transparent);
   padding-top: 7px;
 }
 
@@ -4719,11 +4635,7 @@ textarea::placeholder {
   min-width: 0;
   border: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
   border-radius: 4px;
-  background: color-mix(
-    in oklch,
-    var(--color-code-surface) 86%,
-    var(--color-green) 14%
-  );
+  background: color-mix(in oklch, var(--color-code-surface) 86%, var(--color-green) 14%);
   padding: 4px 6px;
 }
 
@@ -4870,11 +4782,7 @@ textarea::placeholder {
 }
 
 .firmware-version-card.is-current {
-  border-color: color-mix(
-    in oklch,
-    var(--color-primary) 28%,
-    var(--color-hairline)
-  );
+  border-color: color-mix(in oklch, var(--color-primary) 28%, var(--color-hairline));
   background: color-mix(in oklch, var(--color-panel) 88%, var(--color-primary));
 }
 
@@ -5848,8 +5756,7 @@ textarea::placeholder {
     z-index: 16;
     grid-template-columns: 1fr;
     gap: 8px;
-    border: 1px solid
-      color-mix(in oklch, var(--color-primary) 42%, var(--color-hairline));
+    border: 1px solid color-mix(in oklch, var(--color-primary) 42%, var(--color-hairline));
     border-radius: var(--radius-card);
     padding: 10px;
     background: var(--color-panel);

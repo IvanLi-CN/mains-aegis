@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  getDevdDeviceDiagSnapshot,
   getDeviceAlerts,
   getDeviceChargeControl,
-  getDevdDeviceDiagSnapshot,
-  getStatus,
   getSettings,
+  getStatus,
+  isTransportErrorEnvelope,
   MainsAegisApiError,
+  muteDeviceAlert,
   previewDeviceChargeControl,
   releaseDevdTpsEnableInterlock,
-  muteDeviceAlert,
   resetDeviceAdvancedPower,
+  setDeviceAdvancedPower,
   setDeviceManualChargeControl,
   setDeviceManualChargePrefs,
-  setDeviceAdvancedPower,
-  isTransportErrorEnvelope,
   toErrorEnvelope,
 } from "./client";
 import type { DeviceSettings, UpsStatus } from "./types";
@@ -221,10 +221,7 @@ function jsonResponse(body: unknown, init?: ResponseInit): Response {
   });
 }
 
-async function withFetchMock<T>(
-  implementation: typeof fetch,
-  run: () => Promise<T>,
-): Promise<T> {
+async function withFetchMock<T>(implementation: typeof fetch, run: () => Promise<T>): Promise<T> {
   const originalFetch = globalThis.fetch;
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -350,10 +347,7 @@ describe("alert mute errors", () => {
   test("maps old firmware direct LAN alert 404 to unsupported", async () => {
     const error = await withFetchMock(
       async () =>
-        jsonResponse(
-          { error: { code: "not_found", message: "not found" } },
-          { status: 404 },
-        ),
+        jsonResponse({ error: { code: "not_found", message: "not found" } }, { status: 404 }),
       async () => {
         try {
           await getDeviceAlerts("http://old-mains-aegis.local");
@@ -513,9 +507,7 @@ describe("mock advanced power reset", () => {
       status.charge_control.output_power_w10 = 24;
     }
 
-    await expect(
-      setDeviceManualChargeControl(baseUrl, { action: "start" }),
-    ).rejects.toMatchObject({
+    await expect(setDeviceManualChargeControl(baseUrl, { action: "start" })).rejects.toMatchObject({
       envelope: {
         code: "loop_confirmation_required",
         details: {
@@ -533,10 +525,7 @@ describe("mock advanced power reset", () => {
 
 describe("TPS enable interlock release", () => {
   test("provides the MCU runtime latch through the devd mock", async () => {
-    const snapshot = await getDevdDeviceDiagSnapshot(
-      "mock:devd",
-      "mains-aegis-devd-service",
-    );
+    const snapshot = await getDevdDeviceDiagSnapshot("mock:devd", "mains-aegis-devd-service");
 
     expect(snapshot.packages["mcu.runtime"]?.payload?.tps_enable_interlock).toEqual({
       therm_kill_n_low: false,
@@ -576,11 +565,7 @@ describe("TPS enable interlock release", () => {
           errors: {},
         });
       },
-      async () =>
-        getDevdDeviceDiagSnapshot(
-          "http://127.0.0.1:30080",
-          "mains-aegis-198840",
-        ),
+      async () => getDevdDeviceDiagSnapshot("http://127.0.0.1:30080", "mains-aegis-198840"),
     );
 
     expect(requestUrl).toBe(

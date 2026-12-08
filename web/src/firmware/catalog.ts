@@ -1,9 +1,16 @@
 import { loadBundledFirmwareCatalog } from "../api/client";
-import type { FirmwareArtifact, FirmwareArtifactFile, FirmwareArtifactMatch, FirmwareCatalog, Identity } from "../api/types";
+import type {
+  FirmwareArtifact,
+  FirmwareArtifactFile,
+  FirmwareArtifactMatch,
+  FirmwareCatalog,
+  Identity,
+} from "../api/types";
 
 export const BUNDLED_FIRMWARE_CATALOG_URL = "/firmware/firmware-catalog.json";
 export const DEFAULT_GITHUB_FIRMWARE_CATALOG_URL = "github-release:IvanLi-CN/mains-aegis";
-export const GITHUB_FIRMWARE_CATALOG_URL = import.meta.env.VITE_FIRMWARE_CATALOG_URL ?? DEFAULT_GITHUB_FIRMWARE_CATALOG_URL;
+export const GITHUB_FIRMWARE_CATALOG_URL =
+  import.meta.env.VITE_FIRMWARE_CATALOG_URL ?? DEFAULT_GITHUB_FIRMWARE_CATALOG_URL;
 
 export type FirmwareCatalogSource = FirmwareArtifactMatch["source"];
 
@@ -23,7 +30,8 @@ export type FirmwareCatalogResolution = {
 
 export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogResolution> {
   let bundledStatus: FirmwareCatalogResolution["source_status"]["bundled"] = "loaded";
-  let releaseStatus: FirmwareCatalogResolution["source_status"]["github_release"] = GITHUB_FIRMWARE_CATALOG_URL.trim() ? "loaded" : "skipped";
+  let releaseStatus: FirmwareCatalogResolution["source_status"]["github_release"] =
+    GITHUB_FIRMWARE_CATALOG_URL.trim() ? "loaded" : "skipped";
   let bundledArtifacts: FirmwareArtifact[] = [];
   let releaseArtifacts: FirmwareArtifact[] = [];
   let releaseCatalogUrl = GITHUB_FIRMWARE_CATALOG_URL;
@@ -44,7 +52,11 @@ export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogReso
     }
   }
 
-  const resolution = resolveFirmwareCatalogArtifacts(bundledArtifacts, releaseArtifacts, releaseCatalogUrl);
+  const resolution = resolveFirmwareCatalogArtifacts(
+    bundledArtifacts,
+    releaseArtifacts,
+    releaseCatalogUrl,
+  );
 
   return {
     artifacts: resolution.artifacts,
@@ -56,7 +68,10 @@ export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogReso
   };
 }
 
-async function loadFirmwareCatalogFromUrlWithTimeout(url: string, timeoutMs: number): Promise<FirmwareCatalog> {
+async function loadFirmwareCatalogFromUrlWithTimeout(
+  url: string,
+  timeoutMs: number,
+): Promise<FirmwareCatalog> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -75,10 +90,16 @@ async function loadFirmwareCatalogFromUrlWithTimeout(url: string, timeoutMs: num
   }
 }
 
-async function loadReleaseFirmwareCatalog(url: string, timeoutMs: number): Promise<{ catalog: FirmwareCatalog; catalog_url: string }> {
+async function loadReleaseFirmwareCatalog(
+  url: string,
+  timeoutMs: number,
+): Promise<{ catalog: FirmwareCatalog; catalog_url: string }> {
   const releaseRef = parseGitHubReleaseRef(url);
   if (!releaseRef) {
-    return { catalog: await loadFirmwareCatalogFromUrlWithTimeout(url, timeoutMs), catalog_url: url };
+    return {
+      catalog: await loadFirmwareCatalogFromUrlWithTimeout(url, timeoutMs),
+      catalog_url: url,
+    };
   }
 
   const release = await loadGitHubLatestRelease(releaseRef.owner, releaseRef.repo, timeoutMs);
@@ -101,7 +122,8 @@ export function resolveFirmwareCatalogArtifacts(
       artifact,
       source: "bundled",
       catalog_url: BUNDLED_FIRMWARE_CATALOG_URL,
-      manifest_path: artifact.devd_manifest_path ?? `web/public/firmware/${artifact.artifact_id}.manifest.json`,
+      manifest_path:
+        artifact.devd_manifest_path ?? `web/public/firmware/${artifact.artifact_id}.manifest.json`,
     });
   }
 
@@ -145,23 +167,40 @@ function parseGitHubReleaseRef(url: string): { owner: string; repo: string } | n
     const [owner, repo] = url.slice("github-release:".length).split("/");
     return owner && repo ? { owner, repo } : null;
   }
-  const match = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/latest\/download\/firmware-catalog\.json$/);
+  const match = url.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/latest\/download\/firmware-catalog\.json$/,
+  );
   return match ? { owner: match[1], repo: match[2] } : null;
 }
 
-async function loadGitHubLatestRelease(owner: string, repo: string, timeoutMs: number): Promise<GitHubRelease> {
-  return fetchJsonWithTimeout(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, timeoutMs, {
-    Accept: "application/vnd.github+json",
-  });
+async function loadGitHubLatestRelease(
+  owner: string,
+  repo: string,
+  timeoutMs: number,
+): Promise<GitHubRelease> {
+  return fetchJsonWithTimeout(
+    `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+    timeoutMs,
+    {
+      Accept: "application/vnd.github+json",
+    },
+  );
 }
 
-async function loadGitHubReleaseAssetJson(assetApiUrl: string, timeoutMs: number): Promise<FirmwareCatalog> {
+async function loadGitHubReleaseAssetJson(
+  assetApiUrl: string,
+  timeoutMs: number,
+): Promise<FirmwareCatalog> {
   return fetchJsonWithTimeout(assetApiUrl, timeoutMs, {
     Accept: "application/octet-stream",
   });
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number, headers: Record<string, string>): Promise<T> {
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  timeoutMs: number,
+  headers: Record<string, string>,
+): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -176,15 +215,26 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number, headers: 
   }
 }
 
-export async function findFirmwareArtifactForIdentity(identity: Identity): Promise<FirmwareArtifactMatch | null> {
+export async function findFirmwareArtifactForIdentity(
+  identity: Identity,
+): Promise<FirmwareArtifactMatch | null> {
   const resolution = await loadResolvedFirmwareCatalog();
-  return resolution.artifacts.find((candidate) => firmwareArtifactMatchesIdentity(candidate.artifact, identity)) ?? null;
+  return (
+    resolution.artifacts.find((candidate) =>
+      firmwareArtifactMatchesIdentity(candidate.artifact, identity),
+    ) ?? null
+  );
 }
 
-export async function findBundledFirmwareArtifact(identity: Identity): Promise<FirmwareArtifact | null> {
+export async function findBundledFirmwareArtifact(
+  identity: Identity,
+): Promise<FirmwareArtifact | null> {
   try {
     const catalog = await loadBundledFirmwareCatalog();
-    return catalog.artifacts.find((artifact) => firmwareArtifactMatchesIdentity(artifact, identity)) ?? null;
+    return (
+      catalog.artifacts.find((artifact) => firmwareArtifactMatchesIdentity(artifact, identity)) ??
+      null
+    );
   } catch {
     return null;
   }
@@ -195,7 +245,10 @@ export function firmwareCatalogSourceLabel(source: FirmwareCatalogSource): strin
   return source === "github_release" ? "GitHub Release" : "Bundled";
 }
 
-export function firmwareArtifactMatchesIdentity(artifact: FirmwareArtifact, identity: Identity): boolean {
+export function firmwareArtifactMatchesIdentity(
+  artifact: FirmwareArtifact,
+  identity: Identity,
+): boolean {
   return (
     artifact.build_id === identity.firmware.build_id &&
     artifact.profile === identity.firmware.build_profile &&
@@ -208,7 +261,9 @@ export function firmwareArtifactElfPath(artifact: FirmwareArtifact): string | nu
   return file ? `/firmware/${file.path}` : null;
 }
 
-export function firmwareArtifactImageFiles(artifact: FirmwareArtifact): Array<FirmwareArtifactFile & { kind: "image"; flash_address: number }> {
+export function firmwareArtifactImageFiles(
+  artifact: FirmwareArtifact,
+): Array<FirmwareArtifactFile & { kind: "image"; flash_address: number }> {
   return artifact.files.filter(isFlashImageFile);
 }
 
@@ -223,11 +278,18 @@ export function firmwareArtifactFileUrl(entry: FirmwareArtifactMatch, path: stri
   return new URL(path, entry.catalog_url).toString();
 }
 
-function isFlashImageFile(file: FirmwareArtifactFile): file is FirmwareArtifactFile & { kind: "image"; flash_address: number } {
-  return file.kind === "image" && Number.isInteger(file.flash_address) && (file.flash_address ?? -1) >= 0;
+function isFlashImageFile(
+  file: FirmwareArtifactFile,
+): file is FirmwareArtifactFile & { kind: "image"; flash_address: number } {
+  return (
+    file.kind === "image" && Number.isInteger(file.flash_address) && (file.flash_address ?? -1) >= 0
+  );
 }
 
-function compareResolvedArtifacts(left: ResolvedFirmwareArtifact, right: ResolvedFirmwareArtifact): number {
+function compareResolvedArtifacts(
+  left: ResolvedFirmwareArtifact,
+  right: ResolvedFirmwareArtifact,
+): number {
   const leftRank = sourceRank(left.source);
   const rightRank = sourceRank(right.source);
   if (leftRank !== rightRank) return leftRank - rightRank;

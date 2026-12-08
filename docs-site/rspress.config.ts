@@ -16,9 +16,7 @@ const globalStyles = new URL("./docs/styles.css", import.meta.url).pathname;
 const handbookSidebar = [
   {
     text: "项目手册",
-    items: [
-      { text: "总览", link: "/handbook/index" },
-    ],
+    items: [{ text: "总览", link: "/handbook/index" }],
   },
   {
     text: "系统设计",

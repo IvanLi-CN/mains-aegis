@@ -3,6 +3,10 @@ pre-commit:
     rustfmt-staged:
       run: scripts/format_staged.sh
       stage_fixed: true
+    web-format:
+      glob: "*.{ts,tsx,js,mjs,css,json}"
+      run: bunx biome check --write --staged --no-errors-on-unmatched
+      stage_fixed: true
 
 commit-msg:
   commands:

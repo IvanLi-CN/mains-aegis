@@ -37,6 +37,16 @@ bun run commitlint -- --edit .git/COMMIT_EDITMSG
 lefthook run pre-push
 ```
 
+## Web format, lint and length
+
+The Web UI is formatted and linted by Biome, and its source files have a line budget:
+
+- `bun run lint` — Biome format + lint check (`biome.json`)
+- `bun run lint:fix` — apply formatting and safe fixes
+- `bun run check:length` — per-file line budget (default 1200 lines; files above it are baselined in `scripts/file-length-baseline.json` and may shrink but never grow)
+
+`just check` runs both, the `host-tools` CI job runs them before typechecking, and the pre-commit hook formats staged Web files with Biome.
+
 ## Commit / PR title rules
 
 - Conventional Commits

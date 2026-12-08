@@ -1,10 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
-import {
-  resolveSpaFallbackInitialPath,
-  restoreSpaFallbackHash,
-} from "./app/spaFallback";
+import { resolveSpaFallbackInitialPath, restoreSpaFallbackHash } from "./app/spaFallback";
 import { DeviceRegistryProvider } from "./device-registry/DeviceRegistry";
 import { PwaInstallRuntime } from "./pwa/PwaInstallRuntime";
 import { PwaUpdateRuntime } from "./pwa/PwaUpdateRuntime";

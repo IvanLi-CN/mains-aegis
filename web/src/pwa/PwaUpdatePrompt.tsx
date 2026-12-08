@@ -1,11 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
-  RefreshCw,
-  X,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 
@@ -31,10 +25,7 @@ export type PwaUpdatePromptProps = {
 
 export function shouldShowPwaUpdatePrompt(status: PwaUpdateStatus): boolean {
   return (
-    status === "offlineReady" ||
-    status === "ready" ||
-    status === "activating" ||
-    status === "error"
+    status === "offlineReady" || status === "ready" || status === "activating" || status === "error"
   );
 }
 
@@ -81,11 +72,7 @@ export function PwaUpdatePrompt({
     .join(" ");
 
   return (
-    <aside
-      className={className}
-      aria-live="polite"
-      aria-label="Mains Aegis Web update status"
-    >
+    <aside className={className} aria-live="polite" aria-label="Mains Aegis Web update status">
       <div className="pwa-update-icon" aria-hidden="true">
         <Icon size={18} className={isActivating ? "spin-icon" : undefined} />
       </div>
@@ -101,11 +88,7 @@ export function PwaUpdatePrompt({
           disabled={!isReady}
           className="pwa-update-action"
         >
-          {isActivating ? (
-            <Loader2 size={14} className="spin-icon" />
-          ) : (
-            <RefreshCw size={14} />
-          )}
+          {isActivating ? <Loader2 size={14} className="spin-icon" /> : <RefreshCw size={14} />}
           <span>{isActivating ? "Updating" : "Update"}</span>
         </Button>
       ) : null}
@@ -133,7 +116,8 @@ export function PwaUpdatePrompt({
               id="pwa-update-confirm-description"
               className="pwa-update-dialog-description"
             >
-              Updating will refresh the current page and switch to the downloaded app shell. Finish any device operation before continuing.
+              Updating will refresh the current page and switch to the downloaded app shell. Finish
+              any device operation before continuing.
             </Dialog.Description>
             <div className="pwa-update-dialog-actions">
               <Dialog.Close asChild>

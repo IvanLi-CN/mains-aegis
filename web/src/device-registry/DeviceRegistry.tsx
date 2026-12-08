@@ -1,59 +1,59 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  assertStatusDeviceIdentity,
   bindDevdCompanionLan,
-  clearDeviceWifiConfig,
-  clearDevdCompanionLan,
   bridgeAuthToken,
+  clearDevdCompanionLan,
   clearDevdWifiConfig,
+  clearDeviceWifiConfig,
   connectDevdDevice,
   createDevdWebLease,
+  type DevdSerialEventStream,
+  type DevdSerialSession,
   decodeDefmtFrame,
   disconnectDevdDevice,
-  getDeviceChargeControl,
-  getDevdDeviceIdentity,
+  getBridgeBootstrap,
   getDevdDeviceChargeControl,
+  getDevdDeviceIdentity,
   getDevdDeviceSettings,
   getDevdDeviceTrace,
   getDevdSerialSession,
-  getBridgeBootstrap,
+  getDeviceChargeControl,
   getIdentity,
-  isTransportErrorEnvelope,
   getSettings,
-  heartbeatDevdWebLease,
   getStatus,
+  heartbeatDevdWebLease,
+  isTransportErrorEnvelope,
   listDevdDevices,
   normalizeBaseUrl,
-  previewDeviceChargeControl,
   previewDevdDeviceChargeControl,
+  previewDeviceChargeControl,
   probeDevice,
   releaseDevdWebLease,
-  resetDeviceAdvancedPower,
   resetDevdAdvancedPower,
+  resetDeviceAdvancedPower,
   scanDevdDevices,
-  assertStatusDeviceIdentity,
-  sendDeviceWifiConfig,
   sendDevdWifiConfig,
+  sendDeviceWifiConfig,
+  setDevdAdvancedPower,
+  setDevdLogLevel,
+  setDevdManualChargeControl,
+  setDevdManualChargePrefs,
   setDeviceAdvancedPower,
   setDeviceLogLevel,
   setDeviceManualChargeControl,
-  setDevdLogLevel,
-  setDevdAdvancedPower,
   setDeviceManualChargePrefs,
-  setDevdManualChargeControl,
-  setDevdManualChargePrefs,
   subscribeDevdSerialEvents,
   toErrorEnvelope,
-  type DevdSerialEventStream,
-  type DevdSerialSession,
 } from "../api/client";
-import { subscribeStatusStream, type StatusStream } from "../api/statusStream";
 import {
   buildAdvancedPowerCapabilities,
   buildAdvancedPowerDefaults,
 } from "../api/runtimeModeProfiles";
+import { type StatusStream, subscribeStatusStream } from "../api/statusStream";
 import type {
-  AdvancedPowerSettings,
   ActiveAlertsSnapshot,
+  AdvancedPowerSettings,
   ChargeControlDetail,
   DevdDevice,
   DevdWebLease,
@@ -66,15 +66,6 @@ import type {
   SerialTraceEntry,
   UpsStatus,
 } from "../api/types";
-import {
-  isDemoSeed,
-  isStoredTargetPreset,
-  makeMockRecord,
-  makeMockRecords,
-  makeStoredTargetPreset,
-  makeMockUsbSerialRecord,
-  type DemoSeed,
-} from "../fixtures/mockDevices";
 import { DEFAULT_DEMO_SEED, demoQuerySeed } from "../demo/query";
 import {
   findBundledFirmwareArtifact,
@@ -83,10 +74,19 @@ import {
   firmwareCatalogSourceLabel,
 } from "../firmware/catalog";
 import {
+  type DemoSeed,
+  isDemoSeed,
+  isStoredTargetPreset,
+  makeMockRecord,
+  makeMockRecords,
+  makeMockUsbSerialRecord,
+  makeStoredTargetPreset,
+} from "../fixtures/mockDevices";
+import {
   errorFromSerialFailure,
   isWebSerialSupported,
-  type SerialHelloFrame,
   type SerialFrame,
+  type SerialHelloFrame,
   type SerialLogFrame,
   type SerialPortLike,
   type SerialStatusFrame,
@@ -94,12 +94,12 @@ import {
   WebSerialTransport,
 } from "../serial/transport";
 import {
-  DeviceRegistryContext,
   type AddDeviceInput,
   type AddDeviceResult,
   type AdvancedPowerInput,
   type CommandResult,
   type DeviceChannelTransport,
+  DeviceRegistryContext,
   type ManualChargeControlInput,
   type ManualChargePrefsInput,
   type WifiConfigInput,
@@ -147,8 +147,7 @@ export async function waitForPendingDevdLeaseRelease(
   const pendingLease = pendingLeases.get(deviceId);
   if (!pendingLease) return;
   await pendingLease.release();
-  if (pendingLeases.get(deviceId) === pendingLease)
-    pendingLeases.delete(deviceId);
+  if (pendingLeases.get(deviceId) === pendingLease) pendingLeases.delete(deviceId);
 }
 
 export type DeviceReadRequest = {
@@ -173,15 +172,9 @@ export function canApplyDeviceRead(
   );
 }
 
-export function sameDeviceRuntime(
-  candidate: DeviceRecord,
-  previous: DeviceRecord,
-): boolean {
+export function sameDeviceRuntime(candidate: DeviceRecord, previous: DeviceRecord): boolean {
   if (candidate.target.deviceId !== previous.target.deviceId) return false;
-  if (
-    candidate.runtimeId !== undefined ||
-    previous.runtimeId !== undefined
-  )
+  if (candidate.runtimeId !== undefined || previous.runtimeId !== undefined)
     return candidate.runtimeId === previous.runtimeId;
   if (previous.serial?.source === "devd")
     return (
@@ -189,8 +182,7 @@ export function sameDeviceRuntime(
       candidate.serial.baseUrl === previous.serial.baseUrl &&
       candidate.serial.leaseId === previous.serial.leaseId
     );
-  if (previous.serial?.source === "web_serial")
-    return candidate.serial?.source === "web_serial";
+  if (previous.serial?.source === "web_serial") return candidate.serial?.source === "web_serial";
   return (
     candidate.target.transport === previous.target.transport &&
     candidate.target.baseUrl === previous.target.baseUrl
@@ -233,14 +225,11 @@ export function resolveManualHttpChannelPersistence(input: {
 }) {
   const savedBaseUrl = normalizeBaseUrl(input.baseUrl);
   const rememberedHttpBaseUrl =
-    normalizeBaseUrl(
-      input.rememberedHttpBaseUrl?.trim() || input.identityHostnameFqdn || "",
-    ) || savedBaseUrl;
+    normalizeBaseUrl(input.rememberedHttpBaseUrl?.trim() || input.identityHostnameFqdn || "") ||
+    savedBaseUrl;
   const rememberedHttpFallbackBaseUrl =
     normalizeBaseUrl(
-      input.rememberedHttpFallbackBaseUrl?.trim() ||
-        input.networkIpv4?.trim() ||
-        savedBaseUrl,
+      input.rememberedHttpFallbackBaseUrl?.trim() || input.networkIpv4?.trim() || savedBaseUrl,
     ) || undefined;
 
   return {
@@ -264,9 +253,7 @@ export function DeviceRegistryProvider({
 }) {
   const seedRef = useRef<DemoSeed | null>(getDemoSeed(initialDemoSeed));
   const [demoSeed, setActiveDemoSeed] = useState<DemoSeed | null>(seedRef.current);
-  const [records, setRecords] = useState<DeviceRecord[]>(() =>
-    loadInitialRecords(seedRef.current),
-  );
+  const [records, setRecords] = useState<DeviceRecord[]>(() => loadInitialRecords(seedRef.current));
   const recordsRef = useRef(records);
   recordsRef.current = records;
   const streams = useRef(new Map<string, StatusStream>());
@@ -276,13 +263,9 @@ export function DeviceRegistryProvider({
   const serialSessions = useRef(new Map<string, WebSerialTransport>());
   const deviceReadGenerations = useRef(new Map<string, number>());
   const deviceOperationGenerations = useRef(new Map<string, number>());
-  const closingDeviceRuntimes = useRef(
-    new Map<string, Promise<DeviceRuntimeSnapshot>>(),
-  );
+  const closingDeviceRuntimes = useRef(new Map<string, Promise<DeviceRuntimeSnapshot>>());
   const closedRuntimeIds = useRef(new Map<string, string>());
-  const pendingDevdLeases = useRef(
-    new Map<string, PendingDevdLease>(),
-  );
+  const pendingDevdLeases = useRef(new Map<string, PendingDevdLease>());
   const unscopedDevdAdds = useRef(new Map<string, Promise<void>>());
 
   function captureDeviceRuntime(deviceId: string): DeviceRuntimeSnapshot {
@@ -312,8 +295,7 @@ export function DeviceRegistryProvider({
       streamBaseUrls.current.clear();
       for (const stream of devdStreams.current.values()) stream.close();
       devdStreams.current.clear();
-      for (const heartbeat of devdLeaseHeartbeats.current.values())
-        window.clearInterval(heartbeat);
+      for (const heartbeat of devdLeaseHeartbeats.current.values()) window.clearInterval(heartbeat);
       devdLeaseHeartbeats.current.clear();
       for (const [deviceId, pendingLease] of pendingDevdLeases.current) {
         void pendingLease
@@ -324,8 +306,7 @@ export function DeviceRegistryProvider({
           })
           .catch(() => undefined);
       }
-      for (const session of serialSessions.current.values())
-        void session.close();
+      for (const session of serialSessions.current.values()) void session.close();
       serialSessions.current.clear();
       for (const [deviceId, generation] of deviceReadGenerations.current)
         deviceReadGenerations.current.set(deviceId, generation + 1);
@@ -343,11 +324,7 @@ export function DeviceRegistryProvider({
   }, [initialDemoSeed]);
 
   const beginDeviceRead = useCallback(
-    (
-      deviceId: string,
-      transport: DeviceChannelTransport,
-      baseUrl?: string,
-    ): DeviceReadRequest => {
+    (deviceId: string, transport: DeviceChannelTransport, baseUrl?: string): DeviceReadRequest => {
       const generation = (deviceReadGenerations.current.get(deviceId) ?? 0) + 1;
       deviceReadGenerations.current.set(deviceId, generation);
       return { deviceId, transport, generation, baseUrl };
@@ -362,8 +339,7 @@ export function DeviceRegistryProvider({
     }
     const generation = (deviceReadGenerations.current.get(deviceId) ?? 0) + 1;
     deviceReadGenerations.current.set(deviceId, generation);
-    const operation =
-      (deviceOperationGenerations.current.get(deviceId) ?? 0) + 1;
+    const operation = (deviceOperationGenerations.current.get(deviceId) ?? 0) + 1;
     deviceOperationGenerations.current.set(deviceId, operation);
     return operation;
   }, []);
@@ -394,8 +370,7 @@ export function DeviceRegistryProvider({
           record.target.deviceId === deviceId
             ? {
                 ...record,
-                connectionState:
-                  error?.retryable || leaseInvalid ? "offline" : "error",
+                connectionState: error?.retryable || leaseInvalid ? "offline" : "error",
                 streamState: "error",
                 error,
                 errorSource: "transport",
@@ -437,18 +412,11 @@ export function DeviceRegistryProvider({
       readRequest?: DeviceReadRequest,
       operationToken?: number,
     ) => {
-      if (
-        operationToken !== undefined &&
-        !currentDeviceOperation(deviceId, operationToken)
-      )
-        return;
+      if (operationToken !== undefined && !currentDeviceOperation(deviceId, operationToken)) return;
       if (operation === "command") invalidateDeviceReads(deviceId);
       if (operation === "read") {
         if (readRequest && !currentDeviceRead(readRequest)) return;
-        if (
-          readRequest?.transport === "devd" &&
-          isDevdLeaseInvalidError(error)
-        ) {
+        if (readRequest?.transport === "devd" && isDevdLeaseInvalidError(error)) {
           setRecordError(deviceId, error);
           return;
         }
@@ -470,8 +438,7 @@ export function DeviceRegistryProvider({
                   commandError: record.commandError,
                   serial:
                     record.serial &&
-                    (readRequest?.transport === "serial" ||
-                      readRequest?.transport === "devd")
+                    (readRequest?.transport === "serial" || readRequest?.transport === "devd")
                       ? {
                           ...record.serial,
                           connected: record.serial.connected,
@@ -485,9 +452,7 @@ export function DeviceRegistryProvider({
         return;
       }
       if (!serialSessions.current.has(deviceId)) {
-        const currentRecord = records.find(
-          (record) => record.target.deviceId === deviceId,
-        );
+        const currentRecord = records.find((record) => record.target.deviceId === deviceId);
         if (currentRecord && isDevdSerial(currentRecord)) {
           if (isTransportErrorEnvelope(error)) {
             setRecordError(deviceId, error);
@@ -497,8 +462,7 @@ export function DeviceRegistryProvider({
         let handledByDevd = false;
         setRecords((current) =>
           current.map((record) => {
-            if (record.target.deviceId !== deviceId || !isDevdSerial(record))
-              return record;
+            if (record.target.deviceId !== deviceId || !isDevdSerial(record)) return record;
             handledByDevd = true;
             return appendSerialLog(
               {
@@ -525,15 +489,11 @@ export function DeviceRegistryProvider({
           if (httpCommandFailure) {
             setRecords((current) =>
               current.map((record) =>
-                record.target.deviceId === deviceId &&
-                record.target.transport === "http"
+                record.target.deviceId === deviceId && record.target.transport === "http"
                   ? {
                       ...record,
                       connectionState: "online",
-                      streamState:
-                        record.streamState === "streaming"
-                          ? "streaming"
-                          : "polling",
+                      streamState: record.streamState === "streaming" ? "streaming" : "polling",
                       error,
                       errorSource: "command",
                       commandError: error,
@@ -565,9 +525,7 @@ export function DeviceRegistryProvider({
                   error,
                   errorSource: "command",
                   commandError: error,
-                  serial: record.serial
-                    ? { ...record.serial, connected: true }
-                    : record.serial,
+                  serial: record.serial ? { ...record.serial, connected: true } : record.serial,
                   lastUpdated: new Date().toISOString(),
                 },
                 log,
@@ -576,13 +534,7 @@ export function DeviceRegistryProvider({
         ),
       );
     },
-    [
-      currentDeviceOperation,
-      currentDeviceRead,
-      invalidateDeviceReads,
-      records,
-      setRecordError,
-    ],
+    [currentDeviceOperation, currentDeviceRead, invalidateDeviceReads, records, setRecordError],
   );
 
   const markDeviceReadSuccess = useCallback(
@@ -590,11 +542,7 @@ export function DeviceRegistryProvider({
       if (!currentDeviceRead(request)) return;
       setRecords((current) =>
         current.map((record) =>
-          canApplyDeviceRead(
-            record,
-            request,
-            deviceReadGenerations.current.get(request.deviceId),
-          )
+          canApplyDeviceRead(record, request, deviceReadGenerations.current.get(request.deviceId))
             ? recoverReadRecord(
                 patch
                   ? patchSerialStatusRecord(
@@ -606,8 +554,7 @@ export function DeviceRegistryProvider({
                     )
                   : record,
                 request.transport,
-                streams.current.has(request.deviceId) ||
-                  devdStreams.current.has(request.deviceId),
+                streams.current.has(request.deviceId) || devdStreams.current.has(request.deviceId),
               )
             : record,
         ),
@@ -618,9 +565,7 @@ export function DeviceRegistryProvider({
 
   const refreshDevice = useCallback(
     async (deviceId: string) => {
-      const existing = records.find(
-        (record) => record.target.deviceId === deviceId,
-      );
+      const existing = records.find((record) => record.target.deviceId === deviceId);
       const target = existing?.target;
       if (!target) return;
       const operation = invalidateDeviceReads(deviceId);
@@ -635,9 +580,7 @@ export function DeviceRegistryProvider({
                     connectionState: "online",
                     streamState: "streaming",
                     ...liveStatusErrorState(record),
-                    serial: record.serial
-                      ? { ...record.serial, connected: true }
-                      : record.serial,
+                    serial: record.serial ? { ...record.serial, connected: true } : record.serial,
                     lastUpdated: new Date().toISOString(),
                   }
                 : mergeDeviceRecord(record, makeMockRecord(record.target))
@@ -661,14 +604,11 @@ export function DeviceRegistryProvider({
                     streamState: "error",
                     error: {
                       code: "serial_disconnected",
-                      message:
-                        "USB CDC device is not connected in this browser session",
+                      message: "USB CDC device is not connected in this browser session",
                       retryable: true,
                       details: null,
                     },
-                    serial: record.serial
-                      ? { ...record.serial, connected: false }
-                      : record.serial,
+                    serial: record.serial ? { ...record.serial, connected: false } : record.serial,
                     lastUpdated: new Date().toISOString(),
                   }
                 : record,
@@ -736,39 +676,29 @@ export function DeviceRegistryProvider({
       const cachedBridgeAuth = bridgeAuthToken(target.baseUrl) !== null;
       let httpReadBaseUrl: string | null = null;
       try {
-      if (selectedTransport === "devd") {
-        const devdBaseUrl =
-          rememberedDevdChannel(existing)?.baseUrl ??
-          existing.serial?.baseUrl ??
-          target.baseUrl;
-        const devdDeviceId =
-          rememberedDevdChannel(existing)?.devdDeviceId ?? target.deviceId;
-        if (existing.serial?.leaseId) {
-          if (
-            !(await updateDevdSerialSnapshot(
-              deviceId,
-              devdBaseUrl,
-              operation,
-              { deviceId, transport: "devd", generation: readGeneration },
-            ))
-          )
+        if (selectedTransport === "devd") {
+          const devdBaseUrl =
+            rememberedDevdChannel(existing)?.baseUrl ?? existing.serial?.baseUrl ?? target.baseUrl;
+          const devdDeviceId = rememberedDevdChannel(existing)?.devdDeviceId ?? target.deviceId;
+          if (existing.serial?.leaseId) {
+            if (
+              !(await updateDevdSerialSnapshot(deviceId, devdBaseUrl, operation, {
+                deviceId,
+                transport: "devd",
+                generation: readGeneration,
+              }))
+            )
+              return;
             return;
-          return;
-        }
+          }
           const devdTarget = {
             ...target,
             baseUrl: devdBaseUrl,
             transport: "devd" as const,
             preferredTransport: target.preferredTransport,
           };
-          const identity = await getDevdDeviceIdentity(
-            devdBaseUrl,
-            devdDeviceId,
-          );
-          const settings = await getDevdDeviceSettings(
-            devdBaseUrl,
-            devdDeviceId,
-          );
+          const identity = await getDevdDeviceIdentity(devdBaseUrl, devdDeviceId);
+          const settings = await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
           const traceSession = await getDevdDeviceTrace(
             devdBaseUrl,
             devdDeviceId,
@@ -780,8 +710,7 @@ export function DeviceRegistryProvider({
             traceSession.status ?? null,
             settings,
             traceSession,
-            devdLeaseHeartbeats.current.has(deviceId) ||
-              serialSessions.current.has(deviceId)
+            devdLeaseHeartbeats.current.has(deviceId) || serialSessions.current.has(deviceId)
               ? existing.runtimeId
               : undefined,
           );
@@ -808,9 +737,7 @@ export function DeviceRegistryProvider({
                     transport: "http" as const,
                   };
             const bridgeAuth = await resolveBridgeAuthState(httpTarget);
-            const nextTarget = bridgeAuth
-              ? { ...httpTarget, bridgeAuth: true }
-              : httpTarget;
+            const nextTarget = bridgeAuth ? { ...httpTarget, bridgeAuth: true } : httpTarget;
             const result = await probeDevice(
               httpTarget.baseUrl,
               undefined,
@@ -823,8 +750,7 @@ export function DeviceRegistryProvider({
             };
           },
           {
-            beforeOperation: () =>
-              currentDeviceOperation(deviceId, operation),
+            beforeOperation: () => currentDeviceOperation(deviceId, operation),
           },
         );
         if (
@@ -833,9 +759,7 @@ export function DeviceRegistryProvider({
         )
           return;
         setRecords((current) => {
-          const previous = current.find(
-            (record) => record.target.deviceId === deviceId,
-          );
+          const previous = current.find((record) => record.target.deviceId === deviceId);
           if (!previous) return current;
           if (
             httpReadBaseUrl !== null &&
@@ -843,8 +767,7 @@ export function DeviceRegistryProvider({
           )
             return current;
           const streamState =
-            result.identity.capabilities.sse &&
-            previous.streamState !== "polling"
+            result.identity.capabilities.sse && previous.streamState !== "polling"
               ? "idle"
               : "polling";
           return upsertRecord(
@@ -868,16 +791,12 @@ export function DeviceRegistryProvider({
         setRecords((current) =>
           current.map((record) =>
             record.target.deviceId === deviceId &&
-            (httpReadBaseUrl === null ||
-              rememberedHttpBaseUrls(record).includes(httpReadBaseUrl))
+            (httpReadBaseUrl === null || rememberedHttpBaseUrls(record).includes(httpReadBaseUrl))
               ? {
                   ...record,
                   target: {
                     ...record.target,
-                    bridgeAuth:
-                      record.target.bridgeAuth || cachedBridgeAuth
-                        ? true
-                        : undefined,
+                    bridgeAuth: record.target.bridgeAuth || cachedBridgeAuth ? true : undefined,
                   },
                   connectionState: envelope.retryable ? "offline" : "error",
                   streamState: "polling",
@@ -904,8 +823,7 @@ export function DeviceRegistryProvider({
     const interval = window.setInterval(() => {
       for (const record of recordsRef.current) {
         if (
-          resolvePreferredTransport(record, serialSessions.current) !==
-            "devd" &&
+          resolvePreferredTransport(record, serialSessions.current) !== "devd" &&
           !streams.current.has(record.target.deviceId)
         ) {
           void refreshDevice(record.target.deviceId);
@@ -918,8 +836,7 @@ export function DeviceRegistryProvider({
   useEffect(() => {
     if (demoSeed) return;
     for (const record of records) {
-      const devdBaseUrl =
-        record.serial?.source === "devd" ? record.serial.baseUrl : null;
+      const devdBaseUrl = record.serial?.source === "devd" ? record.serial.baseUrl : null;
       const leaseId = record.serial?.leaseId;
       if (
         !devdBaseUrl ||
@@ -930,20 +847,13 @@ export function DeviceRegistryProvider({
         continue;
       const subscription = subscribeDevdSerialEvents(devdBaseUrl, leaseId, {
         onEvent: (event) => {
-          if (devdStreams.current.get(record.target.deviceId) !== subscription)
-            return;
+          if (devdStreams.current.get(record.target.deviceId) !== subscription) return;
           if (event.kind === "serial_trace" && event.payload.trace)
-            appendSerialTraceToSession(
-              event.payload.trace,
-              record.target.deviceId,
-            );
+            appendSerialTraceToSession(event.payload.trace, record.target.deviceId);
           if (event.kind === "serial_log" && event.payload.log)
             appendSerialLogToSession(event.payload.log, record.target.deviceId);
           if (event.kind === "serial_status" && event.payload.status)
-            appendSerialStatusToSession(
-              event.payload.status,
-              record.target.deviceId,
-            );
+            appendSerialStatusToSession(event.payload.status, record.target.deviceId);
           setRecords((current) =>
             current.map((candidate) =>
               candidate.target.deviceId === record.target.deviceId &&
@@ -963,11 +873,8 @@ export function DeviceRegistryProvider({
           );
         },
         onError: () => {
-          if (devdStreams.current.get(record.target.deviceId) !== subscription)
-            return;
-          const operationToken = deviceOperationGenerations.current.get(
-            record.target.deviceId,
-          );
+          if (devdStreams.current.get(record.target.deviceId) !== subscription) return;
+          const operationToken = deviceOperationGenerations.current.get(record.target.deviceId);
           devdStreams.current.get(record.target.deviceId)?.close();
           devdStreams.current.delete(record.target.deviceId);
           setRecords((current) =>
@@ -1008,16 +915,10 @@ export function DeviceRegistryProvider({
 
   useEffect(() => {
     for (const record of records) {
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       const httpBaseUrl = rememberedHttpBaseUrl(record);
       const existingStream = streams.current.get(record.target.deviceId);
-      if (
-        existingStream &&
-        streamBaseUrls.current.get(record.target.deviceId) !== httpBaseUrl
-      ) {
+      if (existingStream && streamBaseUrls.current.get(record.target.deviceId) !== httpBaseUrl) {
         existingStream.close();
         streams.current.delete(record.target.deviceId);
         streamBaseUrls.current.delete(record.target.deviceId);
@@ -1034,23 +935,19 @@ export function DeviceRegistryProvider({
         continue;
       }
 
-      const bridgeAuth = record.target.bridgeAuth
-        ? { bridgeAuth: true }
-        : undefined;
+      const bridgeAuth = record.target.bridgeAuth ? { bridgeAuth: true } : undefined;
       const subscription = subscribeStatusStream(
         httpBaseUrl,
         {
           onStatus: (status) => {
-            if (streams.current.get(record.target.deviceId) !== subscription)
-              return;
+            if (streams.current.get(record.target.deviceId) !== subscription) return;
             const currentRecord = recordsRef.current.find(
               (candidate) => candidate.target.deviceId === record.target.deviceId,
             );
             if (
               !currentRecord ||
               rememberedHttpBaseUrl(currentRecord) !== httpBaseUrl ||
-              resolvePreferredTransport(currentRecord, serialSessions.current) !==
-                "http"
+              resolvePreferredTransport(currentRecord, serialSessions.current) !== "http"
             )
               return;
             const expectedDeviceId =
@@ -1071,15 +968,13 @@ export function DeviceRegistryProvider({
               void refreshDevice(record.target.deviceId);
               return;
             }
-            if (status.device_id !== expectedDeviceId)
-              return;
+            if (status.device_id !== expectedDeviceId) return;
             setRecords((current) =>
               current.map((candidate) =>
                 candidate.target.deviceId === record.target.deviceId &&
                 candidate.target.transport === "http" &&
                 rememberedHttpBaseUrl(candidate) === httpBaseUrl &&
-                resolvePreferredTransport(candidate, serialSessions.current) ===
-                  "http"
+                resolvePreferredTransport(candidate, serialSessions.current) === "http"
                   ? {
                       ...candidate,
                       status,
@@ -1093,15 +988,13 @@ export function DeviceRegistryProvider({
             );
           },
           onHeartbeat: () => {
-            if (streams.current.get(record.target.deviceId) !== subscription)
-              return;
+            if (streams.current.get(record.target.deviceId) !== subscription) return;
             setRecords((current) =>
               current.map((candidate) =>
                 candidate.target.deviceId === record.target.deviceId &&
                 candidate.target.transport === "http" &&
                 rememberedHttpBaseUrl(candidate) === httpBaseUrl &&
-                resolvePreferredTransport(candidate, serialSessions.current) ===
-                  "http"
+                resolvePreferredTransport(candidate, serialSessions.current) === "http"
                   ? {
                       ...candidate,
                       streamState: "streaming",
@@ -1112,26 +1005,18 @@ export function DeviceRegistryProvider({
             );
           },
           onError: () => {
-            if (streams.current.get(record.target.deviceId) !== subscription)
-              return;
+            if (streams.current.get(record.target.deviceId) !== subscription) return;
             const currentRecord = recordsRef.current.find(
               (candidate) => candidate.target.deviceId === record.target.deviceId,
             );
             if (
               !currentRecord ||
               rememberedHttpBaseUrl(currentRecord) !== httpBaseUrl ||
-              resolvePreferredTransport(currentRecord, serialSessions.current) !==
-                "http"
+              resolvePreferredTransport(currentRecord, serialSessions.current) !== "http"
             )
               return;
-            const operationToken = deviceOperationGenerations.current.get(
-              record.target.deviceId,
-            );
-            const readRequest = beginDeviceRead(
-              record.target.deviceId,
-              "http",
-              httpBaseUrl,
-            );
+            const operationToken = deviceOperationGenerations.current.get(record.target.deviceId);
+            const readRequest = beginDeviceRead(record.target.deviceId, "http", httpBaseUrl);
             subscription.close();
             streams.current.delete(record.target.deviceId);
             streamBaseUrls.current.delete(record.target.deviceId);
@@ -1139,22 +1024,19 @@ export function DeviceRegistryProvider({
               current.map((candidate) =>
                 candidate.target.deviceId === record.target.deviceId &&
                 candidate.target.transport === "http" &&
-                resolvePreferredTransport(candidate, serialSessions.current) ===
-                  "http"
+                resolvePreferredTransport(candidate, serialSessions.current) === "http"
                   ? { ...candidate, streamState: "polling" }
                   : candidate,
               ),
             );
-            void withRememberedHttpFallback(record, (baseUrl) =>
-              getStatus(baseUrl, undefined, bridgeAuth),
+            void withRememberedHttpFallback(
+              record,
+              (baseUrl) => getStatus(baseUrl, undefined, bridgeAuth),
               {
                 beforeOperation: () =>
                   currentDeviceRead(readRequest) &&
                   (operationToken === undefined ||
-                    currentDeviceOperation(
-                      record.target.deviceId,
-                      operationToken,
-                    )),
+                    currentDeviceOperation(record.target.deviceId, operationToken)),
               },
             )
               .then(({ value: status, baseUrl }) => {
@@ -1167,10 +1049,7 @@ export function DeviceRegistryProvider({
                 );
                 if (
                   operationToken !== undefined &&
-                  !currentDeviceOperation(
-                    record.target.deviceId,
-                    operationToken,
-                  )
+                  !currentDeviceOperation(record.target.deviceId, operationToken)
                 )
                   return;
                 if (!currentDeviceRead(readRequest)) return;
@@ -1184,10 +1063,7 @@ export function DeviceRegistryProvider({
                       readRequest,
                       deviceReadGenerations.current.get(readRequest.deviceId),
                     ) &&
-                    resolvePreferredTransport(
-                      candidate,
-                      serialSessions.current,
-                    ) === "http"
+                    resolvePreferredTransport(candidate, serialSessions.current) === "http"
                       ? {
                           ...candidate,
                           status,
@@ -1203,10 +1079,7 @@ export function DeviceRegistryProvider({
               .catch((error) => {
                 if (
                   operationToken !== undefined &&
-                  !currentDeviceOperation(
-                    record.target.deviceId,
-                    operationToken,
-                  )
+                  !currentDeviceOperation(record.target.deviceId, operationToken)
                 )
                   return;
                 if (!currentDeviceRead(readRequest)) return;
@@ -1221,15 +1094,10 @@ export function DeviceRegistryProvider({
                       readRequest,
                       deviceReadGenerations.current.get(readRequest.deviceId),
                     ) &&
-                    resolvePreferredTransport(
-                      candidate,
-                      serialSessions.current,
-                    ) === "http"
+                    resolvePreferredTransport(candidate, serialSessions.current) === "http"
                       ? {
                           ...candidate,
-                          connectionState: envelope.retryable
-                            ? "offline"
-                            : "error",
+                          connectionState: envelope.retryable ? "offline" : "error",
                           streamState: "error",
                           error: envelope,
                           errorSource: "transport",
@@ -1250,9 +1118,7 @@ export function DeviceRegistryProvider({
     }
 
     for (const [deviceId, stream] of streams.current.entries()) {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (
         !record ||
         resolvePreferredTransport(record, serialSessions.current) !== "http" ||
@@ -1284,74 +1150,58 @@ export function DeviceRegistryProvider({
       streamBaseUrls.current.clear();
       for (const stream of devdStreams.current.values()) stream.close();
       devdStreams.current.clear();
-      for (const heartbeat of devdLeaseHeartbeats.current.values())
-        window.clearInterval(heartbeat);
+      for (const heartbeat of devdLeaseHeartbeats.current.values()) window.clearInterval(heartbeat);
       devdLeaseHeartbeats.current.clear();
       for (const record of records) releaseDevdLeaseForRecord(record, true);
-      for (const session of serialSessions.current.values())
-        void session.close();
+      for (const session of serialSessions.current.values()) void session.close();
       serialSessions.current.clear();
     };
   }, []);
 
-  const closeDeviceRuntime = useCallback(
-    async (deviceId: string, record?: DeviceRecord) => {
-      while (true) {
-        const pendingClose = closingDeviceRuntimes.current.get(deviceId);
-        if (!pendingClose) break;
-        await pendingClose.catch(() => undefined);
+  const closeDeviceRuntime = useCallback(async (deviceId: string, record?: DeviceRecord) => {
+    while (true) {
+      const pendingClose = closingDeviceRuntimes.current.get(deviceId);
+      if (!pendingClose) break;
+      await pendingClose.catch(() => undefined);
+    }
+    const runtimeSnapshot = captureDeviceRuntime(deviceId);
+    const closePromise = (async () => {
+      const heartbeat = devdLeaseHeartbeats.current.get(deviceId);
+      if (record?.serial?.source === "devd") await disconnectDevdSerialDevice(record);
+      if (heartbeat !== undefined && devdLeaseHeartbeats.current.get(deviceId) === heartbeat) {
+        window.clearInterval(heartbeat);
+        devdLeaseHeartbeats.current.delete(deviceId);
       }
-      const runtimeSnapshot = captureDeviceRuntime(deviceId);
-      const closePromise = (async () => {
-        const heartbeat = devdLeaseHeartbeats.current.get(deviceId);
-        if (record?.serial?.source === "devd")
-          await disconnectDevdSerialDevice(record);
-        if (
-          heartbeat !== undefined &&
-          devdLeaseHeartbeats.current.get(deviceId) === heartbeat
-        ) {
-          window.clearInterval(heartbeat);
-          devdLeaseHeartbeats.current.delete(deviceId);
-        }
-        if (
-          runtimeSnapshot.stream &&
-          streams.current.get(deviceId) === runtimeSnapshot.stream
-        ) {
-          runtimeSnapshot.stream.close();
-          streams.current.delete(deviceId);
-          streamBaseUrls.current.delete(deviceId);
-        }
-        if (
-          runtimeSnapshot.devdStream &&
-          devdStreams.current.get(deviceId) === runtimeSnapshot.devdStream
-        ) {
-          runtimeSnapshot.devdStream.close();
-          devdStreams.current.delete(deviceId);
-        }
-        if (
-          runtimeSnapshot.serialSession &&
-          serialSessions.current.get(deviceId) === runtimeSnapshot.serialSession
-        ) {
-          serialSessions.current.delete(deviceId);
-          await runtimeSnapshot.serialSession.close().catch(() => undefined);
-        }
-        if (record)
-          closedRuntimeIds.current.set(
-            deviceId,
-            record.runtimeId ?? LEGACY_CLOSED_RUNTIME,
-          );
-        return runtimeSnapshot;
-      })();
-      closingDeviceRuntimes.current.set(deviceId, closePromise);
-      try {
-        return await closePromise;
-      } finally {
-        if (closingDeviceRuntimes.current.get(deviceId) === closePromise)
-          closingDeviceRuntimes.current.delete(deviceId);
+      if (runtimeSnapshot.stream && streams.current.get(deviceId) === runtimeSnapshot.stream) {
+        runtimeSnapshot.stream.close();
+        streams.current.delete(deviceId);
+        streamBaseUrls.current.delete(deviceId);
       }
-    },
-    [],
-  );
+      if (
+        runtimeSnapshot.devdStream &&
+        devdStreams.current.get(deviceId) === runtimeSnapshot.devdStream
+      ) {
+        runtimeSnapshot.devdStream.close();
+        devdStreams.current.delete(deviceId);
+      }
+      if (
+        runtimeSnapshot.serialSession &&
+        serialSessions.current.get(deviceId) === runtimeSnapshot.serialSession
+      ) {
+        serialSessions.current.delete(deviceId);
+        await runtimeSnapshot.serialSession.close().catch(() => undefined);
+      }
+      if (record) closedRuntimeIds.current.set(deviceId, record.runtimeId ?? LEGACY_CLOSED_RUNTIME);
+      return runtimeSnapshot;
+    })();
+    closingDeviceRuntimes.current.set(deviceId, closePromise);
+    try {
+      return await closePromise;
+    } finally {
+      if (closingDeviceRuntimes.current.get(deviceId) === closePromise)
+        closingDeviceRuntimes.current.delete(deviceId);
+    }
+  }, []);
 
   const addDevice = useCallback(
     async (
@@ -1361,10 +1211,7 @@ export function DeviceRegistryProvider({
       const baseUrl = normalizeBaseUrl(input.target);
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       )
         return staleAddDeviceResult();
 
@@ -1409,8 +1256,7 @@ export function DeviceRegistryProvider({
               seenAt: new Date().toISOString(),
               source: "manual",
               mdnsHost: persistedHttpChannel.rememberedHttpMdnsHost,
-              fallbackBaseUrl:
-                persistedHttpChannel.rememberedHttpFallbackBaseUrl,
+              fallbackBaseUrl: persistedHttpChannel.rememberedHttpFallbackBaseUrl,
             },
           },
         };
@@ -1423,26 +1269,17 @@ export function DeviceRegistryProvider({
         if (
           operationContext &&
           (operationContext.deviceId !== result.identity.device_id ||
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ))
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token))
         )
           return staleAddDeviceResult();
         const existingRecord = records.find(
           (candidate) => candidate.target.deviceId === result.identity.device_id,
         );
         if (existingRecord) {
-          const closedRuntime = await closeDeviceRuntime(
-            result.identity.device_id,
-            existingRecord,
-          );
+          const closedRuntime = await closeDeviceRuntime(result.identity.device_id, existingRecord);
           if (
             operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token)
           ) {
             markClosedRuntimeUnavailable(existingRecord, closedRuntime);
             return staleAddDeviceResult();
@@ -1454,21 +1291,13 @@ export function DeviceRegistryProvider({
       } catch (error) {
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         )
           return staleAddDeviceResult();
         return { ok: false, error: toErrorEnvelope(error) };
       }
     },
-    [
-      closeDeviceRuntime,
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-    ],
+    [closeDeviceRuntime, currentDeviceOperation, invalidateDeviceReads, records],
   );
 
   const addDevdDevice = useCallback(
@@ -1497,16 +1326,11 @@ export function DeviceRegistryProvider({
         clearPendingLease();
       };
       let existingOperationRecord = operationContext
-        ? records.find(
-            (candidate) => candidate.target.deviceId === operationContext.deviceId,
-          )
+        ? records.find((candidate) => candidate.target.deviceId === operationContext.deviceId)
         : undefined;
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       )
         return staleAddDeviceResult();
       let existingRuntimeClosed = false;
@@ -1517,27 +1341,17 @@ export function DeviceRegistryProvider({
             pendingDevdLeases.current,
             operationContext.deviceId,
           );
-          if (
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
-          )
+          if (!currentDeviceOperation(operationContext.deviceId, operationContext.token))
             return staleAddDeviceResult();
         }
         const bridgeAuth = bridgeAuthToken(baseUrl) !== null;
         const scan = await scanDevdDevices(baseUrl);
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         )
           return staleAddDeviceResult();
-        const manageableDevices = scan.devices.filter((device) =>
-          isManageableDevdDevice(device),
-        );
+        const manageableDevices = scan.devices.filter((device) => isManageableDevdDevice(device));
         const selectedDevice = input.devdDeviceId
           ? manageableDevices.find((device) => device.id === input.devdDeviceId)
           : manageableDevices.length === 1
@@ -1562,16 +1376,14 @@ export function DeviceRegistryProvider({
         }
         if (selectedDevice.transport === "lan") {
           const identity =
-            selectedDevice.identity ??
-            (await getDevdDeviceIdentity(baseUrl, selectedDevice.id));
+            selectedDevice.identity ?? (await getDevdDeviceIdentity(baseUrl, selectedDevice.id));
           const lanBaseUrl = devdLanBaseUrl(selectedDevice, identity);
           if (!lanBaseUrl) {
             return {
               ok: false,
               error: {
                 code: "devd_lan_address_missing",
-                message:
-                  "This devd LAN device does not expose a direct hardware HTTP target yet",
+                message: "This devd LAN device does not expose a direct hardware HTTP target yet",
                 retryable: true,
                 details: { device: selectedDevice },
               },
@@ -1604,10 +1416,7 @@ export function DeviceRegistryProvider({
           if (
             operationContext &&
             (operationContext.deviceId !== result.identity.device_id ||
-              !currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              ))
+              !currentDeviceOperation(operationContext.deviceId, operationContext.token))
           )
             return staleAddDeviceResult();
           const existingRecord = records.find(
@@ -1623,10 +1432,7 @@ export function DeviceRegistryProvider({
             );
             if (
               operationContext &&
-              !currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              )
+              !currentDeviceOperation(operationContext.deviceId, operationContext.token)
             ) {
               markClosedRuntimeUnavailable(existingRecord, closedRuntime);
               return staleAddDeviceResult();
@@ -1639,15 +1445,9 @@ export function DeviceRegistryProvider({
             );
             if (
               operationContext &&
-              !currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              )
+              !currentDeviceOperation(operationContext.deviceId, operationContext.token)
             ) {
-              markClosedRuntimeUnavailable(
-                existingOperationRecord,
-                existingRuntimeSnapshot,
-              );
+              markClosedRuntimeUnavailable(existingOperationRecord, existingRuntimeSnapshot);
               return staleAddDeviceResult();
             }
           }
@@ -1670,19 +1470,17 @@ export function DeviceRegistryProvider({
             releaseLock();
           };
           existingOperationRecord = recordsRef.current.find(
-            (candidate) =>
-              candidate.target.deviceId === devdLogicalDeviceId(selectedDevice),
+            (candidate) => candidate.target.deviceId === devdLogicalDeviceId(selectedDevice),
           );
         }
         const rememberedDeviceId = existingOperationRecord
-          ? rememberedDevdChannel(existingOperationRecord)?.devdDeviceId ??
+          ? (rememberedDevdChannel(existingOperationRecord)?.devdDeviceId ??
             input.devdDeviceId ??
-            null
-          : input.devdDeviceId ?? null;
+            null)
+          : (input.devdDeviceId ?? null);
         const existingLeaseExpired = Boolean(
           existingOperationRecord?.serial?.leaseExpiresAt &&
-            Date.parse(existingOperationRecord.serial.leaseExpiresAt) <=
-            Date.now(),
+            Date.parse(existingOperationRecord.serial.leaseExpiresAt) <= Date.now(),
         );
         if (existingOperationRecord) {
           const pendingClose = closingDeviceRuntimes.current.get(
@@ -1709,8 +1507,7 @@ export function DeviceRegistryProvider({
             ? {
                 lease_id: existingOperationRecord.serial.leaseId,
                 expires_at: existingOperationRecord.serial.leaseExpiresAt ?? "",
-                heartbeat_interval_ms:
-                  existingOperationRecord.serial.heartbeatIntervalMs ?? 2000,
+                heartbeat_interval_ms: existingOperationRecord.serial.heartbeatIntervalMs ?? 2000,
                 lease_ttl_ms: existingOperationRecord.serial.leaseTtlMs ?? 8000,
               }
             : null;
@@ -1729,15 +1526,10 @@ export function DeviceRegistryProvider({
               throw error;
             if (
               operationContext &&
-              !currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              )
+              !currentDeviceOperation(operationContext.deviceId, operationContext.token)
             )
               return staleAddDeviceResult();
-            existingRuntimeSnapshot = captureDeviceRuntime(
-              existingOperationRecord.target.deviceId,
-            );
+            existingRuntimeSnapshot = captureDeviceRuntime(existingOperationRecord.target.deviceId);
             const closedRuntime = await closeDeviceRuntime(
               existingOperationRecord.target.deviceId,
               existingOperationRecord,
@@ -1746,15 +1538,9 @@ export function DeviceRegistryProvider({
             existingRuntimeClosed = true;
             if (
               operationContext &&
-              !currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              )
+              !currentDeviceOperation(operationContext.deviceId, operationContext.token)
             ) {
-              markClosedRuntimeUnavailable(
-                existingOperationRecord,
-                existingRuntimeSnapshot,
-              );
+              markClosedRuntimeUnavailable(existingOperationRecord, existingRuntimeSnapshot);
               return staleAddDeviceResult();
             }
             lease = await createDevdWebLease(baseUrl, selectedDevice.id);
@@ -1769,10 +1555,7 @@ export function DeviceRegistryProvider({
           pendingLease = {
             release: async () => {
               if (!releasePromise)
-                releasePromise = releaseDevdWebLease(
-                  baseUrl,
-                  lease.lease_id,
-                )
+                releasePromise = releaseDevdWebLease(baseUrl, lease.lease_id)
                   .then(() => undefined)
                   .catch((error) => {
                     releasePromise = null;
@@ -1792,9 +1575,7 @@ export function DeviceRegistryProvider({
           result,
           existingOperationRecord?.target.deviceId ?? result.identity.device_id,
         );
-        const firmwareMatch = await findFirmwareArtifactForIdentity(
-          result.identity,
-        );
+        const firmwareMatch = await findFirmwareArtifactForIdentity(result.identity);
         if (!firmwareMatch && !input.ignoreFirmwareMismatch) {
           if (!reusableLease) await releasePendingLease().catch(() => undefined);
           return {
@@ -1829,20 +1610,14 @@ export function DeviceRegistryProvider({
         if (
           operationContext &&
           (operationContext.deviceId !== result.identity.device_id ||
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ))
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token))
         ) {
           if (!reusableLease) await releasePendingLease().catch(() => undefined);
         }
         if (
           operationContext &&
           (operationContext.deviceId !== result.identity.device_id ||
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ))
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token))
         )
           return staleAddDeviceResult();
         const existingRecord = records.find(
@@ -1852,16 +1627,10 @@ export function DeviceRegistryProvider({
           existingRecord &&
           existingRecord.target.deviceId !== existingOperationRecord?.target.deviceId
         ) {
-          const closedRuntime = await closeDeviceRuntime(
-            result.identity.device_id,
-            existingRecord,
-          );
+          const closedRuntime = await closeDeviceRuntime(result.identity.device_id, existingRecord);
           if (
             operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token)
           ) {
             await releasePendingLease().catch(() => undefined);
             markClosedRuntimeUnavailable(existingRecord, closedRuntime);
@@ -1869,9 +1638,7 @@ export function DeviceRegistryProvider({
           }
         }
         if (existingOperationRecord && !existingRuntimeClosed && !reusableLease) {
-          existingRuntimeSnapshot = captureDeviceRuntime(
-            existingOperationRecord.target.deviceId,
-          );
+          existingRuntimeSnapshot = captureDeviceRuntime(existingOperationRecord.target.deviceId);
           const closedRuntime = await closeDeviceRuntime(
             existingOperationRecord.target.deviceId,
             existingOperationRecord,
@@ -1880,25 +1647,16 @@ export function DeviceRegistryProvider({
           existingRuntimeClosed = true;
           if (
             operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token)
           ) {
             await releasePendingLease().catch(() => undefined);
-            markClosedRuntimeUnavailable(
-              existingOperationRecord,
-              closedRuntime,
-            );
+            markClosedRuntimeUnavailable(existingOperationRecord, closedRuntime);
             return staleAddDeviceResult();
           }
         }
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         ) {
           if (!reusableLease) await releasePendingLease().catch(() => undefined);
           return staleAddDeviceResult();
@@ -1912,25 +1670,12 @@ export function DeviceRegistryProvider({
         await releasePendingLease().catch(() => undefined);
         const operationStillCurrent =
           !operationContext ||
-          currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          );
-        if (
-          existingRuntimeClosed &&
-          existingOperationRecord &&
-          operationStillCurrent
-        ) {
-          const restored = await restoreDevdRuntime(
-            existingOperationRecord,
-            operationContext,
-          );
+          currentDeviceOperation(operationContext.deviceId, operationContext.token);
+        if (existingRuntimeClosed && existingOperationRecord && operationStillCurrent) {
+          const restored = await restoreDevdRuntime(existingOperationRecord, operationContext);
           const operationStillCurrentAfterRestore =
             !operationContext ||
-            currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            );
+            currentDeviceOperation(operationContext.deviceId, operationContext.token);
           if (!restored && operationStillCurrentAfterRestore)
             markDeviceRuntimeUnavailable(
               existingOperationRecord,
@@ -1941,16 +1686,10 @@ export function DeviceRegistryProvider({
         if (
           !operationStillCurrent ||
           (operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ))
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token))
         ) {
           if (existingRuntimeClosed && existingOperationRecord)
-            markClosedRuntimeUnavailable(
-              existingOperationRecord,
-              existingRuntimeSnapshot,
-            );
+            markClosedRuntimeUnavailable(existingOperationRecord, existingRuntimeSnapshot);
           return staleAddDeviceResult();
         }
         return { ok: false, error: toErrorEnvelope(error) };
@@ -1958,12 +1697,7 @@ export function DeviceRegistryProvider({
         releaseUnscopedDevdAdd?.();
       }
     },
-    [
-      closeDeviceRuntime,
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-    ],
+    [closeDeviceRuntime, currentDeviceOperation, invalidateDeviceReads, records],
   );
 
   const confirmDevdCompanionLan = useCallback(
@@ -1997,22 +1731,18 @@ export function DeviceRegistryProvider({
         try {
           result = await probeDevice(preferredBaseUrl);
         } catch (error) {
-          if (!fallbackBaseUrl || fallbackBaseUrl === preferredBaseUrl)
-            throw error;
+          if (!fallbackBaseUrl || fallbackBaseUrl === preferredBaseUrl) throw error;
           successfulBaseUrl = fallbackBaseUrl;
           result = await probeDevice(fallbackBaseUrl);
         }
-        const logicalDeviceId =
-          updated.binding?.logical_device_id ?? result.identity.device_id;
+        const logicalDeviceId = updated.binding?.logical_device_id ?? result.identity.device_id;
         if (logicalDeviceId !== result.identity.device_id)
           throw new Error(
             `LAN companion resolved to unexpected device ${result.identity.device_id}`,
           );
         assertProbeResultIdentity(result, logicalDeviceId);
         const logicalOperationToken =
-          logicalDeviceId === deviceId
-            ? operationToken
-            : invalidateDeviceReads(logicalDeviceId);
+          logicalDeviceId === deviceId ? operationToken : invalidateDeviceReads(logicalDeviceId);
         if (
           !currentDeviceOperation(deviceId, operationToken) ||
           !currentDeviceOperation(logicalDeviceId, logicalOperationToken)
@@ -2053,9 +1783,7 @@ export function DeviceRegistryProvider({
           !currentDeviceOperation(logicalDeviceId, logicalOperationToken)
         )
           return staleAddDeviceResult();
-        const previous = records.find(
-          (candidate) => candidate.target.deviceId === logicalDeviceId,
-        );
+        const previous = records.find((candidate) => candidate.target.deviceId === logicalDeviceId);
         const previousRuntimeSnapshot = previous
           ? await closeDeviceRuntime(logicalDeviceId, previous)
           : undefined;
@@ -2063,8 +1791,7 @@ export function DeviceRegistryProvider({
           !currentDeviceOperation(deviceId, operationToken) ||
           !currentDeviceOperation(logicalDeviceId, logicalOperationToken)
         ) {
-          if (previous)
-            markClosedRuntimeUnavailable(previous, previousRuntimeSnapshot);
+          if (previous) markClosedRuntimeUnavailable(previous, previousRuntimeSnapshot);
           return staleAddDeviceResult();
         }
         let mergedRecord = record;
@@ -2088,9 +1815,7 @@ export function DeviceRegistryProvider({
           );
           const merged = upsertRecord(current, nextRecord);
           mergedRecord =
-            merged.find(
-              (candidate) => candidate.target.deviceId === logicalDeviceId,
-            ) ?? nextRecord;
+            merged.find((candidate) => candidate.target.deviceId === logicalDeviceId) ?? nextRecord;
           return merged;
         });
         return { ok: true, record: mergedRecord };
@@ -2106,14 +1831,11 @@ export function DeviceRegistryProvider({
       invalidateDeviceReads(deviceId);
       try {
         const updated = await clearDevdCompanionLan(deviceId, devdBaseUrl);
-        const logicalDeviceId =
-          updated.binding?.logical_device_id ?? updated.identity?.device_id;
+        const logicalDeviceId = updated.binding?.logical_device_id ?? updated.identity?.device_id;
         const existing =
           logicalDeviceId === null
             ? null
-            : records.find(
-                (record) => record.target.deviceId === logicalDeviceId,
-              ) ?? null;
+            : (records.find((record) => record.target.deviceId === logicalDeviceId) ?? null);
         if (existing) return { ok: true, record: existing };
         return {
           ok: true,
@@ -2135,10 +1857,7 @@ export function DeviceRegistryProvider({
 
   const connectUsbSerialDevice = useCallback(
     async (
-      input: Pick<
-        AddDeviceInput,
-        "alias" | "location" | "ignoreFirmwareMismatch"
-      > = {},
+      input: Pick<AddDeviceInput, "alias" | "location" | "ignoreFirmwareMismatch"> = {},
       operationContext?: DeviceOperationContext,
     ): Promise<AddDeviceResult> => {
       if (!isWebSerialSupported()) {
@@ -2154,27 +1873,19 @@ export function DeviceRegistryProvider({
       }
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       )
         return staleAddDeviceResult();
 
       let openedTransport: WebSerialTransport | null = null;
       const operationPreviousRecord = operationContext
-        ? records.find(
-            (candidate) =>
-              candidate.target.deviceId === operationContext.deviceId,
-          )
+        ? records.find((candidate) => candidate.target.deviceId === operationContext.deviceId)
         : undefined;
       let previousRuntimeClosed = false;
       let previousRuntimeSnapshot: DeviceRuntimeSnapshot | undefined;
       try {
         if (operationPreviousRecord) {
-          previousRuntimeSnapshot = captureDeviceRuntime(
-            operationPreviousRecord.target.deviceId,
-          );
+          previousRuntimeSnapshot = captureDeviceRuntime(operationPreviousRecord.target.deviceId);
           const closedRuntime = await closeDeviceRuntime(
             operationPreviousRecord.target.deviceId,
             operationPreviousRecord,
@@ -2183,15 +1894,9 @@ export function DeviceRegistryProvider({
           previousRuntimeClosed = true;
           if (
             operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token)
           ) {
-            markClosedRuntimeUnavailable(
-              operationPreviousRecord,
-              previousRuntimeSnapshot,
-            );
+            markClosedRuntimeUnavailable(operationPreviousRecord, previousRuntimeSnapshot);
             return staleAddDeviceResult();
           }
         }
@@ -2200,12 +1905,9 @@ export function DeviceRegistryProvider({
         const pendingTrace: SerialTraceEntry[] = [];
         const transport = await WebSerialTransport.request({
           onFrame: (frame) => {
-            const deviceId = transportRef
-              ? findSessionDeviceId(transportRef)
-              : null;
+            const deviceId = transportRef ? findSessionDeviceId(transportRef) : null;
             if (!deviceId) {
-              if (frame.type === "log")
-                pendingLogs.push(serialLogFromFrame(frame));
+              if (frame.type === "log") pendingLogs.push(serialLogFromFrame(frame));
               if (frame.type === "error") {
                 pendingLogs.push(
                   serialLogFromFrame({
@@ -2221,9 +1923,7 @@ export function DeviceRegistryProvider({
             handleSerialFrame(frame, deviceId);
           },
           onTrace: (entry) => {
-            const deviceId = transportRef
-              ? findSessionDeviceId(transportRef)
-              : null;
+            const deviceId = transportRef ? findSessionDeviceId(transportRef) : null;
             if (!deviceId) {
               pendingTrace.push(serialTraceFromEvent(entry));
               return;
@@ -2237,9 +1937,7 @@ export function DeviceRegistryProvider({
               target: decoded.target,
               message: decoded.message,
             });
-            const deviceId = transportRef
-              ? findSessionDeviceId(transportRef)
-              : null;
+            const deviceId = transportRef ? findSessionDeviceId(transportRef) : null;
             if (!deviceId) {
               pendingLogs.push(log);
               return;
@@ -2298,16 +1996,11 @@ export function DeviceRegistryProvider({
           firmwareMatch?.source === "github_release"
             ? await findBundledFirmwareArtifact(identity)
             : firmwareMatch?.artifact;
-        const bundledElfPath = decoderArtifact
-          ? firmwareArtifactElfPath(decoderArtifact)
-          : null;
+        const bundledElfPath = decoderArtifact ? firmwareArtifactElfPath(decoderArtifact) : null;
         if (
           operationContext &&
           (operationContext.deviceId !== identity.device_id ||
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ))
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token))
         ) {
           await transport.close().catch(() => undefined);
           openedTransport = null;
@@ -2316,27 +2009,18 @@ export function DeviceRegistryProvider({
         const identityPreviousRecord = records.find(
           (candidate) => candidate.target.deviceId === identity.device_id,
         );
-        if (
-          identityPreviousRecord &&
-          identityPreviousRecord !== operationPreviousRecord
-        ) {
+        if (identityPreviousRecord && identityPreviousRecord !== operationPreviousRecord) {
           const closedRuntime = await closeDeviceRuntime(
             identity.device_id,
             identityPreviousRecord,
           );
           if (
             operationContext &&
-            !currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            )
+            !currentDeviceOperation(operationContext.deviceId, operationContext.token)
           ) {
             await transport.close().catch(() => undefined);
             openedTransport = null;
-            markClosedRuntimeUnavailable(
-              identityPreviousRecord,
-              closedRuntime,
-            );
+            markClosedRuntimeUnavailable(identityPreviousRecord, closedRuntime);
             return staleAddDeviceResult();
           }
         }
@@ -2352,10 +2036,7 @@ export function DeviceRegistryProvider({
         );
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         ) {
           serialSessions.current.delete(identity.device_id);
           await transport.close().catch(() => undefined);
@@ -2411,10 +2092,7 @@ export function DeviceRegistryProvider({
         );
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         ) {
           serialSessions.current.delete(identity.device_id);
           await transport.close().catch(() => undefined);
@@ -2429,26 +2107,13 @@ export function DeviceRegistryProvider({
         await openedTransport?.close().catch(() => undefined);
         const operationStillCurrent =
           !operationContext ||
-          currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          );
-        if (
-          previousRuntimeClosed &&
-          operationPreviousRecord &&
-          operationStillCurrent
-        ) {
-          const restored = await restorePreviousRuntime(
-            operationPreviousRecord,
-            operationContext,
-          );
+          currentDeviceOperation(operationContext.deviceId, operationContext.token);
+        if (previousRuntimeClosed && operationPreviousRecord && operationStillCurrent) {
+          const restored = await restorePreviousRuntime(operationPreviousRecord, operationContext);
           if (
             !restored &&
             (!operationContext ||
-              currentDeviceOperation(
-                operationContext.deviceId,
-                operationContext.token,
-              ))
+              currentDeviceOperation(operationContext.deviceId, operationContext.token))
           )
             markDeviceRuntimeUnavailable(
               operationPreviousRecord,
@@ -2458,28 +2123,16 @@ export function DeviceRegistryProvider({
         }
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         ) {
           if (previousRuntimeClosed && operationPreviousRecord)
-            markClosedRuntimeUnavailable(
-              operationPreviousRecord,
-              previousRuntimeSnapshot,
-            );
+            markClosedRuntimeUnavailable(operationPreviousRecord, previousRuntimeSnapshot);
           return staleAddDeviceResult();
         }
         return { ok: false, error: errorFromSerialFailure(error) };
       }
     },
-    [
-      closeDeviceRuntime,
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-      setRecordError,
-    ],
+    [closeDeviceRuntime, currentDeviceOperation, invalidateDeviceReads, records, setRecordError],
   );
 
   const attachMockUsbSerialDevice = useCallback((): AddDeviceResult => {
@@ -2489,10 +2142,13 @@ export function DeviceRegistryProvider({
     return { ok: true, record };
   }, [invalidateDeviceReads]);
 
-  const stageDeviceRecord = useCallback((record: DeviceRecord) => {
-    invalidateDeviceReads(record.target.deviceId);
-    setRecords((current) => upsertRecord(current, record));
-  }, [invalidateDeviceReads]);
+  const stageDeviceRecord = useCallback(
+    (record: DeviceRecord) => {
+      invalidateDeviceReads(record.target.deviceId);
+      setRecords((current) => upsertRecord(current, record));
+    },
+    [invalidateDeviceReads],
+  );
 
   const rememberDiscoveredChannels = useCallback(
     (devdBaseUrl: string, devices: DevdDevice[]) => {
@@ -2531,20 +2187,15 @@ export function DeviceRegistryProvider({
         const nextHttp = incoming.http;
         const currentDevd = record.target.rememberedChannels?.devd;
         const nextDevd = incoming.devd;
-        const activeDevdLease =
-          record.serial?.source === "devd" && Boolean(record.serial.leaseId);
+        const activeDevdLease = record.serial?.source === "devd" && Boolean(record.serial.leaseId);
         const devdBindingChanged =
           Boolean(nextDevd) &&
           (currentDevd?.baseUrl !== nextDevd?.baseUrl ||
             currentDevd?.devdDeviceId !== nextDevd?.devdDeviceId);
-        if (
-          nextHttp &&
-          currentHttp?.baseUrl !== nextHttp.baseUrl
-        ) {
+        if (nextHttp && currentHttp?.baseUrl !== nextHttp.baseUrl) {
           invalidateDeviceReads(record.target.deviceId);
         }
-        if (devdBindingChanged && !activeDevdLease)
-          invalidateDeviceReads(record.target.deviceId);
+        if (devdBindingChanged && !activeDevdLease) invalidateDeviceReads(record.target.deviceId);
       }
       setRecords((current) =>
         current.map((record) => {
@@ -2559,9 +2210,7 @@ export function DeviceRegistryProvider({
             (currentDevd?.baseUrl !== nextDevd?.baseUrl ||
               currentDevd?.devdDeviceId !== nextDevd?.devdDeviceId);
           const nextMemory =
-            activeDevdLease && devdBindingChanged
-              ? { ...memory, devd: undefined }
-              : memory;
+            activeDevdLease && devdBindingChanged ? { ...memory, devd: undefined } : memory;
           return {
             ...record,
             target: {
@@ -2586,9 +2235,7 @@ export function DeviceRegistryProvider({
     ): Promise<AddDeviceResult> => {
       const operationToken = invalidateDeviceReads(deviceId);
       const operationContext = { deviceId, token: operationToken };
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) {
         return {
           ok: false,
@@ -2607,17 +2254,20 @@ export function DeviceRegistryProvider({
         const rememberedHttp = record.target.rememberedChannels?.http;
         let lastResult: AddDeviceResult | null = null;
         for (const baseUrl of baseUrls) {
-          const result = await addDevice({
-            target: baseUrl,
-            alias: record.target.alias,
-            location: record.target.location,
-            rememberedHttpBaseUrl: baseUrl,
-            rememberedHttpMdnsHost: rememberedHttp?.mdnsHost,
-            rememberedHttpFallbackBaseUrl:
-              baseUrl === rememberedHttp?.baseUrl
-                ? rememberedHttp?.fallbackBaseUrl
-                : rememberedHttp?.baseUrl,
-          }, operationContext);
+          const result = await addDevice(
+            {
+              target: baseUrl,
+              alias: record.target.alias,
+              location: record.target.location,
+              rememberedHttpBaseUrl: baseUrl,
+              rememberedHttpMdnsHost: rememberedHttp?.mdnsHost,
+              rememberedHttpFallbackBaseUrl:
+                baseUrl === rememberedHttp?.baseUrl
+                  ? rememberedHttp?.fallbackBaseUrl
+                  : rememberedHttp?.baseUrl,
+            },
+            operationContext,
+          );
           if (result.ok) return result;
           lastResult = result;
         }
@@ -2639,52 +2289,53 @@ export function DeviceRegistryProvider({
           if (matches.length !== 1) return unavailableChannelError("devd");
           devdDeviceId = matches[0].id;
         }
-        return addDevdDevice({
-          target: devdChannel.baseUrl,
-          devdDeviceId,
+        return addDevdDevice(
+          {
+            target: devdChannel.baseUrl,
+            devdDeviceId,
+            alias: record.target.alias,
+            location: record.target.location,
+            ignoreFirmwareMismatch: options.ignoreFirmwareMismatch,
+          },
+          operationContext,
+        );
+      }
+
+      return connectUsbSerialDevice(
+        {
           alias: record.target.alias,
           location: record.target.location,
           ignoreFirmwareMismatch: options.ignoreFirmwareMismatch,
-        }, operationContext);
-      }
-
-      return connectUsbSerialDevice({
-        alias: record.target.alias,
-        location: record.target.location,
-        ignoreFirmwareMismatch: options.ignoreFirmwareMismatch,
-      }, operationContext);
+        },
+        operationContext,
+      );
     },
-    [
-      addDevice,
-      addDevdDevice,
-      connectUsbSerialDevice,
-      invalidateDeviceReads,
-      records,
-    ],
+    [addDevice, addDevdDevice, connectUsbSerialDevice, invalidateDeviceReads, records],
   );
 
-  const disconnectUsbSerialDevice = useCallback(async (deviceId: string) => {
-    const operationToken = invalidateDeviceReads(deviceId);
-    const session = serialSessions.current.get(deviceId);
-    serialSessions.current.delete(deviceId);
-    await session?.close();
-    if (!currentDeviceOperation(deviceId, operationToken)) return;
-    setRecords((current) =>
-      current.map((record) =>
-        record.target.deviceId === deviceId
-          ? {
-              ...record,
-              connectionState: "offline",
-              streamState: "idle",
-              serial: record.serial
-                ? { ...record.serial, connected: false }
-                : record.serial,
-              lastUpdated: new Date().toISOString(),
-            }
-          : record,
-      ),
-    );
-  }, [currentDeviceOperation, invalidateDeviceReads]);
+  const disconnectUsbSerialDevice = useCallback(
+    async (deviceId: string) => {
+      const operationToken = invalidateDeviceReads(deviceId);
+      const session = serialSessions.current.get(deviceId);
+      serialSessions.current.delete(deviceId);
+      await session?.close();
+      if (!currentDeviceOperation(deviceId, operationToken)) return;
+      setRecords((current) =>
+        current.map((record) =>
+          record.target.deviceId === deviceId
+            ? {
+                ...record,
+                connectionState: "offline",
+                streamState: "idle",
+                serial: record.serial ? { ...record.serial, connected: false } : record.serial,
+                lastUpdated: new Date().toISOString(),
+              }
+            : record,
+        ),
+      );
+    },
+    [currentDeviceOperation, invalidateDeviceReads],
+  );
 
   const prepareWebSerialFlashPort = useCallback(
     async (deviceId: string): Promise<SerialPortLike | null> => {
@@ -2703,9 +2354,7 @@ export function DeviceRegistryProvider({
       input: WifiConfigInput,
       onProgress?: (progress: WifiProvisioningProgress) => void,
     ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
       if (record.target.mock) {
@@ -2718,8 +2367,7 @@ export function DeviceRegistryProvider({
             last_error: null,
           },
         });
-        if (!currentDeviceOperation(deviceId, operationToken))
-          return staleDeviceOperationResult();
+        if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
         invalidateDeviceReads(deviceId);
         setRecords((current) =>
           current.map((candidate) =>
@@ -2738,10 +2386,7 @@ export function DeviceRegistryProvider({
         );
         return { ok: true };
       }
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           onProgress?.({
@@ -2796,10 +2441,7 @@ export function DeviceRegistryProvider({
         }
       }
       if (selectedTransport === "devd") {
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
@@ -2814,22 +2456,11 @@ export function DeviceRegistryProvider({
             phase: "connecting",
             message: `Connecting to ${input.ssid} and waiting for an IP address`,
           });
-          const applyResult = await sendDevdWifiConfig(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-            input,
-          );
-          const settings = leaseId
-            ? null
-            : await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
+          const applyResult = await sendDevdWifiConfig(devdBaseUrl, devdDeviceId, leaseId, input);
+          const settings = leaseId ? null : await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
           }
@@ -2846,12 +2477,7 @@ export function DeviceRegistryProvider({
             current.map((candidate) =>
               candidate.target.deviceId === deviceId
                 ? settings
-                  ? mergeLanDeviceSnapshot(
-                      candidate,
-                      undefined,
-                      settings,
-                      message,
-                    )
+                  ? mergeLanDeviceSnapshot(candidate, undefined, settings, message)
                   : updateSerialSettings(
                       candidate,
                       {
@@ -2883,19 +2509,14 @@ export function DeviceRegistryProvider({
           phase: "connecting",
           message: `Connecting to ${input.ssid} and waiting for an IP address`,
         });
-        const status = await waitForSerialWifiConnected(
-          session,
-          input.ssid,
-          onProgress,
-        );
+        const status = await waitForSerialWifiConnected(session, input.ssid, onProgress);
         const message = wifiConnectedMessage(input.ssid, status.network);
         onProgress?.({
           phase: status.network.ipv4 ? "connected" : "ip",
           message,
           network: status.network,
         });
-        if (!currentDeviceOperation(deviceId, operationToken))
-          return staleDeviceOperationResult();
+        if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
         invalidateDeviceReads(deviceId);
         setRecords((current) =>
           current.map((candidate) =>
@@ -2919,12 +2540,7 @@ export function DeviceRegistryProvider({
         return { ok: false, error: envelope };
       }
     },
-    [
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-      setSerialCommandError,
-    ],
+    [currentDeviceOperation, invalidateDeviceReads, records, setSerialCommandError],
   );
 
   const clearWifiConfig = useCallback(
@@ -2932,9 +2548,7 @@ export function DeviceRegistryProvider({
       deviceId: string,
       onProgress?: (progress: WifiProvisioningProgress) => void,
     ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
       if (record.target.mock) {
@@ -2943,8 +2557,7 @@ export function DeviceRegistryProvider({
           message: "WiFi credentials cleared and WiFi disconnected",
           network: { state: "disabled", ipv4: null, last_error: null },
         });
-        if (!currentDeviceOperation(deviceId, operationToken))
-          return staleDeviceOperationResult();
+        if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
         invalidateDeviceReads(deviceId);
         setRecords((current) =>
           current.map((candidate) =>
@@ -2960,10 +2573,7 @@ export function DeviceRegistryProvider({
         );
         return { ok: true };
       }
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           onProgress?.({
@@ -2976,11 +2586,7 @@ export function DeviceRegistryProvider({
             record,
             async (httpBaseUrl) => {
               await clearDeviceWifiConfig(httpBaseUrl);
-              const status = await waitForHttpWifiDisabled(
-                httpBaseUrl,
-                deviceId,
-                onProgress,
-              );
+              const status = await waitForHttpWifiDisabled(httpBaseUrl, deviceId, onProgress);
               const settings = await getSettings(httpBaseUrl);
               return { status, settings };
             },
@@ -3009,10 +2615,7 @@ export function DeviceRegistryProvider({
         }
       }
       if (selectedTransport === "devd") {
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
@@ -3023,21 +2626,11 @@ export function DeviceRegistryProvider({
             phase: "clearing",
             message: "Clearing WiFi credentials from hardware",
           });
-          const applyResult = await clearDevdWifiConfig(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-          );
-          const settings = leaseId
-            ? null
-            : await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
+          const applyResult = await clearDevdWifiConfig(devdBaseUrl, devdDeviceId, leaseId);
+          const settings = leaseId ? null : await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
           }
@@ -3054,12 +2647,7 @@ export function DeviceRegistryProvider({
             current.map((candidate) =>
               candidate.target.deviceId === deviceId
                 ? settings
-                  ? mergeLanDeviceSnapshot(
-                      candidate,
-                      undefined,
-                      settings,
-                      message,
-                    )
+                  ? mergeLanDeviceSnapshot(candidate, undefined, settings, message)
                   : updateSerialSettings(
                       candidate,
                       { wifi_configured: false, wifi_ssid: null },
@@ -3087,8 +2675,7 @@ export function DeviceRegistryProvider({
         const status = await waitForSerialWifiDisabled(session, onProgress);
         const message = wifiDisabledMessage(status.network);
         onProgress?.({ phase: "disabled", message, network: status.network });
-        if (!currentDeviceOperation(deviceId, operationToken))
-          return staleDeviceOperationResult();
+        if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
         invalidateDeviceReads(deviceId);
         setRecords((current) =>
           current.map((candidate) =>
@@ -3113,19 +2700,11 @@ export function DeviceRegistryProvider({
   );
 
   const setSerialLogLevel = useCallback(
-    async (
-      deviceId: string,
-      level: DeviceSettings["log_level"],
-    ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+    async (deviceId: string, level: DeviceSettings["log_level"]): Promise<CommandResult> => {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           const { value: settings } = await withRememberedHttpFallback(
@@ -3162,42 +2741,24 @@ export function DeviceRegistryProvider({
         }
       }
       if (selectedTransport === "devd") {
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
           const leaseId = devdLeaseIdForRecord(record);
-          await setDevdLogLevel(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-            level,
-          );
+          await setDevdLogLevel(devdBaseUrl, devdDeviceId, leaseId, level);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
             return { ok: true };
           } else {
-            const settings = await getDevdDeviceSettings(
-              devdBaseUrl,
-              devdDeviceId,
-            );
+            const settings = await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
             if (!currentDeviceOperation(deviceId, operationToken))
               return staleDeviceOperationResult();
             invalidateDeviceReads(deviceId);
@@ -3231,8 +2792,7 @@ export function DeviceRegistryProvider({
           return { ok: false, error: envelope };
         }
       }
-      if (!currentDeviceOperation(deviceId, operationToken))
-        return staleDeviceOperationResult();
+      if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       invalidateDeviceReads(deviceId);
       setRecords((current) =>
         current.map((candidate) =>
@@ -3252,19 +2812,11 @@ export function DeviceRegistryProvider({
   );
 
   const setManualChargePrefs = useCallback(
-    async (
-      deviceId: string,
-      prefs: ManualChargePrefsInput,
-    ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+    async (deviceId: string, prefs: ManualChargePrefsInput): Promise<CommandResult> => {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           const { value: settings } = await withRememberedHttpFallback(
@@ -3303,34 +2855,19 @@ export function DeviceRegistryProvider({
       if (selectedTransport === "devd") {
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
           const leaseId = devdLeaseIdForRecord(record);
-          await setDevdManualChargePrefs(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-            prefs,
-          );
+          await setDevdManualChargePrefs(devdBaseUrl, devdDeviceId, leaseId, prefs);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
           } else {
-            const settings = await getDevdDeviceSettings(
-              devdBaseUrl,
-              devdDeviceId,
-            );
+            const settings = await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
             if (!currentDeviceOperation(deviceId, operationToken))
               return staleDeviceOperationResult();
             invalidateDeviceReads(deviceId);
@@ -3364,8 +2901,7 @@ export function DeviceRegistryProvider({
           return { ok: false, error: envelope };
         }
       }
-      if (!currentDeviceOperation(deviceId, operationToken))
-        return staleDeviceOperationResult();
+      if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       invalidateDeviceReads(deviceId);
       setRecords((current) =>
         current.map((candidate) =>
@@ -3386,45 +2922,31 @@ export function DeviceRegistryProvider({
 
   const refreshChargeControlDetail = useCallback(
     async (deviceId: string): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
-  const selectedTransport = record.target.mock
+      const selectedTransport = record.target.mock
         ? (record.target.transport ?? "http")
         : resolvePreferredTransport(record, serialSessions.current);
       const readRequest = beginDeviceRead(
         deviceId,
         selectedTransport,
-        selectedTransport === "http"
-          ? rememberedHttpBaseUrl(record) ?? undefined
-          : undefined,
+        selectedTransport === "http" ? (rememberedHttpBaseUrl(record) ?? undefined) : undefined,
       );
       if (record.target.mock) {
-        const detail = await getDeviceChargeControl(
-          record.target.baseUrl,
-          undefined,
-          { expectedDeviceId: record.target.deviceId },
-        );
-        markDeviceReadSuccess(
-          readRequest,
-          chargeControlPatchFromDetail(detail),
-        );
+        const detail = await getDeviceChargeControl(record.target.baseUrl, undefined, {
+          expectedDeviceId: record.target.deviceId,
+        });
+        markDeviceReadSuccess(readRequest, chargeControlPatchFromDetail(detail));
         return { ok: true, detail };
       }
       if (selectedTransport === "http") {
         try {
-          const { value: detail } = await withRememberedHttpFallback(
-            record,
-            (httpBaseUrl) =>
-              getDeviceChargeControl(httpBaseUrl, undefined, {
-                expectedDeviceId: record.target.deviceId,
-              }),
+          const { value: detail } = await withRememberedHttpFallback(record, (httpBaseUrl) =>
+            getDeviceChargeControl(httpBaseUrl, undefined, {
+              expectedDeviceId: record.target.deviceId,
+            }),
           );
-          markDeviceReadSuccess(
-            readRequest,
-            chargeControlPatchFromDetail(detail),
-          );
+          markDeviceReadSuccess(readRequest, chargeControlPatchFromDetail(detail));
           return { ok: true, detail };
         } catch (error) {
           const envelope = toErrorEnvelope(error);
@@ -3441,14 +2963,8 @@ export function DeviceRegistryProvider({
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
-          const detail = await getDevdDeviceChargeControl(
-            devdBaseUrl,
-            devdDeviceId,
-          );
-          markDeviceReadSuccess(
-            readRequest,
-            chargeControlPatchFromDetail(detail),
-          );
+          const detail = await getDevdDeviceChargeControl(devdBaseUrl, devdDeviceId);
+          markDeviceReadSuccess(readRequest, chargeControlPatchFromDetail(detail));
           return { ok: true, detail };
         } catch (error) {
           const envelope = toErrorEnvelope(error);
@@ -3464,10 +2980,7 @@ export function DeviceRegistryProvider({
       if (!session) return serialCommandUnavailable();
       try {
         const detail = await session.requestChargeControl();
-        markDeviceReadSuccess(
-          readRequest,
-          chargeControlPatchFromDetail(detail),
-        );
+        markDeviceReadSuccess(readRequest, chargeControlPatchFromDetail(detail));
         return { ok: true, detail };
       } catch (error) {
         const envelope = errorFromSerialFailure(error);
@@ -3483,43 +2996,31 @@ export function DeviceRegistryProvider({
   );
 
   const previewManualCharge = useCallback(
-    async (
-      deviceId: string,
-      prefs: ManualChargePrefsInput,
-    ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+    async (deviceId: string, prefs: ManualChargePrefsInput): Promise<CommandResult> => {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const input = manualChargePreviewInput(prefs);
-  const selectedTransport = record.target.mock
+      const selectedTransport = record.target.mock
         ? (record.target.transport ?? "http")
         : resolvePreferredTransport(record, serialSessions.current);
       const readRequest = beginDeviceRead(
         deviceId,
         selectedTransport,
-        selectedTransport === "http"
-          ? rememberedHttpBaseUrl(record) ?? undefined
-          : undefined,
+        selectedTransport === "http" ? (rememberedHttpBaseUrl(record) ?? undefined) : undefined,
       );
       if (record.target.mock) {
-        const detail = await previewDeviceChargeControl(
-          record.target.baseUrl,
-          input,
-          undefined,
-          { expectedDeviceId: record.target.deviceId },
-        );
+        const detail = await previewDeviceChargeControl(record.target.baseUrl, input, undefined, {
+          expectedDeviceId: record.target.deviceId,
+        });
         markDeviceReadSuccess(readRequest);
         return { ok: true, detail };
       }
       if (selectedTransport === "http") {
         try {
-          const { value: detail } = await withRememberedHttpFallback(
-            record,
-            (httpBaseUrl) =>
-              previewDeviceChargeControl(httpBaseUrl, input, undefined, {
-                expectedDeviceId: record.target.deviceId,
-              }),
+          const { value: detail } = await withRememberedHttpFallback(record, (httpBaseUrl) =>
+            previewDeviceChargeControl(httpBaseUrl, input, undefined, {
+              expectedDeviceId: record.target.deviceId,
+            }),
           );
           markDeviceReadSuccess(readRequest);
           return { ok: true, detail };
@@ -3576,19 +3077,11 @@ export function DeviceRegistryProvider({
   );
 
   const controlManualCharge = useCallback(
-    async (
-      deviceId: string,
-      input: ManualChargeControlInput,
-    ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+    async (deviceId: string, input: ManualChargeControlInput): Promise<CommandResult> => {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       const successMessage =
         input.action === "start"
           ? input.confirm_loop
@@ -3650,10 +3143,7 @@ export function DeviceRegistryProvider({
       if (selectedTransport === "devd") {
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
@@ -3747,13 +3237,10 @@ export function DeviceRegistryProvider({
           return { ok: false, error: envelope, detail };
         }
       }
-      const detail = await getDeviceChargeControl(
-        record.target.baseUrl,
-        undefined,
-        { expectedDeviceId: record.target.deviceId },
-      );
-      if (!currentDeviceOperation(deviceId, operationToken))
-        return staleDeviceOperationResult();
+      const detail = await getDeviceChargeControl(record.target.baseUrl, undefined, {
+        expectedDeviceId: record.target.deviceId,
+      });
+      if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       invalidateDeviceReads(deviceId);
       setRecords((current) =>
         current.map((candidate) =>
@@ -3769,28 +3256,15 @@ export function DeviceRegistryProvider({
       );
       return { ok: true, message: successMessage, detail };
     },
-    [
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-      setSerialCommandError,
-    ],
+    [currentDeviceOperation, invalidateDeviceReads, records, setSerialCommandError],
   );
 
   const setAdvancedPower = useCallback(
-    async (
-      deviceId: string,
-      advancedPower: AdvancedPowerInput,
-    ): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+    async (deviceId: string, advancedPower: AdvancedPowerInput): Promise<CommandResult> => {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           const { value: settings } = await withRememberedHttpFallback(
@@ -3829,35 +3303,20 @@ export function DeviceRegistryProvider({
       if (selectedTransport === "devd") {
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
           const leaseId = devdLeaseIdForRecord(record);
-          await setDevdAdvancedPower(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-            advancedPower,
-          );
+          await setDevdAdvancedPower(devdBaseUrl, devdDeviceId, leaseId, advancedPower);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
             return { ok: true };
           } else {
-            const settings = await getDevdDeviceSettings(
-              devdBaseUrl,
-              devdDeviceId,
-            );
+            const settings = await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
             if (!currentDeviceOperation(deviceId, operationToken))
               return staleDeviceOperationResult();
             invalidateDeviceReads(deviceId);
@@ -3894,7 +3353,10 @@ export function DeviceRegistryProvider({
               candidate.target.deviceId === deviceId
                 ? updateSerialSettings(
                     candidate,
-                    { advanced_power: settings.advanced_power, advanced_power_capabilities: settings.advanced_power_capabilities },
+                    {
+                      advanced_power: settings.advanced_power,
+                      advanced_power_capabilities: settings.advanced_power_capabilities,
+                    },
                     "usb_cdc",
                     "Advanced power settings updated",
                   )
@@ -3908,8 +3370,7 @@ export function DeviceRegistryProvider({
           return { ok: false, error: envelope };
         }
       }
-      if (!currentDeviceOperation(deviceId, operationToken))
-        return staleDeviceOperationResult();
+      if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       invalidateDeviceReads(deviceId);
       setRecords((current) =>
         current.map((candidate) =>
@@ -3925,25 +3386,15 @@ export function DeviceRegistryProvider({
       );
       return { ok: true };
     },
-    [
-      currentDeviceOperation,
-      invalidateDeviceReads,
-      records,
-      setSerialCommandError,
-    ],
+    [currentDeviceOperation, invalidateDeviceReads, records, setSerialCommandError],
   );
 
   const resetAdvancedPower = useCallback(
     async (deviceId: string): Promise<CommandResult> => {
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return serialCommandUnavailable();
       const operationToken = invalidateDeviceReads(deviceId);
-      const selectedTransport = resolvePreferredTransport(
-        record,
-        serialSessions.current,
-      );
+      const selectedTransport = resolvePreferredTransport(record, serialSessions.current);
       if (selectedTransport === "http") {
         try {
           const { value: settings } = await withRememberedHttpFallback(
@@ -3982,34 +3433,20 @@ export function DeviceRegistryProvider({
       if (selectedTransport === "devd") {
         const devdBaseUrl = devdBaseUrlForRecord(record);
         if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-        if (
-          !isDevdWriteAvailable(record) ||
-          closingDeviceRuntimes.current.has(deviceId)
-        )
+        if (!isDevdWriteAvailable(record) || closingDeviceRuntimes.current.has(deviceId))
           return unavailableCommandChannel("devd");
         const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
         try {
           const leaseId = devdLeaseIdForRecord(record);
-          await resetDevdAdvancedPower(
-            devdBaseUrl,
-            devdDeviceId,
-            leaseId,
-          );
+          await resetDevdAdvancedPower(devdBaseUrl, devdDeviceId, leaseId);
           if (leaseId) {
             if (
-              !(await updateDevdSerialSnapshot(
-                record.target.deviceId,
-                devdBaseUrl,
-                operationToken,
-              ))
+              !(await updateDevdSerialSnapshot(record.target.deviceId, devdBaseUrl, operationToken))
             )
               return staleDeviceOperationResult();
             return { ok: true };
           } else {
-            const settings = await getDevdDeviceSettings(
-              devdBaseUrl,
-              devdDeviceId,
-            );
+            const settings = await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
             if (!currentDeviceOperation(deviceId, operationToken))
               return staleDeviceOperationResult();
             invalidateDeviceReads(deviceId);
@@ -4046,7 +3483,10 @@ export function DeviceRegistryProvider({
               candidate.target.deviceId === deviceId
                 ? updateSerialSettings(
                     candidate,
-                    { advanced_power: settings.advanced_power, advanced_power_capabilities: settings.advanced_power_capabilities },
+                    {
+                      advanced_power: settings.advanced_power,
+                      advanced_power_capabilities: settings.advanced_power_capabilities,
+                    },
                     "usb_cdc",
                     "Advanced power settings reset",
                   )
@@ -4060,8 +3500,7 @@ export function DeviceRegistryProvider({
           return { ok: false, error: envelope };
         }
       }
-      if (!currentDeviceOperation(deviceId, operationToken))
-        return staleDeviceOperationResult();
+      if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       invalidateDeviceReads(deviceId);
       setRecords((current) =>
         current.map((candidate) =>
@@ -4070,8 +3509,7 @@ export function DeviceRegistryProvider({
                 candidate,
                 {
                   advanced_power: defaultDeviceSettings().advanced_power,
-                  advanced_power_capabilities:
-                    defaultDeviceSettings().advanced_power_capabilities,
+                  advanced_power_capabilities: defaultDeviceSettings().advanced_power_capabilities,
                 },
                 "mock",
                 "Advanced power settings reset",
@@ -4111,21 +3549,18 @@ export function DeviceRegistryProvider({
     return null;
   }
 
-  function updateSerialStatus(
-    frame: SerialStatusFrame,
-    deviceId: string | null,
-  ) {
+  function updateSerialStatus(frame: SerialStatusFrame, deviceId: string | null) {
     if (!deviceId) return;
     setRecords((current) =>
       current.map((record) =>
         record.target.deviceId === deviceId && record.serial?.connected
-              ? {
-                  ...record,
-                  status: frame.status,
-                  connectionState: "online",
-                  streamState: "streaming",
-                  ...liveStatusErrorState(record),
-                  lastUpdated: new Date().toISOString(),
+          ? {
+              ...record,
+              status: frame.status,
+              connectionState: "online",
+              streamState: "streaming",
+              ...liveStatusErrorState(record),
+              lastUpdated: new Date().toISOString(),
             }
           : record,
       ),
@@ -4197,25 +3632,17 @@ export function DeviceRegistryProvider({
     operationToken?: number,
     readRequest?: DeviceReadRequest,
   ): Promise<boolean> {
-    if (
-      operationToken !== undefined &&
-      !currentDeviceOperation(deviceId, operationToken)
-    )
+    if (operationToken !== undefined && !currentDeviceOperation(deviceId, operationToken))
       return false;
     if (readRequest && !currentDeviceRead(readRequest)) return false;
-    const record = records.find(
-      (candidate) => candidate.target.deviceId === deviceId,
-    );
+    const record = records.find((candidate) => candidate.target.deviceId === deviceId);
     const leaseId = record?.serial?.leaseId;
     if (!leaseId) throw new Error("devd Web lease is missing");
     const session = await getDevdSerialSession(baseUrl, {
       ...DEVD_SERIAL_SESSION_LIMITS,
       leaseId,
     });
-    if (
-      operationToken !== undefined &&
-      !currentDeviceOperation(deviceId, operationToken)
-    )
+    if (operationToken !== undefined && !currentDeviceOperation(deviceId, operationToken))
       return false;
     if (readRequest && !currentDeviceRead(readRequest)) return false;
     setRecords((current) =>
@@ -4258,10 +3685,7 @@ export function DeviceRegistryProvider({
       };
     const existing = devdLeaseHeartbeats.current.get(record.target.deviceId);
     if (existing !== undefined) window.clearInterval(existing);
-    const intervalMs = Math.max(
-      1000,
-      Math.min(record.serial?.heartbeatIntervalMs ?? 2000, 5000),
-    );
+    const intervalMs = Math.max(1000, Math.min(record.serial?.heartbeatIntervalMs ?? 2000, 5000));
     let heartbeat: number | undefined;
     let committed = !operationContext;
     let releasePromise: Promise<void> | undefined;
@@ -4308,10 +3732,7 @@ export function DeviceRegistryProvider({
       if (
         operationContext &&
         !committed &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       ) {
         control.releaseIfOwned();
         return;
@@ -4326,9 +3747,7 @@ export function DeviceRegistryProvider({
                 ? {
                     ...candidate,
                     streamState:
-                      candidate.streamState === "error"
-                        ? "polling"
-                        : candidate.streamState,
+                      candidate.streamState === "error" ? "polling" : candidate.streamState,
                     serial: {
                       ...candidate.serial,
                       connected: true,
@@ -4355,9 +3774,7 @@ export function DeviceRegistryProvider({
               candidate.serial?.leaseId === leaseId
                 ? {
                     ...candidate,
-                    connectionState: leaseInvalid
-                      ? "error"
-                      : candidate.connectionState,
+                    connectionState: leaseInvalid ? "error" : candidate.connectionState,
                     streamState: "error",
                     error: envelope,
                     errorSource: "transport",
@@ -4375,7 +3792,7 @@ export function DeviceRegistryProvider({
                 : candidate,
             ),
           );
-      });
+        });
     }, intervalMs);
     devdLeaseHeartbeats.current.set(record.target.deviceId, heartbeat);
     return control;
@@ -4398,10 +3815,7 @@ export function DeviceRegistryProvider({
   ): Promise<boolean> {
     if (
       operationContext &&
-      !currentDeviceOperation(
-        operationContext.deviceId,
-        operationContext.token,
-      )
+      !currentDeviceOperation(operationContext.deviceId, operationContext.token)
     )
       return false;
     try {
@@ -4436,36 +3850,22 @@ export function DeviceRegistryProvider({
         {
           beforeOperation: () =>
             !operationContext ||
-            currentDeviceOperation(
-              operationContext.deviceId,
-              operationContext.token,
-            ),
+            currentDeviceOperation(operationContext.deviceId, operationContext.token),
         },
       );
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       )
         return false;
-      const streamState = result.identity.capabilities.sse
-        ? "idle"
-        : "polling";
+      const streamState = result.identity.capabilities.sse ? "idle" : "polling";
       setRecords((current) => {
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         )
           return current;
-        return upsertRecord(
-          current,
-          recordFromProbe(nextTarget, result, "online", streamState),
-        );
+        return upsertRecord(current, recordFromProbe(nextTarget, result, "online", streamState));
       });
       return true;
     } catch {
@@ -4515,21 +3915,12 @@ export function DeviceRegistryProvider({
   ) {
     if (
       operationContext &&
-      !currentDeviceOperation(
-        operationContext.deviceId,
-        operationContext.token,
-      )
+      !currentDeviceOperation(operationContext.deviceId, operationContext.token)
     )
       return;
     const operation = invalidateDeviceReads(record.target.deviceId);
     setRecords((current) => {
-      if (
-        operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operation,
-        )
-      )
+      if (operationContext && !currentDeviceOperation(operationContext.deviceId, operation))
         return current;
       return current.map((candidate) =>
         candidate.target.deviceId === record.target.deviceId
@@ -4567,18 +3958,14 @@ export function DeviceRegistryProvider({
     if (baseUrl === undefined || !devdDeviceId) return false;
     if (
       operationContext &&
-      !currentDeviceOperation(
-        operationContext.deviceId,
-        operationContext.token,
-      )
+      !currentDeviceOperation(operationContext.deviceId, operationContext.token)
     )
       return false;
 
     let lease: DevdWebLease | null = null;
     try {
       lease = await createDevdWebLease(baseUrl, devdDeviceId);
-      const bridgeAuth =
-        record.target.bridgeAuth || bridgeAuthToken(baseUrl) !== null;
+      const bridgeAuth = record.target.bridgeAuth || bridgeAuthToken(baseUrl) !== null;
       const result = await probeDevice(
         baseUrl,
         lease.lease_id,
@@ -4593,14 +3980,9 @@ export function DeviceRegistryProvider({
       });
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       ) {
-        await releaseDevdWebLease(baseUrl, lease.lease_id).catch(
-          () => undefined,
-        );
+        await releaseDevdWebLease(baseUrl, lease.lease_id).catch(() => undefined);
         return false;
       }
       const target: DeviceTarget = {
@@ -4609,24 +3991,18 @@ export function DeviceRegistryProvider({
         transport: "devd",
         preferredTransport: "devd",
         bridgeAuth: bridgeAuth || undefined,
-        rememberedChannels: mergeRememberedChannels(
-          record.target.rememberedChannels,
-          {
-            devd: {
-              baseUrl,
-              devdDeviceId,
-              seenAt: new Date().toISOString(),
-              transport: "usb",
-            },
+        rememberedChannels: mergeRememberedChannels(record.target.rememberedChannels, {
+          devd: {
+            baseUrl,
+            devdDeviceId,
+            seenAt: new Date().toISOString(),
+            transport: "usb",
           },
-        ),
+        }),
         serialProtocol: session.protocol,
       };
       const restored = recordFromDevdProbe(target, result, session, lease);
-      const heartbeatControl = startDevdLeaseHeartbeat(
-        restored,
-        operationContext,
-      );
+      const heartbeatControl = startDevdLeaseHeartbeat(restored, operationContext);
       const pendingLease = {
         release: async () => {
           heartbeatControl.stopIfOwned();
@@ -4637,10 +4013,7 @@ export function DeviceRegistryProvider({
       setRecords((current) => {
         if (
           operationContext &&
-          !currentDeviceOperation(
-            operationContext.deviceId,
-            operationContext.token,
-          )
+          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
         )
           return current;
         if (pendingDevdLeases.current.get(record.target.deviceId) === pendingLease)
@@ -4650,19 +4023,13 @@ export function DeviceRegistryProvider({
       });
       if (
         operationContext &&
-        !currentDeviceOperation(
-          operationContext.deviceId,
-          operationContext.token,
-        )
+        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
       ) {
         if (pendingDevdLeases.current.get(record.target.deviceId) === pendingLease)
           void pendingLease
             .release()
             .then(() => {
-              if (
-                pendingDevdLeases.current.get(record.target.deviceId) ===
-                pendingLease
-              )
+              if (pendingDevdLeases.current.get(record.target.deviceId) === pendingLease)
                 pendingDevdLeases.current.delete(record.target.deviceId);
             })
             .catch(() => undefined);
@@ -4670,10 +4037,7 @@ export function DeviceRegistryProvider({
       }
       return true;
     } catch {
-      if (lease)
-        await releaseDevdWebLease(baseUrl, lease.lease_id).catch(
-          () => undefined,
-        );
+      if (lease) await releaseDevdWebLease(baseUrl, lease.lease_id).catch(() => undefined);
       return false;
     }
   }
@@ -4681,9 +4045,7 @@ export function DeviceRegistryProvider({
   const removeDevice = useCallback(
     (deviceId: string) => {
       invalidateDeviceReads(deviceId);
-      const record = records.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       streams.current.get(deviceId)?.close();
       streams.current.delete(deviceId);
       streamBaseUrls.current.delete(deviceId);
@@ -4694,9 +4056,7 @@ export function DeviceRegistryProvider({
       devdLeaseHeartbeats.current.delete(deviceId);
       void serialSessions.current.get(deviceId)?.close();
       serialSessions.current.delete(deviceId);
-      setRecords((current) =>
-        current.filter((record) => record.target.deviceId !== deviceId),
-      );
+      setRecords((current) => current.filter((record) => record.target.deviceId !== deviceId));
       if (record?.serial?.source === "devd") {
         void disconnectDevdSerialDevice(record).catch((error) => {
           console.warn("failed to disconnect devd device", error);
@@ -4706,24 +4066,26 @@ export function DeviceRegistryProvider({
     [invalidateDeviceReads, records],
   );
 
-  const setDemoSeed = useCallback((seed: DemoSeed) => {
-    if (!seedRef.current) return;
-    for (const record of records) invalidateDeviceReads(record.target.deviceId);
-    for (const stream of streams.current.values()) stream.close();
-    streams.current.clear();
-    streamBaseUrls.current.clear();
-    for (const stream of devdStreams.current.values()) stream.close();
-    devdStreams.current.clear();
-    for (const heartbeat of devdLeaseHeartbeats.current.values())
-      window.clearInterval(heartbeat);
-    devdLeaseHeartbeats.current.clear();
-    for (const record of records) releaseDevdLeaseForRecord(record, true);
-    for (const session of serialSessions.current.values()) void session.close();
-    serialSessions.current.clear();
-    seedRef.current = seed;
-    setActiveDemoSeed(seed);
-    setRecords(makeMockRecords(seed));
-  }, [invalidateDeviceReads, records]);
+  const setDemoSeed = useCallback(
+    (seed: DemoSeed) => {
+      if (!seedRef.current) return;
+      for (const record of records) invalidateDeviceReads(record.target.deviceId);
+      for (const stream of streams.current.values()) stream.close();
+      streams.current.clear();
+      streamBaseUrls.current.clear();
+      for (const stream of devdStreams.current.values()) stream.close();
+      devdStreams.current.clear();
+      for (const heartbeat of devdLeaseHeartbeats.current.values()) window.clearInterval(heartbeat);
+      devdLeaseHeartbeats.current.clear();
+      for (const record of records) releaseDevdLeaseForRecord(record, true);
+      for (const session of serialSessions.current.values()) void session.close();
+      serialSessions.current.clear();
+      seedRef.current = seed;
+      setActiveDemoSeed(seed);
+      setRecords(makeMockRecords(seed));
+    },
+    [invalidateDeviceReads, records],
+  );
 
   const resetDemo = useCallback(() => {
     if (!seedRef.current) return;
@@ -4733,8 +4095,7 @@ export function DeviceRegistryProvider({
     streamBaseUrls.current.clear();
     for (const stream of devdStreams.current.values()) stream.close();
     devdStreams.current.clear();
-    for (const heartbeat of devdLeaseHeartbeats.current.values())
-      window.clearInterval(heartbeat);
+    for (const heartbeat of devdLeaseHeartbeats.current.values()) window.clearInterval(heartbeat);
     devdLeaseHeartbeats.current.clear();
     for (const record of records) releaseDevdLeaseForRecord(record, true);
     for (const session of serialSessions.current.values()) void session.close();
@@ -4822,11 +4183,7 @@ export function DeviceRegistryProvider({
     ],
   );
 
-  return (
-    <DeviceRegistryContext.Provider value={value}>
-      {children}
-    </DeviceRegistryContext.Provider>
-  );
+  return <DeviceRegistryContext.Provider value={value}>{children}</DeviceRegistryContext.Provider>;
 }
 
 function getDemoSeed(initialDemoSeed?: DemoSeed): DemoSeed | null {
@@ -4836,13 +4193,9 @@ function getDemoSeed(initialDemoSeed?: DemoSeed): DemoSeed | null {
 }
 
 function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {
-  const preset = new URLSearchParams(window.location.search).get(
-    "stored_target_preset",
-  );
+  const preset = new URLSearchParams(window.location.search).get("stored_target_preset");
   if (isStoredTargetPreset(preset)) {
-    return makeStoredTargetPreset(preset).map((target) =>
-      recordFromStoredTarget(target),
-    );
+    return makeStoredTargetPreset(preset).map((target) => recordFromStoredTarget(target));
   }
 
   if (seed) return makeMockRecords(seed);
@@ -4860,25 +4213,16 @@ function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {
       .filter((target) => !target.mock)
       .flatMap((target) => {
         const normalizedTarget = normalizeStoredTarget(target);
-        return normalizedTarget
-          ? [recordFromStoredTarget(normalizedTarget)]
-          : [];
+        return normalizedTarget ? [recordFromStoredTarget(normalizedTarget)] : [];
       })
-      .reduce(
-        (merged, record) => upsertRecord(merged, record),
-        [] as DeviceRecord[],
-      );
+      .reduce((merged, record) => upsertRecord(merged, record), [] as DeviceRecord[]);
   } catch {
     return [];
   }
 }
 
 function persistedTargetsForRecord(record: DeviceRecord): DeviceTarget[] {
-  if (
-    record.target.mock ||
-    record.target.temporary ||
-    record.target.transport === "serial"
-  )
+  if (record.target.mock || record.target.temporary || record.target.transport === "serial")
     return [];
   return [record.target];
 }
@@ -4891,8 +4235,7 @@ function recordFromStoredTarget(target: DeviceTarget): DeviceRecord {
     network: null,
     settings: null,
     status: null,
-    connectionState:
-      nextTarget.transport === "serial" ? "offline" : "connecting",
+    connectionState: nextTarget.transport === "serial" ? "offline" : "connecting",
     streamState: nextTarget.transport === "serial" ? "error" : "idle",
     error:
       nextTarget.transport === "serial"
@@ -4919,8 +4262,7 @@ function recordFromStoredTarget(target: DeviceTarget): DeviceRecord {
 }
 
 function newDeviceRuntimeId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function")
-    return globalThis.crypto.randomUUID();
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
   return `runtime-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
@@ -5064,18 +4406,14 @@ function mergeDevdSerial(
     target: {
       ...record.target,
       transport: "devd",
-      rememberedChannels: mergeRememberedChannels(
-        record.target.rememberedChannels,
-        {
-          devd: {
-            baseUrl,
-            devdDeviceId: record.target.rememberedChannels?.devd?.devdDeviceId,
-            seenAt: new Date().toISOString(),
-            transport:
-              record.target.rememberedChannels?.devd?.transport ?? "usb",
-          },
+      rememberedChannels: mergeRememberedChannels(record.target.rememberedChannels, {
+        devd: {
+          baseUrl,
+          devdDeviceId: record.target.rememberedChannels?.devd?.devdDeviceId,
+          seenAt: new Date().toISOString(),
+          transport: record.target.rememberedChannels?.devd?.transport ?? "usb",
         },
-      ),
+      }),
       serialProtocol: session.protocol,
     },
     connectionState: session.connected ? "online" : record.connectionState,
@@ -5098,8 +4436,7 @@ function mergeDevdSerial(
       baseUrl,
       leaseId: lease?.lease_id ?? record.serial?.leaseId,
       leaseExpiresAt: lease?.expires_at ?? record.serial?.leaseExpiresAt,
-      heartbeatIntervalMs:
-        lease?.heartbeat_interval_ms ?? record.serial?.heartbeatIntervalMs,
+      heartbeatIntervalMs: lease?.heartbeat_interval_ms ?? record.serial?.heartbeatIntervalMs,
       leaseTtlMs: lease?.lease_ttl_ms ?? record.serial?.leaseTtlMs,
       protocol: session.protocol,
       status: session.status ?? null,
@@ -5115,8 +4452,7 @@ async function disconnectDevdSerialDevice(record: DeviceRecord): Promise<void> {
     await releaseDevdWebLease(baseUrl, record.serial.leaseId);
     return;
   }
-  const rememberedDeviceId =
-    record.target.rememberedChannels?.devd?.devdDeviceId;
+  const rememberedDeviceId = record.target.rememberedChannels?.devd?.devdDeviceId;
   if (rememberedDeviceId) {
     await disconnectDevdDevice(rememberedDeviceId, baseUrl);
     return;
@@ -5131,34 +4467,23 @@ async function disconnectDevdSerialDevice(record: DeviceRecord): Promise<void> {
 
 function releaseDevdLeaseForRecord(record: DeviceRecord, keepalive = false) {
   if (record.serial?.source !== "devd" || !record.serial.leaseId) return;
-  void releaseDevdWebLease(
-    record.serial.baseUrl ?? "",
-    record.serial.leaseId,
-    keepalive,
-  ).catch(() => undefined);
+  void releaseDevdWebLease(record.serial.baseUrl ?? "", record.serial.leaseId, keepalive).catch(
+    () => undefined,
+  );
 }
 
-function upsertRecord(
-  records: DeviceRecord[],
-  record: DeviceRecord,
-): DeviceRecord[] {
+function upsertRecord(records: DeviceRecord[], record: DeviceRecord): DeviceRecord[] {
   const existing = records.find(
     (candidate) => candidate.target.deviceId === record.target.deviceId,
   );
-  const next = records.filter(
-    (candidate) => candidate.target.deviceId !== record.target.deviceId,
-  );
+  const next = records.filter((candidate) => candidate.target.deviceId !== record.target.deviceId);
   next.push(existing ? mergeDeviceRecord(existing, record) : record);
   return next;
 }
 
-function mergeDeviceRecord(
-  existing: DeviceRecord,
-  incoming: DeviceRecord,
-): DeviceRecord {
+function mergeDeviceRecord(existing: DeviceRecord, incoming: DeviceRecord): DeviceRecord {
   const preferIncomingTarget =
-    incoming.connectionState === "online" ||
-    incoming.connectionState === "connecting";
+    incoming.connectionState === "online" || incoming.connectionState === "connecting";
   return {
     ...existing,
     ...incoming,
@@ -5168,8 +4493,7 @@ function mergeDeviceRecord(
           alias: incoming.target.alias || existing.target.alias,
           location: incoming.target.location || existing.target.location,
           preferredTransport:
-            incoming.target.preferredTransport ??
-            existing.target.preferredTransport,
+            incoming.target.preferredTransport ?? existing.target.preferredTransport,
           rememberedChannels: mergeRememberedChannels(
             existing.target.rememberedChannels,
             incoming.target.rememberedChannels,
@@ -5178,49 +4502,38 @@ function mergeDeviceRecord(
       : {
           ...existing.target,
           preferredTransport:
-            incoming.target.preferredTransport ??
-            existing.target.preferredTransport,
+            incoming.target.preferredTransport ?? existing.target.preferredTransport,
           rememberedChannels: mergeRememberedChannels(
             existing.target.rememberedChannels,
             incoming.target.rememberedChannels,
           ),
-          serialProtocol:
-            incoming.target.serialProtocol ?? existing.target.serialProtocol,
+          serialProtocol: incoming.target.serialProtocol ?? existing.target.serialProtocol,
         },
     serial:
-      incoming.target.transport === "http" &&
-      existing.target.transport !== "http"
+      incoming.target.transport === "http" && existing.target.transport !== "http"
         ? incoming.serial
-        : incoming.serial ?? existing.serial,
+        : (incoming.serial ?? existing.serial),
     settings: incoming.settings ?? existing.settings,
     status: incoming.status ?? existing.status,
-    chargeControlDetail:
-      incoming.chargeControlDetail ?? existing.chargeControlDetail,
+    chargeControlDetail: incoming.chargeControlDetail ?? existing.chargeControlDetail,
     network: incoming.network ?? existing.network,
     identity: incoming.identity ?? existing.identity,
     connectionState:
-      incoming.connectionState === "online" ||
-      existing.connectionState === "online"
+      incoming.connectionState === "online" || existing.connectionState === "online"
         ? "online"
         : incoming.connectionState,
     streamState: incoming.streamState,
     error: mergedRecordError(existing, incoming),
     errorSource: mergedRecordErrorSource(existing, incoming),
     commandError:
-      incoming.commandError !== undefined
-        ? incoming.commandError
-        : existing.commandError,
+      incoming.commandError !== undefined ? incoming.commandError : existing.commandError,
     lastUpdated: incoming.lastUpdated ?? existing.lastUpdated,
   };
 }
 
-function mergedRecordError(
-  existing: DeviceRecord,
-  incoming: DeviceRecord,
-): DeviceRecord["error"] {
+function mergedRecordError(existing: DeviceRecord, incoming: DeviceRecord): DeviceRecord["error"] {
   if (incoming.error !== null) return incoming.error;
-  if (existing.errorSource === "command")
-    return existing.error ?? existing.commandError ?? null;
+  if (existing.errorSource === "command") return existing.error ?? existing.commandError ?? null;
   return incoming.commandError ?? null;
 }
 
@@ -5229,10 +4542,7 @@ function mergedRecordErrorSource(
   incoming: DeviceRecord,
 ): DeviceRecord["errorSource"] {
   if (incoming.error !== null) return incoming.errorSource;
-  if (
-    existing.errorSource === "command" &&
-    (existing.error || existing.commandError)
-  )
+  if (existing.errorSource === "command" && (existing.error || existing.commandError))
     return "command";
   return incoming.commandError ? "command" : undefined;
 }
@@ -5296,18 +4606,11 @@ function staleAddDeviceError(): NonNullable<DeviceRecord["error"]> {
   };
 }
 
-export function isDevdLeaseInvalidError(
-  error: DeviceRecord["error"],
-): boolean {
-  return (
-    error?.code === "web_session_expired" ||
-    error?.code === "web_session_required"
-  );
+export function isDevdLeaseInvalidError(error: DeviceRecord["error"]): boolean {
+  return error?.code === "web_session_expired" || error?.code === "web_session_required";
 }
 
-function isDevdSerial(
-  record: DeviceRecord,
-): record is DeviceRecord & {
+function isDevdSerial(record: DeviceRecord): record is DeviceRecord & {
   serial: NonNullable<DeviceRecord["serial"]> & {
     source: "devd";
     baseUrl: string;
@@ -5323,29 +4626,18 @@ function isDevdSerial(
 function isManageableDevdDevice(device: DevdDevice): boolean {
   if (device.transport === "native_serial") return Boolean(device.port_path);
   if (device.transport !== "lan") return false;
-  return (
-    isMainsAegisLanDevice(device) &&
-    (device.lan_conflict_addresses?.length ?? 0) === 0
-  );
+  return isMainsAegisLanDevice(device) && (device.lan_conflict_addresses?.length ?? 0) === 0;
 }
 
 function devdLogicalDeviceId(device: DevdDevice): string | null {
-  return (
-    device.binding?.logical_device_id ?? device.identity?.device_id ?? null
-  );
+  return device.binding?.logical_device_id ?? device.identity?.device_id ?? null;
 }
 
 function isMainsAegisLanDevice(device: DevdDevice): boolean {
-  return (
-    device.transport === "lan" &&
-    device.identity?.firmware.protocol === "mains-aegis.cdc.v1"
-  );
+  return device.transport === "lan" && device.identity?.firmware.protocol === "mains-aegis.cdc.v1";
 }
 
-function devdLanBaseUrl(
-  device: DevdDevice,
-  identity: Identity | null,
-): string | null {
+function devdLanBaseUrl(device: DevdDevice, identity: Identity | null): string | null {
   const candidate =
     device.lan_address?.trim() ||
     identity?.network.ipv4?.trim() ||
@@ -5358,8 +4650,7 @@ function devdLanBaseUrl(
 function devdBaseUrlForRecord(record: DeviceRecord): string | null {
   if (record.serial?.source === "devd") return record.serial.baseUrl ?? "";
   if (record.target.transport === "devd") return record.target.baseUrl ?? "";
-  if (record.target.rememberedChannels?.devd)
-    return record.target.rememberedChannels.devd.baseUrl;
+  if (record.target.rememberedChannels?.devd) return record.target.rememberedChannels.devd.baseUrl;
   return null;
 }
 
@@ -5368,19 +4659,14 @@ function devdDeviceIdForRecord(record: DeviceRecord): string | null {
 }
 
 function devdLeaseIdForRecord(record: DeviceRecord): string | null {
-  return record.serial?.source === "devd"
-    ? (record.serial.leaseId ?? null)
-    : null;
+  return record.serial?.source === "devd" ? (record.serial.leaseId ?? null) : null;
 }
 
 export function isDevdWriteAvailable(record: DeviceRecord): boolean {
   const devdChannel = record.target.rememberedChannels?.devd;
-  if (devdChannel?.transport === "lan")
-    return devdBaseUrlForRecord(record) !== null;
+  if (devdChannel?.transport === "lan") return devdBaseUrlForRecord(record) !== null;
   return Boolean(
-    record.serial?.source === "devd" &&
-      record.serial.connected &&
-      record.serial.leaseId,
+    record.serial?.source === "devd" && record.serial.connected && record.serial.leaseId,
   );
 }
 
@@ -5396,9 +4682,7 @@ export function rememberedHttpBaseUrls(record: DeviceRecord): string[] {
   const candidates = [
     record.target.rememberedChannels?.http?.baseUrl,
     record.target.rememberedChannels?.http?.fallbackBaseUrl,
-    (record.target.transport ?? "http") === "http"
-      ? record.target.baseUrl
-      : null,
+    (record.target.transport ?? "http") === "http" ? record.target.baseUrl : null,
   ];
   const normalized: string[] = [];
   for (const candidate of candidates) {
@@ -5410,10 +4694,7 @@ export function rememberedHttpBaseUrls(record: DeviceRecord): string[] {
   return normalized;
 }
 
-function promoteRememberedHttpEndpoint(
-  target: DeviceTarget,
-  baseUrl: string,
-): DeviceTarget {
+function promoteRememberedHttpEndpoint(target: DeviceTarget, baseUrl: string): DeviceTarget {
   const http = target.rememberedChannels?.http;
   if (!http || http.baseUrl === baseUrl) return target;
   return {
@@ -5440,9 +4721,7 @@ async function withRememberedHttpFallback<T>(
 ): Promise<{ value: T; baseUrl: string }> {
   const rememberedBaseUrls = rememberedHttpBaseUrls(record);
   const baseUrls =
-    options.allowFallback === false
-      ? rememberedBaseUrls.slice(0, 1)
-      : rememberedBaseUrls;
+    options.allowFallback === false ? rememberedBaseUrls.slice(0, 1) : rememberedBaseUrls;
   let lastError: unknown = null;
   const expectedDeviceId = record.identity?.device_id ?? record.target.deviceId;
   for (const baseUrl of baseUrls) {
@@ -5455,9 +4734,7 @@ async function withRememberedHttpFallback<T>(
         record.target.bridgeAuth ? { bridgeAuth: true } : undefined,
       );
       if (identity.device_id !== expectedDeviceId)
-        throw new Error(
-          `HTTP endpoint resolved to unexpected device ${identity.device_id}`,
-        );
+        throw new Error(`HTTP endpoint resolved to unexpected device ${identity.device_id}`);
       if (options.beforeOperation && !options.beforeOperation())
         throw new Error("HTTP operation was superseded after identity validation");
       return { value: await operation(baseUrl), baseUrl };
@@ -5471,8 +4748,7 @@ async function withRememberedHttpFallback<T>(
 function rememberedDevdChannel(
   record: DeviceRecord,
 ): NonNullable<DeviceTarget["rememberedChannels"]>["devd"] | null {
-  if (record.target.rememberedChannels?.devd)
-    return record.target.rememberedChannels.devd;
+  if (record.target.rememberedChannels?.devd) return record.target.rememberedChannels.devd;
   if (record.target.transport === "devd") {
     return {
       baseUrl: record.target.baseUrl,
@@ -5499,9 +4775,7 @@ function isTransportAvailable(
 ): boolean {
   if (transport === "http") return Boolean(rememberedHttpBaseUrl(record));
   if (transport === "devd") return devdBaseUrlForRecord(record) !== null;
-  return (
-    record.serial?.connected === true || sessions.has(record.target.deviceId)
-  );
+  return record.serial?.connected === true || sessions.has(record.target.deviceId);
 }
 
 function resolvePreferredTransport(
@@ -5509,8 +4783,7 @@ function resolvePreferredTransport(
   sessions: Map<string, WebSerialTransport>,
 ): DeviceChannelTransport {
   const preferred = record.target.preferredTransport;
-  if (preferred && isTransportAvailable(record, preferred, sessions))
-    return preferred;
+  if (preferred && isTransportAvailable(record, preferred, sessions)) return preferred;
   if (isTransportAvailable(record, "devd", sessions)) return "devd";
   if (isTransportAvailable(record, "http", sessions)) return "http";
   return "serial";
@@ -5532,21 +4805,14 @@ function mergeRememberedChannels(
 }
 
 function mergeRememberedHttpChannel(
-  existing:
-    | NonNullable<NonNullable<DeviceTarget["rememberedChannels"]>["http"]>
-    | undefined,
-  incoming:
-    | NonNullable<NonNullable<DeviceTarget["rememberedChannels"]>["http"]>
-    | undefined,
+  existing: NonNullable<NonNullable<DeviceTarget["rememberedChannels"]>["http"]> | undefined,
+  incoming: NonNullable<NonNullable<DeviceTarget["rememberedChannels"]>["http"]> | undefined,
 ) {
   if (!existing) return incoming;
   if (!incoming) return existing;
-  const preserveConfirmedBaseUrl =
-    Boolean(existing.mdnsHost) && !incoming.mdnsHost;
+  const preserveConfirmedBaseUrl = Boolean(existing.mdnsHost) && !incoming.mdnsHost;
   return {
-    baseUrl: preserveConfirmedBaseUrl
-      ? existing.baseUrl
-      : (incoming.baseUrl ?? existing.baseUrl),
+    baseUrl: preserveConfirmedBaseUrl ? existing.baseUrl : (incoming.baseUrl ?? existing.baseUrl),
     fallbackBaseUrl: incoming.fallbackBaseUrl ?? existing.fallbackBaseUrl,
     seenAt: incoming.seenAt ?? existing.seenAt,
     source: incoming.source ?? existing.source,
@@ -5584,9 +4850,7 @@ function hydrateRememberedChannels(target: DeviceTarget): DeviceTarget {
   };
 }
 
-function unavailableChannelError(
-  transport: DeviceChannelTransport,
-): AddDeviceResult {
+function unavailableChannelError(transport: DeviceChannelTransport): AddDeviceResult {
   return {
     ok: false,
     error: {
@@ -5598,9 +4862,7 @@ function unavailableChannelError(
   };
 }
 
-function unavailableCommandChannel(
-  transport: DeviceChannelTransport,
-): CommandResult {
+function unavailableCommandChannel(transport: DeviceChannelTransport): CommandResult {
   return {
     ok: false,
     error: {
@@ -5615,8 +4877,7 @@ function unavailableCommandChannel(
 function unavailableChannelMessage(transport: DeviceChannelTransport): string {
   if (transport === "devd")
     return "No remembered mains-aegis-devd USB channel is available for this device";
-  if (transport === "http")
-    return "No remembered LAN HTTP channel is available for this device";
+  if (transport === "http") return "No remembered LAN HTTP channel is available for this device";
   return "No remembered Web Serial channel is available for this device";
 }
 
@@ -5669,9 +4930,7 @@ function defaultDeviceSettings(): DeviceSettings {
   };
 }
 
-function manualChargePreviewInput(
-  prefs: DeviceSettings["manual_charge"],
-): {
+function manualChargePreviewInput(prefs: DeviceSettings["manual_charge"]): {
   target: DeviceSettings["manual_charge"]["target"];
   current_ma: number;
   timer_minutes: number;
@@ -5679,10 +4938,7 @@ function manualChargePreviewInput(
 } {
   return {
     target: prefs.target,
-    current_ma:
-      prefs.speed === "ma_100"
-        ? 100
-        : 500,
+    current_ma: prefs.speed === "ma_100" ? 100 : 500,
     timer_minutes: prefs.timer_h * 60,
     power_path: prefs.power_path ?? "auto",
   };
@@ -5781,10 +5037,7 @@ function bytesToHex(bytes: Uint8Array): string {
     .join(" ");
 }
 
-function appendSerialLog(
-  record: DeviceRecord,
-  entry: SerialLogEntry,
-): DeviceRecord {
+function appendSerialLog(record: DeviceRecord, entry: SerialLogEntry): DeviceRecord {
   if (!record.serial) return record;
   return {
     ...record,
@@ -5795,18 +5048,13 @@ function appendSerialLog(
   };
 }
 
-function appendSerialTrace(
-  record: DeviceRecord,
-  entry: SerialTraceEntry,
-): DeviceRecord {
+function appendSerialTrace(record: DeviceRecord, entry: SerialTraceEntry): DeviceRecord {
   if (!record.serial) return record;
   return {
     ...record,
     serial: {
       ...record.serial,
-      trace: [...record.serial.trace, entry].slice(
-        -DEVD_SERIAL_SESSION_LIMITS.traceLimit,
-      ),
+      trace: [...record.serial.trace, entry].slice(-DEVD_SERIAL_SESSION_LIMITS.traceLimit),
     },
   };
 }
@@ -5817,10 +5065,7 @@ function updateSerialSettings(
   target: string,
   message: string,
 ): DeviceRecord {
-  const nextSettings = mergeDeviceSettings(
-    record.settings ?? defaultDeviceSettings(),
-    patch,
-  );
+  const nextSettings = mergeDeviceSettings(record.settings ?? defaultDeviceSettings(), patch);
   const nextRecord: DeviceRecord = {
     ...record,
     settings: nextSettings,
@@ -5844,8 +5089,7 @@ function patchSerialStatusRecord(
   const nextRecord: DeviceRecord = {
     ...record,
     status: nextStatus,
-    chargeControlDetail:
-      patch.chargeControlDetail ?? record.chargeControlDetail ?? null,
+    chargeControlDetail: patch.chargeControlDetail ?? record.chargeControlDetail ?? null,
     connectionState: clearError ? "online" : record.connectionState,
     streamState: clearError
       ? record.serial?.source === "web_serial"
@@ -5875,11 +5119,7 @@ export function recoverReadRecord(
   transport: DeviceChannelTransport,
   streamActive = false,
 ): DeviceRecord {
-  if (
-    transport === "devd" &&
-    record.target.rememberedChannels?.devd &&
-    !record.serial?.leaseId
-  )
+  if (transport === "devd" && record.target.rememberedChannels?.devd && !record.serial?.leaseId)
     return record;
   if (
     transport === "devd" &&
@@ -5903,7 +5143,7 @@ export function recoverReadRecord(
     streamState,
     error:
       record.errorSource === "read" || record.errorSource === "transport"
-        ? record.commandError ?? null
+        ? (record.commandError ?? null)
         : record.error,
     errorSource:
       record.errorSource === "read" || record.errorSource === "transport"
@@ -5918,9 +5158,7 @@ export function recoverReadRecord(
         ? {
             ...record.serial,
             connected:
-              transport === "serial" || Boolean(record.serial.leaseId)
-                ? true
-                : record.serial.connected,
+              transport === "serial" || record.serial.leaseId ? true : record.serial.connected,
           }
         : record.serial,
   };
@@ -5963,10 +5201,7 @@ function mergeLanDeviceSnapshot(
   );
 }
 
-function mergeDeviceSettings(
-  current: DeviceSettings,
-  patch: DeviceSettingsPatch,
-): DeviceSettings {
+function mergeDeviceSettings(current: DeviceSettings, patch: DeviceSettingsPatch): DeviceSettings {
   return {
     wifi: {
       configured: patch.wifi_configured ?? current.wifi.configured,
@@ -5974,18 +5209,14 @@ function mergeDeviceSettings(
     },
     log_level: patch.log_level ?? current.log_level,
     manual_charge: patch.manual_charge ?? current.manual_charge,
-    charge_capabilities:
-      patch.charge_capabilities ?? current.charge_capabilities,
+    charge_capabilities: patch.charge_capabilities ?? current.charge_capabilities,
     advanced_power: patch.advanced_power ?? current.advanced_power,
     advanced_power_capabilities:
       patch.advanced_power_capabilities ?? current.advanced_power_capabilities,
   };
 }
 
-function mergeDeviceStatus(
-  current: UpsStatus | null,
-  patch: DeviceStatusPatch,
-): UpsStatus | null {
+function mergeDeviceStatus(current: UpsStatus | null, patch: DeviceStatusPatch): UpsStatus | null {
   if (!current) return current;
   return {
     ...current,
@@ -6010,18 +5241,14 @@ function chargeControlSummaryFromDetail(
   };
 }
 
-function chargeControlPatchFromDetail(
-  detail: ChargeControlDetail,
-): DeviceStatusPatch {
+function chargeControlPatchFromDetail(detail: ChargeControlDetail): DeviceStatusPatch {
   return {
     charge_control: chargeControlSummaryFromDetail(detail),
     chargeControlDetail: detail,
   };
 }
 
-function chargeControlDetailFromErrorDetails(
-  details: unknown,
-): ChargeControlDetail | null {
+function chargeControlDetailFromErrorDetails(details: unknown): ChargeControlDetail | null {
   if (!details || typeof details !== "object") return null;
   if (
     "summary" in details &&
@@ -6114,9 +5341,7 @@ async function waitForSerialWifiState(
     onProgress?.(wifiProgressFromNetwork(status.network, expectedState, ssid));
     if (status.network.state === expectedState) return status;
     if (expectedState !== "disabled" && status.network.state === "error") {
-      throw new Error(
-        `wifi_connect_failed: ${status.network.last_error ?? "unknown"}`,
-      );
+      throw new Error(`wifi_connect_failed: ${status.network.last_error ?? "unknown"}`);
     }
     await new Promise((resolve) => window.setTimeout(resolve, 750));
   }

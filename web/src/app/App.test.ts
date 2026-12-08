@@ -1,39 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceRecord } from "../api/types";
 import {
   ACTIVE_ALERT_REFRESH_MS,
   ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
   activeAlertSeverity,
   audibleAlertCount,
-  deviceSettingsAvailable,
-  normalizeBasePath,
-  resolveManualHttpRememberedChannel,
-  resolveBrandLogoAsset,
-  resolveDemoTheme,
-  resolveDevdTarget,
-  resolveOwnerFacingDevdTarget,
-  resolveStartupDevdTarget,
-  resolveMobileNavContext,
-  resolvePagePresentation,
-  resolveDeviceRouteSection,
-  shouldShowDeviceDataContext,
   ConnectPageHeading,
   connectionSummary,
   DeviceDataContext,
   DevicePageFrame,
+  deviceSettingsAvailable,
   FleetHeader,
+  normalizeBasePath,
+  resolveBrandLogoAsset,
+  resolveDemoTheme,
+  resolveDevdTarget,
+  resolveDeviceRouteSection,
+  resolveManualHttpRememberedChannel,
+  resolveMobileNavContext,
+  resolveOwnerFacingDevdTarget,
+  resolvePagePresentation,
+  resolveStartupDevdTarget,
+  shouldShowDeviceDataContext,
 } from "./App";
 import {
   resolveSpaFallbackInitialPath,
@@ -235,18 +229,12 @@ describe("page presentation ownership", () => {
   test("keeps device connection state in mobile context", () => {
     const online = makeRecord({ connectionState: "online" });
     const offline = makeRecord({ connectionState: "offline" });
-    expect(resolveMobileNavContext("battery", online)).toBe(
-      "Legacy USB UPS / Online / Battery",
-    );
-    expect(resolveMobileNavContext("alerts", offline)).toBe(
-      "Legacy USB UPS / Offline / Alerts",
-    );
+    expect(resolveMobileNavContext("battery", online)).toBe("Legacy USB UPS / Online / Battery");
+    expect(resolveMobileNavContext("alerts", offline)).toBe("Legacy USB UPS / Offline / Alerts");
     expect(resolveMobileNavContext("fleet", online)).toBe("Fleet");
     expect(resolveMobileNavContext("connect", null)).toBe("Add device");
     expect(resolveMobileNavContext("battery", null)).toBe("Device / Battery");
-    expect(connectionSummary(makeRecord({ connectionState: "error" }))).toBe(
-      "Connection error",
-    );
+    expect(connectionSummary(makeRecord({ connectionState: "error" }))).toBe("Connection error");
   });
 
   test("normalizes unknown device sections to Overview", () => {
@@ -263,14 +251,10 @@ describe("page presentation ownership", () => {
       ),
     ).toBe(true);
     expect(
-      shouldShowDeviceDataContext(
-        makeRecord({ connectionState: "offline", streamState: "error" }),
-      ),
+      shouldShowDeviceDataContext(makeRecord({ connectionState: "offline", streamState: "error" })),
     ).toBe(true);
     expect(
-      shouldShowDeviceDataContext(
-        makeRecord({ connectionState: "online", streamState: "error" }),
-      ),
+      shouldShowDeviceDataContext(makeRecord({ connectionState: "online", streamState: "error" })),
     ).toBe(true);
     expect(
       shouldShowDeviceDataContext(
@@ -383,10 +367,7 @@ describe("page presentation ownership", () => {
   });
 });
 
-function withMockWindow<T>(
-  value: typeof globalThis.window,
-  callback: () => T,
-): T {
+function withMockWindow<T>(value: typeof globalThis.window, callback: () => T): T {
   const originalWindow = globalThis.window;
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -415,41 +396,23 @@ describe("normalizeBasePath", () => {
   test("derives a project path for relative base deployments", () => {
     expect(normalizeBasePath("./", "/mains-aegis")).toBe("/");
     expect(normalizeBasePath("./", "/mains-aegis/")).toBe("/mains-aegis/");
-    expect(normalizeBasePath("./", "/mains-aegis/?demo=true")).toBe(
-      "/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/index.html")).toBe(
-      "/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/404.html")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/?demo=true")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/index.html")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/404.html")).toBe("/mains-aegis/");
     expect(normalizeBasePath("./", "/product/mains-aegis/index.html")).toBe(
       "/product/mains-aegis/",
     );
-    expect(normalizeBasePath("./", "/product/mains-aegis")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/product/mains-aegis/")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/product/mains-aegis/404.html")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/docs/index.html")).toBe(
+    expect(normalizeBasePath("./", "/product/mains-aegis")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/product/mains-aegis/")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/product/mains-aegis/404.html")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/docs/index.html")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/docs/design/system-overview.html")).toBe(
       "/mains-aegis/",
     );
-    expect(
-      normalizeBasePath("./", "/mains-aegis/docs/design/system-overview.html"),
-    ).toBe("/mains-aegis/");
-    expect(normalizeBasePath("./", "/mains-aegis/devices/demo")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/devices/demo")).toBe("/mains-aegis/");
     expect(normalizeBasePath("./", "/devices/demo")).toBe("/");
     expect(normalizeBasePath("./", "/connect")).toBe("/");
-    expect(normalizeBasePath("./", "/mains-aegis/connect")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/connect")).toBe("/mains-aegis/");
   });
 
   test("does not treat unknown single-segment routes as deployment roots", () => {
@@ -462,18 +425,12 @@ describe("normalizeBasePath", () => {
 
   test("does not treat unknown deep routes as deployment roots", () => {
     expect(normalizeBasePath("./", "/mains-aegis/api/openapi.json")).toBe("/");
-    expect(normalizeBasePath("./", "/product/mains-aegis/future/page")).toBe(
-      "/",
-    );
+    expect(normalizeBasePath("./", "/product/mains-aegis/future/page")).toBe("/");
   });
 
   test("does not derive the app base from the runtime bundle URL", () => {
     expect(
-      normalizeBasePath(
-        "./",
-        "/app/foo/bar",
-        "https://mains-aegis.example/app/assets/index.js",
-      ),
+      normalizeBasePath("./", "/app/foo/bar", "https://mains-aegis.example/app/assets/index.js"),
     ).toBe("/");
     expect(
       normalizeBasePath(
@@ -482,13 +439,9 @@ describe("normalizeBasePath", () => {
         "https://ivanli-cn.github.io/mains-aegis/assets/index.js",
       ),
     ).toBe("/mains-aegis/");
-    expect(
-      normalizeBasePath(
-        "./",
-        "/devices/demo",
-        "https://cdn.example/assets/index.js",
-      ),
-    ).toBe("/");
+    expect(normalizeBasePath("./", "/devices/demo", "https://cdn.example/assets/index.js")).toBe(
+      "/",
+    );
   });
 
   test("keeps absolute deployment subpaths", () => {
@@ -510,9 +463,7 @@ describe("resolveBrandLogoAsset", () => {
 
   test("does not expose review palette overrides", () => {
     const params = new URLSearchParams({ brand_logo: "08-emerald-slate" });
-    expect(resolveBrandLogoAsset(params, true)).toBe(
-      "mains-aegis-logo-mark-color-light.svg",
-    );
+    expect(resolveBrandLogoAsset(params, true)).toBe("mains-aegis-logo-mark-color-light.svg");
   });
 
   test("uses the dark-theme default mark for a dark demo", () => {
@@ -524,12 +475,8 @@ describe("resolveBrandLogoAsset", () => {
 
 describe("resolveDemoTheme", () => {
   test("allows only explicit demo light and dark themes", () => {
-    expect(resolveDemoTheme(new URLSearchParams({ theme: "dark" }), true)).toBe(
-      "dark",
-    );
-    expect(resolveDemoTheme(new URLSearchParams({ theme: "light" }), true)).toBe(
-      "light",
-    );
+    expect(resolveDemoTheme(new URLSearchParams({ theme: "dark" }), true)).toBe("dark");
+    expect(resolveDemoTheme(new URLSearchParams({ theme: "light" }), true)).toBe("light");
     expect(resolveDemoTheme(new URLSearchParams({ theme: "system" }), true)).toBeNull();
   });
 
@@ -545,19 +492,12 @@ describe("write-spa-fallback", () => {
     try {
       execFileSync(
         "node",
-        [
-          "tools/pages/write-spa-fallback.mjs",
-          outFile,
-          "mains-aegis",
-          "/product/mains-aegis/",
-        ],
+        ["tools/pages/write-spa-fallback.mjs", outFile, "mains-aegis", "/product/mains-aegis/"],
         { cwd: join(import.meta.dir, "../../.."), stdio: "pipe" },
       );
       const html = readFileSync(outFile, "utf8");
       expect(html).toContain('var configuredRoot = "/product/mains-aegis/";');
-      expect(html).toContain(
-        'var configuredRootNoSlash = configuredRoot.replace(/\\/$/, "");',
-      );
+      expect(html).toContain('var configuredRootNoSlash = configuredRoot.replace(/\\/$/, "");');
       expect(html).toContain(
         "if (configuredRoot && (path === configuredRootNoSlash || path.indexOf(configuredRoot) === 0))",
       );
@@ -571,13 +511,9 @@ describe("write-spa-fallback", () => {
       expect(html).toContain('docsPath += ".html";');
       expect(html).toContain('docsPath += "/index.html";');
       expect(html).toContain('docsPath = docsPathWithoutSlash + ".html";');
-      expect(html).toContain(
-        'docsPath = docsPathWithoutSlash + "/index.html";',
-      );
-      expect(html).toContain(
-        "/^\\/docs\\/(handbook|design|manual)$/i.test(docsPath)",
-      );
-      expect(html).toContain("docsPath.replace(/\\/+$/, \"\")");
+      expect(html).toContain('docsPath = docsPathWithoutSlash + "/index.html";');
+      expect(html).toContain("/^\\/docs\\/(handbook|design|manual)$/i.test(docsPath)");
+      expect(html).toContain('docsPath.replace(/\\/+$/, "")');
       expect(html).toContain("!/\\/[^/]*\\.[^/]+$/i.test(docsPath)");
       expect(html).toContain("} else {");
       expect(html).toContain('docsPath = "/docs/404.html";');
@@ -617,9 +553,7 @@ describe("relativize-docs-html", () => {
         stdio: "pipe",
       });
 
-      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain(
-        'href="./"',
-      );
+      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain('href="./"');
       const pageHtml = readFileSync(join(dir, "design", "page.html"), "utf8");
       expect(pageHtml).toContain('href="../"');
       expect(pageHtml).toContain('href="../design/"');
@@ -628,10 +562,8 @@ describe("relativize-docs-html", () => {
       expect(js).toContain(
         'globalThis.__mainsAegisDocsBase=new URL("../../",document.currentScript&&document.currentScript.src||location.href);',
       );
-      expect(js).toContain('n.p=globalThis.__mainsAegisDocsBase.href');
-      expect(js).toContain(
-        "base:globalThis.__mainsAegisDocsBase.pathname",
-      );
+      expect(js).toContain("n.p=globalThis.__mainsAegisDocsBase.href");
+      expect(js).toContain("base:globalThis.__mainsAegisDocsBase.pathname");
       expect(js).toContain(
         'logo:new URL("brand/mark.svg",globalThis.__mainsAegisDocsBase).pathname',
       );
@@ -648,12 +580,8 @@ describe("relativize-docs-html", () => {
       expect(js).toContain(
         'src:new URL("ui/self-check.png",globalThis.__mainsAegisDocsBase).pathname',
       );
-      expect(js).toContain(
-        "link:`${item.domain}${(0,n.pJ)((0,n.AP)(item.routePath))}`",
-      );
-      expect(js).toContain(
-        'external:"https://reactjs.org/docs/error-decoder.html"',
-      );
+      expect(js).toContain("link:`${item.domain}${(0,n.pJ)((0,n.AP)(item.routePath))}`");
+      expect(js).toContain('external:"https://reactjs.org/docs/error-decoder.html"');
       expect(readFileSync(join(dir, "static/search_index.json"), "utf8")).toContain(
         '"routePath":"/design/system-overview"',
       );
@@ -674,9 +602,7 @@ describe("relativize-docs-html", () => {
         stdio: "pipe",
       });
 
-      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain(
-        'href="./"',
-      );
+      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain('href="./"');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -689,9 +615,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_path: "/devices/mains-aegis-01/firmware",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/devices/mains-aegis-01/firmware",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/devices/mains-aegis-01/firmware");
   });
 
   test("keeps hash fragments out of the routed pathname", () => {
@@ -700,9 +624,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_hash: "power",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/docs/design/system-overview",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/docs/design/system-overview");
   });
 
   test("normalizes docs HTML fallback paths to SPA routes", () => {
@@ -710,9 +632,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_path: "/docs/design/system-overview.html",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/docs/design/system-overview",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/docs/design/system-overview");
   });
 
   test("ignores invalid paths", () => {
@@ -756,9 +676,7 @@ describe("restoreSpaFallbackLocation", () => {
     let replacedUrl = "";
     withMockWindow(
       {
-        location: new URL(
-          "https://ivanli-cn.github.io/mains-aegis/?spa_path=/devices/demo",
-        ),
+        location: new URL("https://ivanli-cn.github.io/mains-aegis/?spa_path=/devices/demo"),
         history: {
           state: null,
           replaceState: (_state: unknown, _title: string, url: URL) => {
@@ -766,15 +684,10 @@ describe("restoreSpaFallbackLocation", () => {
           },
         },
       },
-      () =>
-        restoreSpaFallbackLocation(
-          new URLSearchParams({ spa_path: "/devices/demo" }),
-        ),
+      () => restoreSpaFallbackLocation(new URLSearchParams({ spa_path: "/devices/demo" })),
     );
 
-    expect(replacedUrl).toBe(
-      "https://ivanli-cn.github.io/mains-aegis/devices/demo",
-    );
+    expect(replacedUrl).toBe("https://ivanli-cn.github.io/mains-aegis/devices/demo");
   });
 
   test("removes fallback transport params when restoring query-only URLs", () => {
@@ -855,9 +768,7 @@ describe("restoreSpaFallbackHash", () => {
     let replacedUrl = "";
     withMockWindow(
       {
-        location: new URL(
-          "https://mains-aegis.example/?spa_path=/docs&spa_hash=power",
-        ),
+        location: new URL("https://mains-aegis.example/?spa_path=/docs&spa_hash=power"),
         history: {
           state: null,
           replaceState: (_state: unknown, _title: string, url: URL) => {
@@ -865,10 +776,7 @@ describe("restoreSpaFallbackHash", () => {
           },
         },
       },
-      () =>
-        restoreSpaFallbackHash(
-          new URLSearchParams({ spa_path: "/docs", spa_hash: "power" }),
-        ),
+      () => restoreSpaFallbackHash(new URLSearchParams({ spa_path: "/docs", spa_hash: "power" })),
     );
 
     expect(replacedUrl).toBe("https://mains-aegis.example/docs#power");
@@ -940,9 +848,7 @@ describe("deviceSettingsAvailable", () => {
 
 describe("resolveOwnerFacingDevdTarget", () => {
   test("accepts explicit devd target values", () => {
-    expect(resolveOwnerFacingDevdTarget(" ipc://devd.sock ", false)).toBe(
-      "ipc://devd.sock",
-    );
+    expect(resolveOwnerFacingDevdTarget(" ipc://devd.sock ", false)).toBe("ipc://devd.sock");
   });
 
   test("allows legacy mock target values in demo mode", () => {
@@ -960,9 +866,7 @@ describe("resolveStartupDevdTarget", () => {
       devd_target: "ipc://preferred.sock",
       mock_devd_target: "ipc://legacy.sock",
     });
-    expect(resolveStartupDevdTarget(params, false)).toBe(
-      "ipc://preferred.sock",
-    );
+    expect(resolveStartupDevdTarget(params, false)).toBe("ipc://preferred.sock");
   });
 
   test("falls back to legacy mock_devd_target when devd_target is absent", () => {
@@ -981,9 +885,7 @@ describe("resolveDevdTarget", () => {
 
 describe("resolveManualHttpRememberedChannel", () => {
   test("keeps verified hostnames as the primary remembered URL", () => {
-    expect(
-      resolveManualHttpRememberedChannel("mains-aegis-a1b2c3.local"),
-    ).toEqual({
+    expect(resolveManualHttpRememberedChannel("mains-aegis-a1b2c3.local")).toEqual({
       rememberedHttpBaseUrl: "http://mains-aegis-a1b2c3.local",
     });
   });

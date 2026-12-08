@@ -1,24 +1,26 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   AlertTriangle,
-  ChevronRight,
-  BellRing,
   BatteryCharging,
+  BellRing,
   BookOpen,
   Cable,
+  ChevronDown,
+  ChevronRight,
   CircleHelp,
   Cpu,
   Download,
   FileDown,
   Gauge,
-  GripHorizontal,
   Globe2,
+  GripHorizontal,
   KeyRound,
   LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
-  ChevronDown,
   PlugZap,
   Radio,
   RefreshCw,
@@ -30,14 +32,17 @@ import {
   Thermometer,
   Trash2,
   Usb,
-  Wifi,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from "lucide-react";
 import {
+  type CSSProperties,
+  type FormEvent,
   Fragment,
-  FormEvent,
+  type PointerEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -45,41 +50,36 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type PointerEvent,
-  type ReactNode,
-
 } from "react";
-import type { LucideIcon } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
 import {
   bindDevdDevice,
+  getDevdDeviceAlerts,
   getDevdDeviceDiagSnapshot,
   getDevdUvPrechargePolicy,
-  getDevdDeviceAlerts,
-  getDirectUvPrechargePolicy,
-  requestDevdBmsLowVoltagePrecharge,
-  requestDirectBmsLowVoltagePrecharge,
   getDeviceAlerts,
+  getDirectUvPrechargePolicy,
   getIdentity,
   isHostedHttpServiceApp,
   isPublicStaticApp,
   listDevdDevices,
-  normalizeBaseUrl,
   muteDevdDeviceAlert,
   muteDeviceAlert,
+  normalizeBaseUrl,
   releaseDevdTpsEnableInterlock,
+  requestDevdBmsLowVoltagePrecharge,
+  requestDirectBmsLowVoltagePrecharge,
   subscribeDevdDeviceEvents,
   toErrorEnvelope,
 } from "../api/client";
+import { buildAdvancedPowerDefaults, resolvePreTpsVinMv } from "../api/runtimeModeProfiles";
 import type {
-  AdvancedPowerSettings,
   ActiveAlert,
   ActiveAlertsSnapshot,
+  AdvancedPowerSettings,
   ChargeControlDetail,
+  DevdDevice,
   DeviceRecord,
   DeviceSettings,
-  DevdDevice,
   Identity,
   LanCompanionCandidate,
   SerialLogEntry,
@@ -89,12 +89,8 @@ import type {
   UvPrechargeActionResponse,
   UvPrechargePolicy,
 } from "../api/types";
-import {
-  buildAdvancedPowerDefaults,
-  resolvePreTpsVinMv,
-} from "../api/runtimeModeProfiles";
-import { SegmentedControl } from "../components/ui/segmented-control";
 import { Button } from "../components/ui/button";
+import { SegmentedControl } from "../components/ui/segmented-control";
 import {
   Select,
   SelectContent,
@@ -103,41 +99,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { isDemoQueryEnabled } from "../demo/query";
 import {
-  useDeviceRegistry,
   type AddDeviceInput,
   type DeviceChannelTransport,
   type ManualChargeControlInput,
+  useDeviceRegistry,
   type WifiProvisioningProgress,
 } from "../device-registry/context";
-import { isDemoQueryEnabled } from "../demo/query";
-import { demoSeedIds, type DemoSeed } from "../fixtures/mockDevices";
+import { type DemoSeed, demoSeedIds } from "../fixtures/mockDevices";
+import { PwaInstallPrompt, usePwaInstallRecommendation } from "../pwa/PwaInstallPrompt";
+import { usePwaInstall } from "../pwa/PwaInstallRuntime";
+import { usePwaUpdatePromptVisible } from "../pwa/PwaUpdateRuntime";
 import { isWebSerialSupported } from "../serial/transport";
-import {
-  formatCurrent,
-  formatPercent,
-  formatTemp,
-  formatVoltage,
-  timeAgo,
-} from "../utils/format";
-import {
-  deviceSeverity,
-  modeLabel,
-  severityRank,
-  type Severity,
-} from "../utils/severity";
+import { formatCurrent, formatPercent, formatTemp, formatVoltage, timeAgo } from "../utils/format";
+import { deviceSeverity, modeLabel, type Severity, severityRank } from "../utils/severity";
+import { FirmwarePage as FirmwarePageView } from "./firmware-page";
 import {
   captureTraceScrollAnchor,
   resolveAnchoredTraceScrollTop,
   type TraceScrollAnchor,
 } from "./traceScrollAnchor";
-import { FirmwarePage as FirmwarePageView } from "./firmware-page";
-import {
-  PwaInstallPrompt,
-  usePwaInstallRecommendation,
-} from "../pwa/PwaInstallPrompt";
-import { usePwaInstall } from "../pwa/PwaInstallRuntime";
-import { usePwaUpdatePromptVisible } from "../pwa/PwaUpdateRuntime";
 
 type Route = {
   path: string;
@@ -174,9 +156,7 @@ type DiscoveredLogicalDevice = {
   endpoint: string;
   existingRecord: DeviceRecord | null;
   pendingCompanionCandidate: LanCompanionCandidate | null;
-  channels: Partial<
-    Record<Extract<DeviceChannelTransport, "http" | "devd">, DevdDevice>
-  >;
+  channels: Partial<Record<Extract<DeviceChannelTransport, "http" | "devd">, DevdDevice>>;
   availableTransports: Array<Extract<DeviceChannelTransport, "http" | "devd">>;
   connectionLabel: string;
   firmwareLabel: string;
@@ -279,9 +259,7 @@ export type PagePresentation = {
   showDeviceOverview: boolean;
 };
 
-export function resolvePagePresentation(
-  section: Route["section"],
-): PagePresentation {
+export function resolvePagePresentation(section: Route["section"]): PagePresentation {
   if (section === "fleet") {
     return {
       scope: "fleet",
@@ -309,16 +287,11 @@ export function resolvePagePresentation(
 export function resolveDeviceRouteSection(
   rawSection: string | undefined,
 ): Exclude<Route["section"], "fleet" | "connect"> {
-  return (
-    deviceSections.find((item) => item.id === rawSection)?.id ?? "overview"
-  );
+  return deviceSections.find((item) => item.id === rawSection)?.id ?? "overview";
 }
 
 export function shouldShowDeviceDataContext(
-  record: Pick<
-    DeviceRecord,
-    "connectionState" | "streamState" | "status" | "error"
-  >,
+  record: Pick<DeviceRecord, "connectionState" | "streamState" | "status" | "error">,
 ): boolean {
   return (
     record.connectionState !== "online" ||
@@ -339,13 +312,12 @@ export function resolveMobileNavContext(
   return `${selected.target.alias} / ${connectionSummary(selected)} / ${presentation.title}`;
 }
 
-const appBasePath = normalizeBasePath(
-  import.meta.env.BASE_URL,
-  runtimePathname(),
-);
+const appBasePath = normalizeBasePath(import.meta.env.BASE_URL, runtimePathname());
 const envRuntimeMode = (import.meta.env.VITE_APP_RUNTIME_MODE ?? "").trim();
 const rawEnvDevdTarget = (
-  import.meta.env.VITE_DEFAULT_DEVD_URL ?? import.meta.env.VITE_DEVD_API_BASE ?? ""
+  import.meta.env.VITE_DEFAULT_DEVD_URL ??
+  import.meta.env.VITE_DEVD_API_BASE ??
+  ""
 ).trim();
 const envDevdTarget = rawEnvDevdTarget || "same-origin";
 const docsHref = `${appBasePath}docs/`;
@@ -360,11 +332,7 @@ const credentiallessInputProps = {
   "data-form-type": "other",
 } as const;
 
-export function App({
-  initialPath,
-  initialDevdTarget,
-  forceHostedHttpServiceApp,
-}: AppProps = {}) {
+export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp }: AppProps = {}) {
   const registry = useDeviceRegistry();
   const route = useRoute(initialPath);
   const searchParams = new URLSearchParams(window.location.search);
@@ -392,10 +360,9 @@ export function App({
     };
   }, [demoTheme]);
   const queryDevdTarget = resolveStartupDevdTarget(searchParams, demoMode);
-  const queryHostedHttpServiceApp =
-    demoMode && searchParams.get("mock_hosted") === "1";
+  const queryHostedHttpServiceApp = demoMode && searchParams.get("mock_hosted") === "1";
   const queryBindLogicalDeviceId = demoMode
-    ? (searchParams.get("mock_bind_logical_device_id")?.trim() || "")
+    ? searchParams.get("mock_bind_logical_device_id")?.trim() || ""
     : "";
   const brandLogoSrc = `${appBasePath}brand/mains-aegis/${resolveBrandLogoAsset(
     searchParams,
@@ -404,35 +371,17 @@ export function App({
   )}`;
   const resolvedInitialDevdTarget = initialDevdTarget ?? queryDevdTarget;
   const hostedHttpServiceApp =
-    forceHostedHttpServiceApp ??
-    (queryHostedHttpServiceApp || isHostedHttpServiceApp());
-  const devdTarget = resolveDevdTarget(
-    resolvedInitialDevdTarget,
-    hostedHttpServiceApp,
-    demoMode,
-  );
-  const devdDiscovery = useFleetDevdDiscovery(
-    devdTarget,
-    registry.rememberDiscoveredChannels,
-  );
+    forceHostedHttpServiceApp ?? (queryHostedHttpServiceApp || isHostedHttpServiceApp());
+  const devdTarget = resolveDevdTarget(resolvedInitialDevdTarget, hostedHttpServiceApp, demoMode);
+  const devdDiscovery = useFleetDevdDiscovery(devdTarget, registry.rememberDiscoveredChannels);
   const fleetEntries = useMemo(
-    () =>
-      buildFleetEntries(
-        registry.records,
-        devdDiscovery.devdDevices,
-        devdDiscovery.devdTarget,
-      ),
+    () => buildFleetEntries(registry.records, devdDiscovery.devdDevices, devdDiscovery.devdTarget),
     [registry.records, devdDiscovery.devdDevices, devdDiscovery.devdTarget],
   );
-  const fleetRecords = useMemo(
-    () => fleetEntries.map((entry) => entry.record),
-    [fleetEntries],
-  );
+  const fleetRecords = useMemo(() => fleetEntries.map((entry) => entry.record), [fleetEntries]);
   const fleetAlerts = useFleetActiveAlerts(fleetRecords);
   const registrySelected = route.deviceId
-    ? (registry.records.find(
-        (record) => record.target.deviceId === route.deviceId,
-      ) ?? null)
+    ? (registry.records.find((record) => record.target.deviceId === route.deviceId) ?? null)
     : null;
   const selected = resolveSelectedRecord(
     route.deviceId,
@@ -446,8 +395,7 @@ export function App({
   useEffect(() => {
     if (!route.deviceId || registrySelected) return;
     const fleetRecord =
-      fleetEntries.find((entry) => entry.record.target.deviceId === route.deviceId)
-        ?.record ?? null;
+      fleetEntries.find((entry) => entry.record.target.deviceId === route.deviceId)?.record ?? null;
     if (!fleetRecord) return;
     registry.stageDeviceRecord({
       ...fleetRecord,
@@ -475,9 +423,7 @@ export function App({
 
   const pagePresentation = resolvePagePresentation(route.section);
   const installAvailable =
-    !demoMode &&
-    !pwaInstall.isInstalled &&
-    pwaInstall.availability !== "unavailable";
+    !demoMode && !pwaInstall.isInstalled && pwaInstall.availability !== "unavailable";
   const onInstallFromNavigation = () => {
     void pwaInstall.requestInstall();
   };
@@ -501,16 +447,8 @@ export function App({
           <span className="app-brand-name">Mains Aegis</span>
         </div>
         <nav className="app-nav" aria-label="Primary navigation">
-          <AppNavLink
-            href="/"
-            active={route.section === "fleet"}
-            label="Fleet"
-          />
-          <AppNavLink
-            href="/connect"
-            active={route.section === "connect"}
-            label="Add device"
-          />
+          <AppNavLink href="/" active={route.section === "fleet"} label="Fleet" />
+          <AppNavLink href="/connect" active={route.section === "connect"} label="Add device" />
           <a className="app-nav-link" href={docsHref} target="_blank" rel="noreferrer">
             Docs
           </a>
@@ -530,10 +468,7 @@ export function App({
         className={`main-surface ${route.section === "connect" ? "connect-adapt-command" : ""}`}
       >
         {pagePresentation.showFleetSummary ? (
-          <FleetHeader
-            records={fleetRecords}
-            activeAlertsByDevice={fleetAlerts.snapshots}
-          />
+          <FleetHeader records={fleetRecords} activeAlertsByDevice={fleetAlerts.snapshots} />
         ) : null}
         {renderRoute(
           route,
@@ -649,9 +584,7 @@ export function DevicePageFrame({
   children: ReactNode;
 }) {
   const resolvedSection =
-    section ??
-    deviceSections.find((item) => item.label === presentation.title)?.id ??
-    "overview";
+    section ?? deviceSections.find((item) => item.label === presentation.title)?.id ?? "overview";
   return (
     <div className="device-page-frame" data-evidence-target="device-page">
       <header className="page-header" data-evidence-target="device-page-header">
@@ -703,8 +636,7 @@ export function resolveDevdTarget(
   hostedHttpServiceApp: boolean,
   demoMode: boolean,
 ): string | null {
-  if (demoMode && !hostedHttpServiceApp && !initialDevdTarget && !rawEnvDevdTarget)
-    return null;
+  if (demoMode && !hostedHttpServiceApp && !initialDevdTarget && !rawEnvDevdTarget) return null;
   if (
     (isPublicStaticApp() || envRuntimeMode === "public_static") &&
     !initialDevdTarget &&
@@ -712,16 +644,13 @@ export function resolveDevdTarget(
   )
     return null;
   const candidate = (
-    initialDevdTarget ??
-    (hostedHttpServiceApp ? "same-origin" : envDevdTarget)
+    initialDevdTarget ?? (hostedHttpServiceApp ? "same-origin" : envDevdTarget)
   ).trim();
   if (!candidate) return null;
   return candidate;
 }
 
-function ownerFacingDevdTargetParam(
-  searchParams: URLSearchParams,
-): string | null {
+function ownerFacingDevdTargetParam(searchParams: URLSearchParams): string | null {
   return searchParams.get("devd_target") ?? searchParams.get("mock_devd_target");
 }
 
@@ -729,10 +658,7 @@ export function resolveStartupDevdTarget(
   searchParams: URLSearchParams,
   demoMode: boolean,
 ): string | undefined {
-  return resolveOwnerFacingDevdTarget(
-    ownerFacingDevdTargetParam(searchParams),
-    demoMode,
-  );
+  return resolveOwnerFacingDevdTarget(ownerFacingDevdTargetParam(searchParams), demoMode);
 }
 
 export function resolveOwnerFacingDevdTarget(
@@ -752,8 +678,7 @@ export function resolveConnectRuntimeMode(options: {
 }): ConnectRuntimeMode {
   if (options.hostedHttpServiceApp) return "hosted_devd";
   const publicStaticBuild =
-    options.publicStaticBuild ??
-    (isPublicStaticApp() || envRuntimeMode === "public_static");
+    options.publicStaticBuild ?? (isPublicStaticApp() || envRuntimeMode === "public_static");
   if (publicStaticBuild) {
     return options.devdTarget ? "standalone_with_devd" : "public_static";
   }
@@ -761,10 +686,7 @@ export function resolveConnectRuntimeMode(options: {
 }
 
 export function detectBrowserLanCapability(
-  options: {
-    isSecureContext?: boolean;
-    userAgent?: string;
-  } = {},
+  options: { isSecureContext?: boolean; userAgent?: string } = {},
 ): BrowserLanCapability {
   if (typeof navigator === "undefined" && options.userAgent === undefined) {
     return {
@@ -774,8 +696,7 @@ export function detectBrowserLanCapability(
     };
   }
   const secureContext =
-    options.isSecureContext ??
-    (typeof window !== "undefined" ? window.isSecureContext : false);
+    options.isSecureContext ?? (typeof window !== "undefined" ? window.isSecureContext : false);
   if (!secureContext) {
     return {
       supported: false,
@@ -785,9 +706,7 @@ export function detectBrowserLanCapability(
   }
   const ua = options.userAgent ?? navigator.userAgent;
   const chromeMatch = ua.match(/Chrom(?:e|ium)\/(\d+)/);
-  const chromeVersion = chromeMatch
-    ? Number.parseInt(chromeMatch[1] ?? "", 10)
-    : null;
+  const chromeVersion = chromeMatch ? Number.parseInt(chromeMatch[1] ?? "", 10) : null;
   if (!chromeVersion) {
     return {
       supported: false,
@@ -812,29 +731,22 @@ function parseIpv4Address(input: string): number | null {
   if (
     octets.some(
       (octet, index) =>
-        Number.isNaN(octet) ||
-        octet < 0 ||
-        octet > 255 ||
-        `${octet}` !== parts[index],
+        Number.isNaN(octet) || octet < 0 || octet > 255 || `${octet}` !== parts[index],
     )
   ) {
     return null;
   }
   return (
-    ((octets[0] ?? 0) << 24) >>> 0 |
-    ((octets[1] ?? 0) << 16) |
-    ((octets[2] ?? 0) << 8) |
-    (octets[3] ?? 0)
-  ) >>> 0;
+    ((((octets[0] ?? 0) << 24) >>> 0) |
+      ((octets[1] ?? 0) << 16) |
+      ((octets[2] ?? 0) << 8) |
+      (octets[3] ?? 0)) >>>
+    0
+  );
 }
 
 function ipv4NumberToString(value: number): string {
-  return [
-    (value >>> 24) & 255,
-    (value >>> 16) & 255,
-    (value >>> 8) & 255,
-    value & 255,
-  ].join(".");
+  return [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join(".");
 }
 
 export function expandIpv4Cidr(input: string): {
@@ -857,11 +769,7 @@ export function expandIpv4Cidr(input: string): {
   const mask = prefix === 0 ? 0 : (0xffffffff << hostBits) >>> 0;
   const network = ip & mask;
   const hosts: string[] = [];
-  for (
-    let current = network + 1;
-    current < network + blockSize - 1;
-    current += 1
-  ) {
+  for (let current = network + 1; current < network + blockSize - 1; current += 1) {
     hosts.push(ipv4NumberToString(current >>> 0));
   }
   return {
@@ -877,12 +785,7 @@ function isIpv4Host(value: string): boolean {
 
 export function resolveManualHttpRememberedChannel(
   target: string,
-): Partial<
-  Pick<
-  AddDeviceInput,
-  "rememberedHttpBaseUrl" | "rememberedHttpFallbackBaseUrl"
-  >
-> {
+): Partial<Pick<AddDeviceInput, "rememberedHttpBaseUrl" | "rememberedHttpFallbackBaseUrl">> {
   const normalizedTarget = normalizeBaseUrl(target);
   if (!normalizedTarget) return {};
   const host = normalizedTarget.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
@@ -894,23 +797,16 @@ export function resolveManualHttpRememberedChannel(
 
 export function isLanIdentityCandidate(identity: Identity): boolean {
   return (
-    identity.role === "ups" &&
-    identity.api_version === "v1" &&
-    identity.device_id.trim().length > 0
+    identity.role === "ups" && identity.api_version === "v1" && identity.device_id.trim().length > 0
   );
 }
 
 function useFleetDevdDiscovery(
   devdTarget: string | null,
-  rememberDiscoveredChannels: (
-    devdBaseUrl: string,
-    devices: DevdDevice[],
-  ) => void,
+  rememberDiscoveredChannels: (devdBaseUrl: string, devices: DevdDevice[]) => void,
 ) {
   const [devdDevices, setDevdDevices] = useState<DevdDevice[]>([]);
-  const [status, setStatus] = useState<FleetDiscoveryStatus>(
-    devdTarget ? "checking" : "idle",
-  );
+  const [status, setStatus] = useState<FleetDiscoveryStatus>(devdTarget ? "checking" : "idle");
   const [isRefreshing, setIsRefreshing] = useState(Boolean(devdTarget));
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const hasDiscoverySnapshot = useRef(false);
@@ -918,10 +814,7 @@ function useFleetDevdDiscovery(
 
   const filterDevices = useCallback(
     (devices: DevdDevice[]) =>
-      devices.filter(
-        (device) =>
-          device.transport !== "lan" || isMainsAegisLanDevice(device),
-      ),
+      devices.filter((device) => device.transport !== "lan" || isMainsAegisLanDevice(device)),
     [],
   );
 
@@ -962,8 +855,7 @@ function useFleetDevdDiscovery(
         setLastUpdated(null);
       }
     } finally {
-      if (requestGeneration === discoveryRequestGeneration.current)
-        setIsRefreshing(false);
+      if (requestGeneration === discoveryRequestGeneration.current) setIsRefreshing(false);
     }
   }, [applyDiscoverySnapshot, devdTarget]);
 
@@ -1016,11 +908,7 @@ function navigate(path: string) {
     const theme = currentSearch.get("theme")?.trim();
     if (theme) next.searchParams.set("theme", theme);
   }
-  window.history.pushState(
-    null,
-    "",
-    `${next.pathname}${next.search}${next.hash}`,
-  );
+  window.history.pushState(null, "", `${next.pathname}${next.search}${next.hash}`);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -1041,14 +929,10 @@ export function resolveDemoTheme(
   return requested === "light" || requested === "dark" ? requested : null;
 }
 
-export function normalizeBasePath(
-  base: string | undefined,
-  runtimePathname = "/",
-): string {
+export function normalizeBasePath(base: string | undefined, runtimePathname = "/"): string {
   const raw = (base ?? "").trim();
   if (!raw || raw === "/") return "/";
-  if (raw === "." || raw === "./")
-    return normalizeRuntimeBasePath(runtimePathname);
+  if (raw === "." || raw === "./") return normalizeRuntimeBasePath(runtimePathname);
   if (!raw.startsWith("/") && /^[a-z][a-z0-9+.-]*:/i.test(raw)) return "/";
   if (raw.startsWith("./") || raw.startsWith("../"))
     return normalizeRuntimeBasePath(runtimePathname);
@@ -1061,9 +945,7 @@ function normalizeRuntimeBasePath(pathname: string): string {
   const withLeading = pathnameOnly.startsWith("/") ? pathnameOnly : `/${pathnameOnly}`;
   const rawSegments = withLeading.split("/").filter(Boolean);
   const lastSegment = rawSegments.at(-1);
-  const hasIndexLikeEntry = lastSegment
-    ? ["index.html", "404.html"].includes(lastSegment)
-    : false;
+  const hasIndexLikeEntry = lastSegment ? ["index.html", "404.html"].includes(lastSegment) : false;
   const segments = hasIndexLikeEntry ? rawSegments.slice(0, -1) : rawSegments;
   if (segments.length === 0) return "/";
   const routeIndex = segments.findIndex((segment) =>
@@ -1074,8 +956,7 @@ function normalizeRuntimeBasePath(pathname: string): string {
   if (hasIndexLikeEntry) return `/${segments.join("/")}/`;
   if (withLeading.endsWith("/")) return `/${segments.join("/")}/`;
   if (segments.length === 2) return `/${segments.join("/")}/`;
-  if (segments.length === 1)
-    return withLeading.endsWith("/") ? `/${segments[0]}/` : "/";
+  if (segments.length === 1) return withLeading.endsWith("/") ? `/${segments[0]}/` : "/";
   return "/";
 }
 
@@ -1106,8 +987,7 @@ function deviceHref(deviceId: string, section: string) {
 }
 
 function deviceDefaultHref(record: DeviceRecord) {
-  const preferred =
-    activeRecordTransport(record) ?? preferredRecordTransport(record);
+  const preferred = activeRecordTransport(record) ?? preferredRecordTransport(record);
   return deviceHref(
     record.target.deviceId,
     preferred === "serial" || preferred === "devd" ? "firmware" : "overview",
@@ -1131,16 +1011,12 @@ export function resolveSelectedRecord(
   allowTemporaryRegistry = true,
 ) {
   if (!deviceId) return null;
-  const registryRecord =
-    records.find((record) => record.target.deviceId === deviceId) ?? null;
+  const registryRecord = records.find((record) => record.target.deviceId === deviceId) ?? null;
   const fleetRecord =
-    fleetEntries.find((entry) => entry.record.target.deviceId === deviceId)
-      ?.record ?? null;
+    fleetEntries.find((entry) => entry.record.target.deviceId === deviceId)?.record ?? null;
   if (!registryRecord) return fleetRecord;
   if (!fleetRecord) {
-    return registryRecord.target.temporary && !allowTemporaryRegistry
-      ? null
-      : registryRecord;
+    return registryRecord.target.temporary && !allowTemporaryRegistry ? null : registryRecord;
   }
   const registryActionFailure =
     registryRecord.target.transport === "http" &&
@@ -1153,11 +1029,7 @@ export function resolveSelectedRecord(
     return fleetRecord;
   }
   if (registryRecord.target.temporary) return fleetRecord;
-  if (
-    registryRecord.target.temporary &&
-    !registryRecord.status &&
-    fleetRecord.status
-  ) {
+  if (registryRecord.target.temporary && !registryRecord.status && fleetRecord.status) {
     return fleetRecord;
   }
   return registryRecord;
@@ -1220,11 +1092,7 @@ function DemoControlPanel({
         <img src={brandLogoSrc} alt="" aria-hidden="true" />
       </button>
       {open ? (
-        <section
-          className="demo-control-panel"
-          style={panelStyle}
-          aria-label="Demo control panel"
-        >
+        <section className="demo-control-panel" style={panelStyle} aria-label="Demo control panel">
           <header className="demo-control-header">
             <button
               className="demo-control-drag-handle"
@@ -1254,10 +1122,7 @@ function DemoControlPanel({
           </header>
           <div className="demo-control-field">
             <span id={scenarioId}>Scenario</span>
-            <Select
-              value={seed}
-              onValueChange={(value) => onSeedChange(value as DemoSeed)}
-            >
+            <Select value={seed} onValueChange={(value) => onSeedChange(value as DemoSeed)}>
               <SelectTrigger aria-labelledby={scenarioId}>
                 <SelectValue />
               </SelectTrigger>
@@ -1283,15 +1148,7 @@ function DemoControlPanel({
   );
 }
 
-function AppNavLink({
-  href,
-  active,
-  label,
-}: {
-  href: string;
-  active: boolean;
-  label: string;
-}) {
+function AppNavLink({ href, active, label }: { href: string; active: boolean; label: string }) {
   return (
     <a
       className={`app-nav-link${active ? " is-active" : ""}`}
@@ -1360,14 +1217,12 @@ export function FleetHeader({
   activeAlertsByDevice: Record<string, ActiveAlertsSnapshot>;
 }) {
   const counts = useMemo(() => {
-    const severities = records.map(
-      (record) =>
-        activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null),
+    const severities = records.map((record) =>
+      activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null),
     );
     return {
       total: records.length,
-      online: records.filter((record) => record.connectionState === "online")
-        .length,
+      online: records.filter((record) => record.connectionState === "online").length,
       critical: severities.filter((severity) => severity === "critical").length,
       warning: severities.filter((severity) => severity === "warning").length,
       offline: records.filter((record) => deviceSeverity(record) === "offline").length,
@@ -1377,8 +1232,7 @@ export function FleetHeader({
   const alertTargetDeviceId = (severity: "critical" | "warning") =>
     records.find(
       (record) =>
-        activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null) ===
-        severity,
+        activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null) === severity,
     )?.target.deviceId ?? null;
   const criticalTarget = alertTargetDeviceId("critical");
   const warningTarget = alertTargetDeviceId("warning");
@@ -1433,8 +1287,8 @@ export function FleetHeader({
             </button>
           ) : null}
           <span>
-            {counts.total} {counts.total === 1 ? "device" : "devices"} ·{" "}
-            {counts.online} online · {counts.offline} offline
+            {counts.total} {counts.total === 1 ? "device" : "devices"} · {counts.online} online ·{" "}
+            {counts.offline} offline
           </span>
         </span>
       </div>
@@ -1452,27 +1306,21 @@ function FleetPage({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Severity | "all">("all");
   const initialLoading =
-    discovery.status === "checking" &&
-    discovery.isRefreshing &&
-    entries.length === 0;
+    discovery.status === "checking" && discovery.isRefreshing && entries.length === 0;
   const showRefreshingHint =
-    discovery.isRefreshing &&
-    entries.length > 0 &&
-    discovery.devdTarget !== null;
+    discovery.isRefreshing && entries.length > 0 && discovery.devdTarget !== null;
   const filtered = entries
     .filter((entry) => {
       const record = entry.record;
       const haystack =
         `${record.target.alias} ${record.target.location} ${record.identity?.hostname ?? record.target.deviceId}`.toLowerCase();
       const matchesQuery = haystack.includes(query.toLowerCase());
-      const matchesFilter =
-        filter === "all" || deviceSeverity(record) === filter;
+      const matchesFilter = filter === "all" || deviceSeverity(record) === filter;
       return matchesQuery && matchesFilter;
     })
     .sort(
       (left, right) =>
-        severityRank(deviceSeverity(left.record)) -
-          severityRank(deviceSeverity(right.record)) ||
+        severityRank(deviceSeverity(left.record)) - severityRank(deviceSeverity(right.record)) ||
         left.record.target.alias.localeCompare(right.record.target.alias),
     );
 
@@ -1531,8 +1379,8 @@ function FleetLoadingState() {
       <Loader2 size={28} className="spin-icon" />
       <h2>Loading UPS fleet</h2>
       <p>
-        Loading saved devices and current mains-aegis-devd device records
-        before the fleet view renders.
+        Loading saved devices and current mains-aegis-devd device records before the fleet view
+        renders.
       </p>
     </section>
   );
@@ -1548,11 +1396,7 @@ function FleetEmptyState({ hasDevices }: { hasDevices: boolean }) {
           ? "Adjust the search or status filter to bring devices back into view."
           : "No device is saved in this browser, and mains-aegis-devd is not reporting any current device records. Open the add-device page to review devd records or save a device."}
       </p>
-      <button
-        className="primary-button"
-        type="button"
-        onClick={() => navigate("/connect")}
-      >
+      <button className="primary-button" type="button" onClick={() => navigate("/connect")}>
         Add device
       </button>
     </section>
@@ -1579,10 +1423,7 @@ function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
     <li className={`fleet-card severity-${severity}`}>
       <article className="fleet-card-body">
         <header className="fleet-card-head">
-          <span
-            className={`status-dot ${record.connectionState}`}
-            aria-hidden="true"
-          />
+          <span className={`status-dot ${record.connectionState}`} aria-hidden="true" />
           <div className="fleet-card-identity">
             <h2 className="fleet-card-alias">
               <a
@@ -1597,10 +1438,7 @@ function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
               </a>
             </h2>
             <p className="fleet-card-where">
-              {[
-                record.target.location,
-                record.identity?.hostname ?? record.target.deviceId,
-              ]
+              {[record.target.location, record.identity?.hostname ?? record.target.deviceId]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
@@ -1613,9 +1451,7 @@ function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
           >
             {offline ? "OFFLINE" : modeLabel(status?.mode)}
           </span>
-          <span className={`severity-badge severity-${severity}`}>
-            {severity}
-          </span>
+          <span className={`severity-badge severity-${severity}`}>{severity}</span>
           {saved ? null : <span className="transport-badge devd">devd record</span>}
         </div>
 
@@ -1662,29 +1498,18 @@ function ConnectionBadges({ record }: { record: DeviceRecord }) {
   return (
     <span className="connection-badges">
       {channels.map((transport) => (
-        <span
-          className={`transport-badge ${transportBadgeClass(transport)}`}
-          key={transport}
-        >
-          {transport === active
-            ? channelBadgeLabel(transport)
-            : channelBadgeLabel(transport)}
+        <span className={`transport-badge ${transportBadgeClass(transport)}`} key={transport}>
+          {transport === active ? channelBadgeLabel(transport) : channelBadgeLabel(transport)}
         </span>
       ))}
-      {active === null ? (
-        <span className="transport-badge offline">Offline</span>
-      ) : null}
+      {active === null ? <span className="transport-badge offline">Offline</span> : null}
     </span>
   );
 }
 
-function activeRecordTransport(
-  record: DeviceRecord,
-): DeviceChannelTransport | null {
-  if (record.serial?.connected)
-    return record.serial.source === "devd" ? "devd" : "serial";
-  if (record.target.transport === "devd" && record.connectionState === "online")
-    return "devd";
+function activeRecordTransport(record: DeviceRecord): DeviceChannelTransport | null {
+  if (record.serial?.connected) return record.serial.source === "devd" ? "devd" : "serial";
+  if (record.target.transport === "devd" && record.connectionState === "online") return "devd";
   if (
     (record.target.transport ?? "http") === "http" &&
     (record.connectionState === "online" ||
@@ -1693,11 +1518,7 @@ function activeRecordTransport(
   ) {
     return "http";
   }
-  if (
-    record.target.transport === "serial" &&
-    record.connectionState === "online"
-  )
-    return "serial";
+  if (record.target.transport === "serial" && record.connectionState === "online") return "serial";
   return null;
 }
 
@@ -1709,9 +1530,7 @@ export function deviceSettingsAvailable(record: DeviceRecord): boolean {
   return false;
 }
 
-function preferredRecordTransport(
-  record: DeviceRecord,
-): DeviceChannelTransport {
+function preferredRecordTransport(record: DeviceRecord): DeviceChannelTransport {
   const preferred = record.target.preferredTransport;
   if (preferred && hasRememberedChannel(record, preferred)) return preferred;
   if (hasRememberedChannel(record, "devd")) return "devd";
@@ -1719,45 +1538,37 @@ function preferredRecordTransport(
   return "serial";
 }
 
-function availableRecordChannels(
-  record: DeviceRecord,
-): DeviceChannelTransport[] {
+function availableRecordChannels(record: DeviceRecord): DeviceChannelTransport[] {
   return sortTransportsByPreference(
-    (["devd", "http", "serial"] as DeviceChannelTransport[]).filter(
-      (transport) => hasRememberedChannel(record, transport),
+    (["devd", "http", "serial"] as DeviceChannelTransport[]).filter((transport) =>
+      hasRememberedChannel(record, transport),
     ),
     preferredRecordTransport(record),
   );
 }
 
-function hasRememberedChannel(
-  record: DeviceRecord,
-  transport: DeviceChannelTransport,
-): boolean {
+function hasRememberedChannel(record: DeviceRecord, transport: DeviceChannelTransport): boolean {
   if (transport === "http")
     return Boolean(
-      record.target.rememberedChannels?.http ||
-      (record.target.transport ?? "http") === "http",
+      record.target.rememberedChannels?.http || (record.target.transport ?? "http") === "http",
     );
   if (transport === "devd")
     return Boolean(
       record.target.rememberedChannels?.devd ||
-      record.target.transport === "devd" ||
-      record.serial?.source === "devd",
+        record.target.transport === "devd" ||
+        record.serial?.source === "devd",
     );
   return Boolean(
     record.target.rememberedChannels?.serial ||
-    record.target.transport === "serial" ||
-    (record.serial && record.serial.source !== "devd"),
+      record.target.transport === "serial" ||
+      (record.serial && record.serial.source !== "devd"),
   );
 }
 
 function rememberedHttpBaseUrl(record: DeviceRecord): string | null {
   return (
     record.target.rememberedChannels?.http?.baseUrl ??
-    ((record.target.transport ?? "http") === "http"
-      ? record.target.baseUrl
-      : null)
+    ((record.target.transport ?? "http") === "http" ? record.target.baseUrl : null)
   );
 }
 
@@ -1765,9 +1576,7 @@ function rememberedHttpBaseUrls(record: DeviceRecord): string[] {
   const candidates = [
     record.target.rememberedChannels?.http?.baseUrl,
     record.target.rememberedChannels?.http?.fallbackBaseUrl,
-    (record.target.transport ?? "http") === "http"
-      ? record.target.baseUrl
-      : null,
+    (record.target.transport ?? "http") === "http" ? record.target.baseUrl : null,
   ];
   const result: string[] = [];
   for (const candidate of candidates) {
@@ -1794,14 +1603,10 @@ function sortTransportsByPreference<T extends DeviceChannelTransport>(
   preferred: DeviceChannelTransport,
 ): T[] {
   const order: DeviceChannelTransport[] = [preferred, "devd", "http", "serial"];
-  return [...transports].sort(
-    (left, right) => order.indexOf(left) - order.indexOf(right),
-  );
+  return [...transports].sort((left, right) => order.indexOf(left) - order.indexOf(right));
 }
 
-function transportBadgeClass(
-  transport: DeviceChannelTransport,
-): "http" | "serial" | "devd" {
+function transportBadgeClass(transport: DeviceChannelTransport): "http" | "serial" | "devd" {
   if (transport === "http") return "http";
   if (transport === "devd") return "devd";
   return "serial";
@@ -1827,10 +1632,7 @@ function channelDiscoverBusyText(transport: DeviceChannelTransport): string {
   return transport === "http" ? "Adding" : "Binding";
 }
 
-function channelUseText(
-  transport: DeviceChannelTransport,
-  active = false,
-): string {
+function channelUseText(transport: DeviceChannelTransport, active = false): string {
   return `${active ? "Using" : "Use"} ${channelActionLabel(transport)}`;
 }
 
@@ -1839,9 +1641,7 @@ function channelOpenText(transport: DeviceChannelTransport): string {
 }
 
 function devdLogicalDeviceId(device: DevdDevice): string | null {
-  return (
-    device.binding?.logical_device_id ?? device.identity?.device_id ?? null
-  );
+  return device.binding?.logical_device_id ?? device.identity?.device_id ?? null;
 }
 
 function bindTargetLabel(record: DeviceRecord): string {
@@ -1860,8 +1660,7 @@ function discoveryHttpChannel(device: DevdDevice): DevdDevice | null {
     transport: "lan",
     port_path: null,
     lan_address: device.lan_address,
-    connection:
-      (device.lan_conflict_addresses?.length ?? 0) > 0 ? "error" : "connected",
+    connection: (device.lan_conflict_addresses?.length ?? 0) > 0 ? "error" : "connected",
   };
 }
 
@@ -1888,9 +1687,7 @@ export function buildDiscoveredLogicalDevices(
         null)
       : null;
     const availableTransports = sortTransportsByPreference(
-      (["devd", "http"] as const).filter(
-        (candidate) => nextChannels[candidate],
-      ),
+      (["devd", "http"] as const).filter((candidate) => nextChannels[candidate]),
       existingRecord
         ? preferredRecordTransport(existingRecord)
         : nextChannels.devd
@@ -1904,12 +1701,10 @@ export function buildDiscoveredLogicalDevices(
     grouped.set(key, {
       key,
       deviceId,
-      displayName:
-        existingRecord?.target.alias ?? deviceId ?? primaryDevice.display_name,
+      displayName: existingRecord?.target.alias ?? deviceId ?? primaryDevice.display_name,
       endpoint: endpoints.join(" / "),
       existingRecord,
-      pendingCompanionCandidate:
-        nextChannels.devd?.companion_lan_candidate ?? null,
+      pendingCompanionCandidate: nextChannels.devd?.companion_lan_candidate ?? null,
       channels: nextChannels,
       availableTransports,
       connectionLabel: availableTransports
@@ -1918,8 +1713,7 @@ export function buildDiscoveredLogicalDevices(
             `${channelBadgeLabel(candidate)} ${nextChannels[candidate]?.connection ?? "pending"}`,
         )
         .join(" / "),
-      firmwareLabel:
-        primaryDevice.identity?.firmware.build_id ?? "identity pending",
+      firmwareLabel: primaryDevice.identity?.firmware.build_id ?? "identity pending",
       logLabel: availableTransports
         .map(
           (candidate) =>
@@ -1976,26 +1770,20 @@ function buildFleetEntryRecord(
   if (!deviceId) return null;
   const httpDevice = discovered.channels.http ?? null;
   const devdDevice = discovered.channels.devd ?? null;
-  const identity =
-    httpDevice?.identity ??
-    devdDevice?.identity ??
-    existingRecord?.identity ??
-    null;
+  const identity = httpDevice?.identity ?? devdDevice?.identity ?? existingRecord?.identity ?? null;
   const companion = httpDevice?.binding?.lan_companion ?? null;
-  const companionBaseUrl = companion
-    ? normalizeBaseUrl(companion.mdns_host)
-    : null;
+  const companionBaseUrl = companion ? normalizeBaseUrl(companion.mdns_host) : null;
   const companionFallbackAddress = httpDevice?.lan_address ?? companion?.ip;
-  const companionFallbackBaseUrl = companionFallbackAddress && companion
-    ? normalizeBaseUrl(`${companionFallbackAddress}:${companion.port}`)
-    : null;
-  const httpBaseUrl =
-    companionBaseUrl ?? devdLanBaseUrl(httpDevice, identity);
+  const companionFallbackBaseUrl =
+    companionFallbackAddress && companion
+      ? normalizeBaseUrl(`${companionFallbackAddress}:${companion.port}`)
+      : null;
+  const httpBaseUrl = companionBaseUrl ?? devdLanBaseUrl(httpDevice, identity);
   const hasDevdChannel = Boolean(devdDevice);
   const targetTransport = hasDevdChannel ? "devd" : "http";
   const targetBaseUrl = hasDevdChannel
     ? devdBaseUrl
-    : httpBaseUrl ?? existingRecord?.target.baseUrl ?? devdBaseUrl;
+    : (httpBaseUrl ?? existingRecord?.target.baseUrl ?? devdBaseUrl);
   const devdRecordId =
     devdDevice?.id ??
     httpDevice?.id ??
@@ -2004,10 +1792,7 @@ function buildFleetEntryRecord(
   const target = {
     deviceId,
     baseUrl: targetBaseUrl,
-    alias:
-      existingRecord?.target.alias ??
-      identity?.hostname ??
-      discovered.displayName,
+    alias: existingRecord?.target.alias ?? identity?.hostname ?? discovered.displayName,
     location: existingRecord?.target.location ?? "devd records",
     addedAt: existingRecord?.target.addedAt ?? new Date().toISOString(),
     transport: targetTransport as "devd" | "http",
@@ -2025,12 +1810,10 @@ function buildFleetEntryRecord(
               seenAt: new Date().toISOString(),
               source: "devd_discovery" as const,
               mdnsHost:
-                companion?.mdns_host ??
-                existingRecord?.target.rememberedChannels?.http?.mdnsHost,
+                companion?.mdns_host ?? existingRecord?.target.rememberedChannels?.http?.mdnsHost,
               fallbackBaseUrl:
                 companionFallbackBaseUrl ??
-                existingRecord?.target.rememberedChannels?.http
-                  ?.fallbackBaseUrl,
+                existingRecord?.target.rememberedChannels?.http?.fallbackBaseUrl,
             },
           }
         : {}),
@@ -2040,27 +1823,20 @@ function buildFleetEntryRecord(
               baseUrl: devdBaseUrl,
               devdDeviceId: devdRecordId,
               seenAt: new Date().toISOString(),
-              transport:
-                devdDevice.transport === "mock" ? "mock" : "usb",
+              transport: devdDevice.transport === "mock" ? "mock" : "usb",
             },
           }
         : {}),
     },
   } satisfies DeviceRecord["target"];
   const connected =
-    httpDevice?.connection === "connected" ||
-    devdDevice?.connection === "connected";
-  const connecting =
-    httpDevice?.connection === "busy" || devdDevice?.connection === "busy";
-  const errored =
-    httpDevice?.connection === "error" || devdDevice?.connection === "error";
+    httpDevice?.connection === "connected" || devdDevice?.connection === "connected";
+  const connecting = httpDevice?.connection === "busy" || devdDevice?.connection === "busy";
+  const errored = httpDevice?.connection === "error" || devdDevice?.connection === "error";
   const preserveTransportFailure =
-    existingRecord?.target.temporary === true &&
-    hasTransportFailure(existingRecord);
+    existingRecord?.target.temporary === true && hasTransportFailure(existingRecord);
   const recoveredTransportFailure =
-    !preserveTransportFailure &&
-    connected &&
-    hasTransportFailure(existingRecord);
+    !preserveTransportFailure && connected && hasTransportFailure(existingRecord);
   const recoveredActionError =
     !preserveTransportFailure &&
     connected &&
@@ -2074,9 +1850,7 @@ function buildFleetEntryRecord(
     identity,
     network: identity?.network ?? existingRecord?.network ?? null,
     settings: existingRecord?.settings ?? null,
-    status:
-      currentStatus ??
-      (recoveredTransportFailure ? null : existingRecord?.status ?? null),
+    status: currentStatus ?? (recoveredTransportFailure ? null : (existingRecord?.status ?? null)),
     connectionState: preserveTransportFailure
       ? existingRecord!.connectionState
       : connected
@@ -2096,11 +1870,9 @@ function buildFleetEntryRecord(
           ? currentStatus
             ? "polling"
             : "idle"
-        : (existingRecord?.streamState ?? "idle"),
-    error: recoveredTransportFailure ? null : existingRecord?.error ?? null,
-    errorSource: recoveredTransportFailure
-      ? undefined
-      : existingRecord?.errorSource,
+          : (existingRecord?.streamState ?? "idle"),
+    error: recoveredTransportFailure ? null : (existingRecord?.error ?? null),
+    errorSource: recoveredTransportFailure ? undefined : existingRecord?.errorSource,
     commandError: existingRecord?.commandError,
     lastUpdated: new Date().toISOString(),
     serial:
@@ -2122,8 +1894,7 @@ function buildFleetEntryRecord(
 }
 
 function devdDeviceEndpoint(device: DevdDevice): string {
-  if (device.transport === "lan")
-    return device.lan_address ?? device.display_name;
+  if (device.transport === "lan") return device.lan_address ?? device.display_name;
   return device.port_path ?? device.display_name;
 }
 
@@ -2150,17 +1921,11 @@ function isConnectableDevdDevice(device: DevdDevice): boolean {
   if (device.transport === "mock") return true;
   if (device.transport === "native_serial") return Boolean(device.port_path);
   if (device.transport !== "lan") return false;
-  return (
-    isMainsAegisLanDevice(device) &&
-    (device.lan_conflict_addresses?.length ?? 0) === 0
-  );
+  return isMainsAegisLanDevice(device) && (device.lan_conflict_addresses?.length ?? 0) === 0;
 }
 
 function isMainsAegisLanDevice(device: DevdDevice): boolean {
-  return (
-    device.transport === "lan" &&
-    device.identity?.firmware.protocol === "mains-aegis.cdc.v1"
-  );
+  return device.transport === "lan" && device.identity?.firmware.protocol === "mains-aegis.cdc.v1";
 }
 
 export function ConnectPageHeading({ description }: { description: string }) {
@@ -2199,13 +1964,9 @@ export function ConnectPage({
   } = useDeviceRegistry();
   const demoMode = demoSeed !== null;
   const queryBindLogicalDeviceId =
-    new URLSearchParams(window.location.search)
-      .get("mock_bind_logical_device_id")
-      ?.trim() || "";
+    new URLSearchParams(window.location.search).get("mock_bind_logical_device_id")?.trim() || "";
   const queryMockBrowserCapability =
-    new URLSearchParams(window.location.search)
-      .get("mock_browser_capability")
-      ?.trim() || "";
+    new URLSearchParams(window.location.search).get("mock_browser_capability")?.trim() || "";
   const [target, setTarget] = useState("");
   const [alias, setAlias] = useState("");
   const [location, setLocation] = useState("");
@@ -2215,23 +1976,20 @@ export function ConnectPage({
   const [fallbackDevdTarget] = useState(() =>
     demoMode
       ? (initialDevdTarget ?? "mock:devd")
-      : (initialDevdTarget ??
-        (hostedHttpServiceApp ? "same-origin" : envDevdTarget)),
+      : (initialDevdTarget ?? (hostedHttpServiceApp ? "same-origin" : envDevdTarget)),
   );
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [usbMessage, setUsbMessage] = useState<UiFeedback | null>(null);
   const [devdMessage, setDevdMessage] = useState<UiFeedback | null>(null);
-  const [usbFirmwareOverridePending, setUsbFirmwareOverridePending] =
-    useState(false);
-  const [devdFirmwareOverrideMessage, setDevdFirmwareOverrideMessage] =
-    useState<UiFeedback | null>(null);
-  const [devdFirmwareOverrideDeviceId, setDevdFirmwareOverrideDeviceId] =
-    useState<string | null>(null);
-  const [devdConnectingDeviceId, setDevdConnectingDeviceId] = useState<
-    string | null
-  >(null);
-  const [savedDeviceMessage, setSavedDeviceMessage] =
-    useState<UiFeedback | null>(null);
+  const [usbFirmwareOverridePending, setUsbFirmwareOverridePending] = useState(false);
+  const [devdFirmwareOverrideMessage, setDevdFirmwareOverrideMessage] = useState<UiFeedback | null>(
+    null,
+  );
+  const [devdFirmwareOverrideDeviceId, setDevdFirmwareOverrideDeviceId] = useState<string | null>(
+    null,
+  );
+  const [devdConnectingDeviceId, setDevdConnectingDeviceId] = useState<string | null>(null);
+  const [savedDeviceMessage, setSavedDeviceMessage] = useState<UiFeedback | null>(null);
   const [savedDeviceSwitchTarget, setSavedDeviceSwitchTarget] = useState<{
     deviceId: string;
     transport: DeviceChannelTransport;
@@ -2239,19 +1997,19 @@ export function ConnectPage({
   const [busy, setBusy] = useState(false);
   const [usbBusy, setUsbBusy] = useState(false);
   const [devdBusy, setDevdBusy] = useState(false);
-  const [companionConfirmingDeviceId, setCompanionConfirmingDeviceId] =
-    useState<string | null>(null);
-  const [companionDismissingDeviceId, setCompanionDismissingDeviceId] =
-    useState<string | null>(null);
-  const [devdBindTargets, setDevdBindTargets] = useState<Record<string, string>>(
-    () => {
-      const initialTargets: Record<string, string> = {};
-      if (queryBindLogicalDeviceId) {
-        initialTargets["mock-devd-usb-pending"] = queryBindLogicalDeviceId;
-      }
-      return initialTargets;
-    },
+  const [companionConfirmingDeviceId, setCompanionConfirmingDeviceId] = useState<string | null>(
+    null,
   );
+  const [companionDismissingDeviceId, setCompanionDismissingDeviceId] = useState<string | null>(
+    null,
+  );
+  const [devdBindTargets, setDevdBindTargets] = useState<Record<string, string>>(() => {
+    const initialTargets: Record<string, string> = {};
+    if (queryBindLogicalDeviceId) {
+      initialTargets["mock-devd-usb-pending"] = queryBindLogicalDeviceId;
+    }
+    return initialTargets;
+  });
   const [scanState, setScanState] = useState<ScanState>({
     status: "idle",
     cidr: "",
@@ -2285,15 +2043,12 @@ export function ConnectPage({
     }
     return detectBrowserLanCapability();
   }, [demoMode, queryMockBrowserCapability]);
-  const publicStaticBuild =
-    isPublicStaticApp() || envRuntimeMode === "public_static";
+  const publicStaticBuild = isPublicStaticApp() || envRuntimeMode === "public_static";
   const showLanScanPanel = publicStaticBuild;
   const bindTargetOptions = useMemo<BindTargetOption[]>(
     () =>
       [...records]
-        .sort((left, right) =>
-          left.target.alias.localeCompare(right.target.alias),
-        )
+        .sort((left, right) => left.target.alias.localeCompare(right.target.alias))
         .map((record) => ({
           deviceId: record.target.deviceId,
           label: bindTargetLabel(record),
@@ -2326,8 +2081,7 @@ export function ConnectPage({
         errorFeedback({
           code: "browser_lan_capability_required",
           message:
-            browserLanCapability.reason ??
-            "Use Chrome 142+ in a secure context for LAN access.",
+            browserLanCapability.reason ?? "Use Chrome 142+ in a secure context for LAN access.",
           retryable: false,
           details: { runtimeMode },
         }),
@@ -2362,15 +2116,14 @@ export function ConnectPage({
         message: errorFeedback({
           code: "browser_lan_capability_required",
           message:
-            browserLanCapability.reason ??
-            "Use Chrome 142+ in a secure context for LAN access.",
+            browserLanCapability.reason ?? "Use Chrome 142+ in a secure context for LAN access.",
           retryable: false,
           details: { runtimeMode },
         }),
       }));
       return;
     }
-    let expanded;
+    let expanded: { hosts: string[]; normalized: string };
     try {
       expanded = expandIpv4Cidr(cidr);
     } catch (error) {
@@ -2410,15 +2163,10 @@ export function ConnectPage({
           if (!isLanIdentityCandidate(identity)) {
             continue;
           }
-          const mdnsHost =
-            identity.hostname_fqdn?.trim() || identity.hostname?.trim() || null;
-          const mdnsBaseUrl = mdnsHost
-            ? normalizeBaseUrl(mdnsHost)
-            : fallbackBaseUrl;
+          const mdnsHost = identity.hostname_fqdn?.trim() || identity.hostname?.trim() || null;
+          const mdnsBaseUrl = mdnsHost ? normalizeBaseUrl(mdnsHost) : fallbackBaseUrl;
           const existingRecord =
-            records.find(
-              (record) => record.target.deviceId === identity.device_id,
-            ) ?? null;
+            records.find((record) => record.target.deviceId === identity.device_id) ?? null;
           candidates.set(identity.device_id, {
             key: identity.device_id,
             deviceId: identity.device_id,
@@ -2430,20 +2178,15 @@ export function ConnectPage({
             baseUrl: mdnsBaseUrl,
             mdnsBaseUrl,
             mdnsHost,
-            fallbackBaseUrl:
-              fallbackBaseUrl !== mdnsBaseUrl ? fallbackBaseUrl : null,
+            fallbackBaseUrl: fallbackBaseUrl !== mdnsBaseUrl ? fallbackBaseUrl : null,
             identity,
             existingRecord,
           });
-        } catch {
-          continue;
-        }
+        } catch {}
       }
     };
     await Promise.all(
-      Array.from({ length: Math.min(limit, expanded.hosts.length) }, () =>
-        worker(),
-      ),
+      Array.from({ length: Math.min(limit, expanded.hosts.length) }, () => worker()),
     );
     const nextCandidates = Array.from(candidates.values()).sort((left, right) =>
       left.alias.localeCompare(right.alias),
@@ -2499,14 +2242,10 @@ export function ConnectPage({
       setUsbFirmwareOverridePending(false);
       setUsbAlias("");
       setUsbLocation("");
-      setUsbMessage(
-        successFeedback(`USB connected ${result.record.target.alias}`),
-      );
+      setUsbMessage(successFeedback(`USB connected ${result.record.target.alias}`));
       navigate(deviceHref(result.record.target.deviceId, "settings"));
     } else {
-      setUsbFirmwareOverridePending(
-        result.error?.code === "firmware_artifact_mismatch",
-      );
+      setUsbFirmwareOverridePending(result.error?.code === "firmware_artifact_mismatch");
       setUsbMessage(errorFeedback(result.error));
     }
   }
@@ -2531,18 +2270,13 @@ export function ConnectPage({
     const transport: Extract<DeviceChannelTransport, "http" | "devd"> =
       device.transport === "lan" ? "http" : "devd";
     const discoveredRecord = devdLogicalDeviceId(device)
-      ? (records.find(
-          (record) => record.target.deviceId === devdLogicalDeviceId(device),
-        ) ?? null)
+      ? (records.find((record) => record.target.deviceId === devdLogicalDeviceId(device)) ?? null)
       : null;
     const bindTargetRecord = bindLogicalDeviceId
-      ? (records.find(
-          (record) => record.target.deviceId === bindLogicalDeviceId,
-        ) ?? null)
+      ? (records.find((record) => record.target.deviceId === bindLogicalDeviceId) ?? null)
       : null;
     const existingRecord = discoveredRecord ?? bindTargetRecord;
-    const bindOnly =
-      transport === "devd" && !device.binding && Boolean(bindTargetRecord);
+    const bindOnly = transport === "devd" && !device.binding && Boolean(bindTargetRecord);
     setDevdConnectingDeviceId(device.id);
     setDevdBusy(true);
     setDevdMessage(null);
@@ -2556,9 +2290,7 @@ export function ConnectPage({
           devdBaseUrl,
         );
         if (bindOnly) {
-          await refreshDevdDiscovery({ clearMessage: true }).catch(
-            () => undefined,
-          );
+          await refreshDevdDiscovery({ clearMessage: true }).catch(() => undefined);
           setDevdBusy(false);
           setDevdConnectingDeviceId(null);
           setDevdBindTargets((current) => {
@@ -2581,11 +2313,9 @@ export function ConnectPage({
       return;
     }
     const result = existingRecord
-      ? await connectKnownDeviceChannel(
-          existingRecord.target.deviceId,
-          transport,
-          { ignoreFirmwareMismatch },
-        )
+      ? await connectKnownDeviceChannel(existingRecord.target.deviceId, transport, {
+          ignoreFirmwareMismatch,
+        })
       : await addDevdDevice({
           target: devdTarget,
           devdDeviceId: device.id,
@@ -2606,15 +2336,12 @@ export function ConnectPage({
         : transport === "devd"
           ? "Bound USB"
           : "Added WiFi";
-      setDevdMessage(
-        successFeedback(`${actionLabel} for ${result.record.target.alias}`),
-      );
+      setDevdMessage(successFeedback(`${actionLabel} for ${result.record.target.alias}`));
       navigate(deviceHref(result.record.target.deviceId, "settings"));
       void refreshDevdDiscovery();
     } else {
       const feedback = errorFeedback(result.error);
-      const firmwareMismatch =
-        result.error?.code === "firmware_artifact_mismatch";
+      const firmwareMismatch = result.error?.code === "firmware_artifact_mismatch";
       setDevdFirmwareOverrideDeviceId(firmwareMismatch ? device.id : null);
       setDevdFirmwareOverrideMessage(firmwareMismatch ? feedback : null);
       setDevdMessage(feedback);
@@ -2624,17 +2351,10 @@ export function ConnectPage({
   async function onConfirmCompanionLan(device: DevdDevice) {
     setCompanionConfirmingDeviceId(device.id);
     setDevdMessage(null);
-    const result = await confirmDevdCompanionLan(
-      device.id,
-      normalizeBaseUrl(devdTarget),
-    );
+    const result = await confirmDevdCompanionLan(device.id, normalizeBaseUrl(devdTarget));
     setCompanionConfirmingDeviceId(null);
     if (result.ok) {
-      setDevdMessage(
-        successFeedback(
-          `Added LAN companion for ${result.record.target.alias}`,
-        ),
-      );
+      setDevdMessage(successFeedback(`Added LAN companion for ${result.record.target.alias}`));
       void refreshDevdDiscovery({ clearMessage: false });
       return;
     }
@@ -2644,15 +2364,10 @@ export function ConnectPage({
   async function onDismissCompanionLan(device: DevdDevice) {
     setCompanionDismissingDeviceId(device.id);
     setDevdMessage(null);
-    const result = await dismissDevdCompanionLan(
-      device.id,
-      normalizeBaseUrl(devdTarget),
-    );
+    const result = await dismissDevdCompanionLan(device.id, normalizeBaseUrl(devdTarget));
     setCompanionDismissingDeviceId(null);
     if (result.ok) {
-      setDevdMessage(
-        successFeedback(`Ignored LAN companion prompt for ${device.display_name}`),
-      );
+      setDevdMessage(successFeedback(`Ignored LAN companion prompt for ${device.display_name}`));
       void refreshDevdDiscovery({ clearMessage: false });
       return;
     }
@@ -2666,10 +2381,7 @@ export function ConnectPage({
     setSavedDeviceSwitchTarget({ deviceId: record.target.deviceId, transport });
     setSavedDeviceMessage(null);
     try {
-      const result = await connectKnownDeviceChannel(
-        record.target.deviceId,
-        transport,
-      );
+      const result = await connectKnownDeviceChannel(record.target.deviceId, transport);
       if (result.ok) {
         setSavedDeviceMessage(
           successFeedback(
@@ -2677,8 +2389,7 @@ export function ConnectPage({
           ),
         );
         navigate(deviceDefaultHref(result.record));
-        if (transport === "devd" || transport === "http")
-          void refreshDevdDiscovery();
+        if (transport === "devd" || transport === "http") void refreshDevdDiscovery();
         return;
       }
       setSavedDeviceMessage(errorFeedback(result.error));
@@ -2692,9 +2403,7 @@ export function ConnectPage({
   function onMockUsbConnect() {
     const result = attachMockUsbSerialDevice();
     if (result.ok) {
-      setUsbMessage(
-        successFeedback(`USB demo attached ${result.record.target.alias}`),
-      );
+      setUsbMessage(successFeedback(`USB demo attached ${result.record.target.alias}`));
       navigate(deviceHref(result.record.target.deviceId, "settings"));
     }
   }
@@ -2716,9 +2425,7 @@ export function ConnectPage({
       runtimeMode === "public_static" ||
       devdStatus === "unavailable");
   const showFallbackConnectPanels = !devdDiscoveryOnly;
-  const devdLastUpdatedLabel = devdLastUpdated
-    ? timeAgo(devdLastUpdated)
-    : "not yet";
+  const devdLastUpdatedLabel = devdLastUpdated ? timeAgo(devdLastUpdated) : "not yet";
 
   return (
     <section className="page-flow connect-wide">
@@ -2742,352 +2449,310 @@ export function ConnectPage({
           .join(" · ")}
       />
       {devdTarget ? (
-      <section
-        className="devd-discovery-panel"
-        data-evidence-target="devd-discovery"
-      >
-        <header className="devd-discovery-header">
-          <div>
-            <h2>
-              <Server size={18} /> mains-aegis-devd device records
-            </h2>
-            <span className="devd-discovery-facts">
-              {discoveredLogicalDevices.length}{" "}
-              {discoveredLogicalDevices.length === 1 ? "device" : "devices"} ·
-              last refresh {devdLastUpdatedLabel}
-            </span>
-          </div>
-          <div className="devd-discovery-status">
-            <span
-              className={`transport-badge ${devdStatus === "available" ? "devd" : devdStatus === "unavailable" ? "offline" : "adapter"}`}
-            >
-              {devdSummary}
-            </span>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Refresh devd device list"
-              title="Refresh devd device list"
-              onClick={() => void refreshDevdDiscovery({ clearMessage: true })}
-              disabled={devdBusy}
-            >
-              <RefreshCw size={16} />
-            </button>
-          </div>
-        </header>
-
-        <div className="devd-device-list" aria-live="polite">
-          {devdStatus === "checking" && devdDevices.length === 0 ? (
-            <div className="devd-empty-state">
-              <Loader2 size={18} className="spin-icon" />
-              <strong>Loading devd device records</strong>
-              <span>Reading current USB and LAN records from mains-aegis-devd.</span>
-            </div>
-          ) : null}
-          {devdStatus === "available" && devdDevices.length === 0 ? (
-            <div className="devd-empty-state">
-              <Radio size={18} />
-              <strong>No device records yet</strong>
-              <span>
-                devd is reachable, but it is not reporting any USB or LAN
-                device records right now.
+        <section className="devd-discovery-panel" data-evidence-target="devd-discovery">
+          <header className="devd-discovery-header">
+            <div>
+              <h2>
+                <Server size={18} /> mains-aegis-devd device records
+              </h2>
+              <span className="devd-discovery-facts">
+                {discoveredLogicalDevices.length}{" "}
+                {discoveredLogicalDevices.length === 1 ? "device" : "devices"} · last refresh{" "}
+                {devdLastUpdatedLabel}
               </span>
             </div>
-          ) : null}
-          {discoveredLogicalDevices.map((device) => {
-            const existingRecord = device.existingRecord;
-            const activeTransport = existingRecord
-              ? activeRecordTransport(existingRecord)
-              : null;
-            const defaultTransport = device.availableTransports[0];
-            const primaryChannel = device.channels[defaultTransport];
-            const showOverride =
-              devdFirmwareOverrideDeviceId === primaryChannel?.id;
-            const pendingCompanion = device.pendingCompanionCandidate;
-            const devdChannel = device.channels.devd ?? null;
-            const showPendingCompanion =
-              Boolean(devdChannel) &&
-              Boolean(pendingCompanion) &&
-              !devdChannel?.binding?.lan_companion;
-            const isConnectingDevice = primaryChannel
-              ? devdConnectingDeviceId === primaryChannel.id
-              : false;
-            const needsBindTargetSelection =
-              !existingRecord &&
-              primaryChannel?.transport === "native_serial" &&
-              !primaryChannel.binding?.logical_device_id &&
-              device.deviceId === null &&
-              bindTargetOptions.length > 0;
-            const selectedBindTargetId =
-              primaryChannel && needsBindTargetSelection
-                ? (devdBindTargets[primaryChannel.id] ??
-                  queryBindLogicalDeviceId ??
-                  (bindTargetOptions.length === 1
-                    ? (bindTargetOptions[0]?.deviceId ?? "")
-                    : ""))
-                : "";
-            const alternateTransportOptions = device.availableTransports
-              .filter((transport) => transport !== defaultTransport)
-              .map((transport) => {
-                const channel = device.channels[transport];
-                const isCurrent =
-                  activeTransport === transport &&
-                  existingRecord?.connectionState === "online";
-                return {
-                  value: transport,
-                  label: existingRecord
-                    ? channelUseText(transport, isCurrent)
-                    : channelDiscoverActionText(transport),
-                  disabled:
-                    !channel ||
-                    !isConnectableDevdDevice(channel) ||
-                    devdBusy ||
-                    isCurrent,
-                };
-              });
-            const openTransportOptions = [
-              {
-                value: defaultTransport as Extract<
-                  DeviceChannelTransport,
-                  "http" | "devd"
-                >,
-                label: channelOpenText(defaultTransport),
-                disabled:
-                  !primaryChannel ||
-                  !isConnectableDevdDevice(primaryChannel) ||
-                  devdBusy,
-              },
-              ...alternateTransportOptions.map((option) => ({
-                ...option,
-                label: channelOpenText(
-                  option.value as Extract<DeviceChannelTransport, "http" | "devd">,
-                ),
-              })),
-            ];
-            return (
-              <article
-                className={`devd-device-card ${primaryChannel && isConnectableDevdDevice(primaryChannel) ? "" : "is-muted"}`}
-                key={device.key}
+            <div className="devd-discovery-status">
+              <span
+                className={`transport-badge ${devdStatus === "available" ? "devd" : devdStatus === "unavailable" ? "offline" : "adapter"}`}
               >
-                <div className="devd-device-main">
-                  <span
-                    className={`transport-badge ${transportBadgeClass(defaultTransport)}`}
-                  >
-                    {channelBadgeLabel(defaultTransport)}
-                  </span>
-                  <div>
-                    <h3>{device.displayName}</h3>
-                    <p>{device.endpoint}</p>
+                {devdSummary}
+              </span>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Refresh devd device list"
+                title="Refresh devd device list"
+                onClick={() => void refreshDevdDiscovery({ clearMessage: true })}
+                disabled={devdBusy}
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+          </header>
+
+          <div className="devd-device-list" aria-live="polite">
+            {devdStatus === "checking" && devdDevices.length === 0 ? (
+              <div className="devd-empty-state">
+                <Loader2 size={18} className="spin-icon" />
+                <strong>Loading devd device records</strong>
+                <span>Reading current USB and LAN records from mains-aegis-devd.</span>
+              </div>
+            ) : null}
+            {devdStatus === "available" && devdDevices.length === 0 ? (
+              <div className="devd-empty-state">
+                <Radio size={18} />
+                <strong>No device records yet</strong>
+                <span>
+                  devd is reachable, but it is not reporting any USB or LAN device records right
+                  now.
+                </span>
+              </div>
+            ) : null}
+            {discoveredLogicalDevices.map((device) => {
+              const existingRecord = device.existingRecord;
+              const activeTransport = existingRecord ? activeRecordTransport(existingRecord) : null;
+              const defaultTransport = device.availableTransports[0];
+              const primaryChannel = device.channels[defaultTransport];
+              const showOverride = devdFirmwareOverrideDeviceId === primaryChannel?.id;
+              const pendingCompanion = device.pendingCompanionCandidate;
+              const devdChannel = device.channels.devd ?? null;
+              const showPendingCompanion =
+                Boolean(devdChannel) &&
+                Boolean(pendingCompanion) &&
+                !devdChannel?.binding?.lan_companion;
+              const isConnectingDevice = primaryChannel
+                ? devdConnectingDeviceId === primaryChannel.id
+                : false;
+              const needsBindTargetSelection =
+                !existingRecord &&
+                primaryChannel?.transport === "native_serial" &&
+                !primaryChannel.binding?.logical_device_id &&
+                device.deviceId === null &&
+                bindTargetOptions.length > 0;
+              const selectedBindTargetId =
+                primaryChannel && needsBindTargetSelection
+                  ? (devdBindTargets[primaryChannel.id] ??
+                    queryBindLogicalDeviceId ??
+                    (bindTargetOptions.length === 1 ? (bindTargetOptions[0]?.deviceId ?? "") : ""))
+                  : "";
+              const alternateTransportOptions = device.availableTransports
+                .filter((transport) => transport !== defaultTransport)
+                .map((transport) => {
+                  const channel = device.channels[transport];
+                  const isCurrent =
+                    activeTransport === transport && existingRecord?.connectionState === "online";
+                  return {
+                    value: transport,
+                    label: existingRecord
+                      ? channelUseText(transport, isCurrent)
+                      : channelDiscoverActionText(transport),
+                    disabled:
+                      !channel || !isConnectableDevdDevice(channel) || devdBusy || isCurrent,
+                  };
+                });
+              const openTransportOptions = [
+                {
+                  value: defaultTransport as Extract<DeviceChannelTransport, "http" | "devd">,
+                  label: channelOpenText(defaultTransport),
+                  disabled: !primaryChannel || !isConnectableDevdDevice(primaryChannel) || devdBusy,
+                },
+                ...alternateTransportOptions.map((option) => ({
+                  ...option,
+                  label: channelOpenText(
+                    option.value as Extract<DeviceChannelTransport, "http" | "devd">,
+                  ),
+                })),
+              ];
+              return (
+                <article
+                  className={`devd-device-card ${primaryChannel && isConnectableDevdDevice(primaryChannel) ? "" : "is-muted"}`}
+                  key={device.key}
+                >
+                  <div className="devd-device-main">
+                    <span className={`transport-badge ${transportBadgeClass(defaultTransport)}`}>
+                      {channelBadgeLabel(defaultTransport)}
+                    </span>
+                    <div>
+                      <h3>{device.displayName}</h3>
+                      <p>{device.endpoint}</p>
+                    </div>
                   </div>
-                </div>
-                <dl className="devd-device-meta">
-                  <div>
-                    <dt>Connection</dt>
-                    <dd>{device.connectionLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>Firmware</dt>
-                    <dd>{device.firmwareLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>Logs</dt>
-                    <dd>{device.logLabel}</dd>
-                  </div>
-                </dl>
-                <div className="devd-device-actions">
-                  {existingRecord && primaryChannel ? (
-                    <DeviceOpenAction
-                      navigateTo={() =>
-                        navigate(deviceDefaultHref(existingRecord))
-                      }
-                      menuLabel={`Choose connection for ${device.displayName}`}
-                      options={openTransportOptions}
-                      onSelect={(transport) => {
-                        const channel = device.channels[transport];
-                        if (!channel) return;
-                        void onDiscoveredDeviceAction(channel);
-                      }}
-                    />
-                  ) : primaryChannel ? (
-                    <>
-                      {needsBindTargetSelection ? (
-                        <div className="devd-bind-target-select">
-                          <span>Bind to</span>
-                          <Select
-                            value={selectedBindTargetId || undefined}
-                            onValueChange={(value) =>
-                              setDevdBindTargets((current) => ({
-                                ...current,
-                                [primaryChannel.id]: value,
-                              }))
-                            }
-                          >
-                            <SelectTrigger
-                              aria-label={`Bind USB target for ${device.displayName}`}
+                  <dl className="devd-device-meta">
+                    <div>
+                      <dt>Connection</dt>
+                      <dd>{device.connectionLabel}</dd>
+                    </div>
+                    <div>
+                      <dt>Firmware</dt>
+                      <dd>{device.firmwareLabel}</dd>
+                    </div>
+                    <div>
+                      <dt>Logs</dt>
+                      <dd>{device.logLabel}</dd>
+                    </div>
+                  </dl>
+                  <div className="devd-device-actions">
+                    {existingRecord && primaryChannel ? (
+                      <DeviceOpenAction
+                        navigateTo={() => navigate(deviceDefaultHref(existingRecord))}
+                        menuLabel={`Choose connection for ${device.displayName}`}
+                        options={openTransportOptions}
+                        onSelect={(transport) => {
+                          const channel = device.channels[transport];
+                          if (!channel) return;
+                          void onDiscoveredDeviceAction(channel);
+                        }}
+                      />
+                    ) : primaryChannel ? (
+                      <>
+                        {needsBindTargetSelection ? (
+                          <div className="devd-bind-target-select">
+                            <span>Bind to</span>
+                            <Select
+                              value={selectedBindTargetId || undefined}
+                              onValueChange={(value) =>
+                                setDevdBindTargets((current) => ({
+                                  ...current,
+                                  [primaryChannel.id]: value,
+                                }))
+                              }
                             >
-                              <SelectValue placeholder="Choose saved device" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                {bindTargetOptions.map((option) => (
-                                  <SelectItem
-                                    key={option.deviceId}
-                                    value={option.deviceId}
-                                  >
-                                    {option.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      ) : null}
+                              <SelectTrigger
+                                aria-label={`Bind USB target for ${device.displayName}`}
+                              >
+                                <SelectValue placeholder="Choose saved device" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectGroup>
+                                  {bindTargetOptions.map((option) => (
+                                    <SelectItem key={option.deviceId} value={option.deviceId}>
+                                      {option.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        ) : null}
+                        <button
+                          className="secondary-button small"
+                          type="button"
+                          disabled={
+                            devdBusy ||
+                            !isConnectableDevdDevice(primaryChannel) ||
+                            (needsBindTargetSelection && selectedBindTargetId === "")
+                          }
+                          onClick={() =>
+                            void onDiscoveredDeviceAction(
+                              primaryChannel,
+                              false,
+                              selectedBindTargetId || undefined,
+                            )
+                          }
+                        >
+                          <ButtonLabel
+                            busy={isConnectingDevice}
+                            busyText={channelDiscoverBusyText(defaultTransport)}
+                            text={channelDiscoverActionText(defaultTransport)}
+                          />
+                        </button>
+                        {alternateTransportOptions.map((option) => {
+                          const nextTransport = option.value as Extract<
+                            DeviceChannelTransport,
+                            "http" | "devd"
+                          >;
+                          const channel = device.channels[nextTransport];
+                          if (!channel) return null;
+                          return (
+                            <button
+                              key={option.value}
+                              className="secondary-button small"
+                              type="button"
+                              disabled={option.disabled}
+                              onClick={() => void onDiscoveredDeviceAction(channel)}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </>
+                    ) : null}
+                    {showOverride ? (
                       <button
-                        className="secondary-button small"
+                        className="secondary-button danger-action"
                         type="button"
-                        disabled={
-                          devdBusy ||
-                          !isConnectableDevdDevice(primaryChannel) ||
-                          (needsBindTargetSelection &&
-                            selectedBindTargetId === "")
-                        }
+                        disabled={devdBusy || !primaryChannel}
                         onClick={() =>
-                          void onDiscoveredDeviceAction(
-                            primaryChannel,
-                            false,
-                            selectedBindTargetId || undefined,
-                          )
+                          primaryChannel
+                            ? void onDiscoveredDeviceAction(primaryChannel, true)
+                            : undefined
                         }
                       >
-                        <ButtonLabel
-                          busy={isConnectingDevice}
-                          busyText={channelDiscoverBusyText(defaultTransport)}
-                          text={channelDiscoverActionText(defaultTransport)}
-                        />
+                        Ignore warning
                       </button>
-                      {alternateTransportOptions.map((option) => {
-                        const nextTransport = option.value as Extract<
-                          DeviceChannelTransport,
-                          "http" | "devd"
-                        >;
-                        const channel = device.channels[nextTransport];
-                        if (!channel) return null;
-                        return (
-                          <button
-                            key={option.value}
-                            className="secondary-button small"
-                            type="button"
-                            disabled={option.disabled}
-                            onClick={() =>
-                              void onDiscoveredDeviceAction(channel)
-                            }
-                          >
-                            {option.label}
-                          </button>
-                        );
-                      })}
-                    </>
-                  ) : null}
-                  {showOverride ? (
-                    <button
-                      className="secondary-button danger-action"
-                      type="button"
-                      disabled={devdBusy || !primaryChannel}
-                      onClick={() =>
-                        primaryChannel
-                          ? void onDiscoveredDeviceAction(primaryChannel, true)
-                          : undefined
-                      }
-                    >
-                      Ignore warning
-                    </button>
-                  ) : null}
-                </div>
-                {showPendingCompanion && devdChannel ? (
-                  <div className="inline-companion-callout">
-                    <div className="inline-companion-signal" aria-hidden="true">
-                      <Globe2 size={18} />
-                    </div>
-                    <div className="inline-companion-copy">
-                      <div className="inline-companion-row">
-                        <CompanionHelpBubble
-                          mdnsHost={pendingCompanion?.mdns_host}
-                          ip={pendingCompanion?.ip}
-                          port={pendingCompanion?.port}
-                        />
-                        <span className="inline-companion-target">
-                          <span className="inline-companion-target-label">
-                            devd
+                    ) : null}
+                  </div>
+                  {showPendingCompanion && devdChannel ? (
+                    <div className="inline-companion-callout">
+                      <div className="inline-companion-signal" aria-hidden="true">
+                        <Globe2 size={18} />
+                      </div>
+                      <div className="inline-companion-copy">
+                        <div className="inline-companion-row">
+                          <CompanionHelpBubble />
+                          <span className="inline-companion-target">
+                            <span className="inline-companion-target-label">devd</span>
+                            <code>{pendingCompanion?.mdns_host}</code>
                           </span>
-                          <code>{pendingCompanion?.mdns_host}</code>
-                        </span>
-                        <span className="inline-companion-target">
-                          <span className="inline-companion-target-label">
-                            Web
+                          <span className="inline-companion-target">
+                            <span className="inline-companion-target-label">Web</span>
+                            <code>
+                              http://{pendingCompanion?.ip}:{pendingCompanion?.port}
+                            </code>
                           </span>
-                          <code>
-                            http://{pendingCompanion?.ip}:{pendingCompanion?.port}
-                          </code>
-                        </span>
+                        </div>
+                      </div>
+                      <div className="inline-companion-actions">
+                        <button
+                          className="secondary-button small"
+                          type="button"
+                          disabled={
+                            devdBusy ||
+                            companionDismissingDeviceId === devdChannel.id ||
+                            companionConfirmingDeviceId === devdChannel.id
+                          }
+                          onClick={() => void onDismissCompanionLan(devdChannel)}
+                        >
+                          <ButtonLabel
+                            busy={companionDismissingDeviceId === devdChannel.id}
+                            busyText="Ignoring"
+                            text="Not now"
+                          />
+                        </button>
+                        <button
+                          className="primary-button small"
+                          type="button"
+                          disabled={
+                            devdBusy ||
+                            companionConfirmingDeviceId === devdChannel.id ||
+                            companionDismissingDeviceId === devdChannel.id
+                          }
+                          onClick={() => void onConfirmCompanionLan(devdChannel)}
+                        >
+                          <ButtonLabel
+                            busy={companionConfirmingDeviceId === devdChannel.id}
+                            busyText="Saving"
+                            text="Bind LAN now"
+                          />
+                        </button>
                       </div>
                     </div>
-                    <div className="inline-companion-actions">
-                      <button
-                        className="secondary-button small"
-                        type="button"
-                        disabled={
-                          devdBusy ||
-                          companionDismissingDeviceId === devdChannel.id ||
-                          companionConfirmingDeviceId === devdChannel.id
-                        }
-                        onClick={() => void onDismissCompanionLan(devdChannel)}
-                      >
-                        <ButtonLabel
-                          busy={companionDismissingDeviceId === devdChannel.id}
-                          busyText="Ignoring"
-                          text="Not now"
-                        />
-                      </button>
-                      <button
-                        className="primary-button small"
-                        type="button"
-                        disabled={
-                          devdBusy ||
-                          companionConfirmingDeviceId === devdChannel.id ||
-                          companionDismissingDeviceId === devdChannel.id
-                        }
-                        onClick={() => void onConfirmCompanionLan(devdChannel)}
-                      >
-                        <ButtonLabel
-                          busy={companionConfirmingDeviceId === devdChannel.id}
-                          busyText="Saving"
-                          text="Bind LAN now"
-                        />
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
-        {visibleDevdMessage?.tone === "error" ? (
-          <ConnectionCallout
-            id="devd-connect-message"
-            message={visibleDevdMessage.message}
-          />
-        ) : null}
-        {visibleDevdMessage?.tone === "success" ? (
-          <FeedbackMessage feedback={visibleDevdMessage} />
-        ) : null}
-      </section>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+          {visibleDevdMessage?.tone === "error" ? (
+            <ConnectionCallout id="devd-connect-message" message={visibleDevdMessage.message} />
+          ) : null}
+          {visibleDevdMessage?.tone === "success" ? (
+            <FeedbackMessage feedback={visibleDevdMessage} />
+          ) : null}
+        </section>
       ) : null}
 
       {showFallbackConnectPanels ? (
-        <div
-          className="connect-grid secondary-connect-grid"
-          data-evidence-target="usb-connect"
-        >
+        <div className="connect-grid secondary-connect-grid" data-evidence-target="usb-connect">
           <section className="connect-panel usb-panel">
             <header className="connect-panel-header">
               <div>
@@ -3095,14 +2760,10 @@ export function ConnectPage({
                   <Usb size={18} /> Web Serial
                 </h2>
                 <span className="connect-panel-facts">
-                  {serialSupported
-                    ? "USB CDC in this browser"
-                    : "not available in this browser"}
+                  {serialSupported ? "USB CDC in this browser" : "not available in this browser"}
                 </span>
               </div>
-              <span
-                className={`transport-badge ${serialSupported ? "serial" : "offline"}`}
-              >
+              <span className={`transport-badge ${serialSupported ? "serial" : "offline"}`}>
                 {serialSupported ? "ready" : "unsupported"}
               </span>
             </header>
@@ -3132,9 +2793,7 @@ export function ConnectPage({
                   disabled={usbBusy || !serialSupported}
                   onClick={() => void onUsbConnect()}
                   aria-describedby={
-                    usbMessage?.tone === "error"
-                      ? "usb-connect-message"
-                      : undefined
+                    usbMessage?.tone === "error" ? "usb-connect-message" : undefined
                   }
                 >
                   <ButtonLabel
@@ -3145,17 +2804,10 @@ export function ConnectPage({
                   />
                 </button>
                 {usbMessage?.tone === "error" ? (
-                  <ConnectionCallout
-                    id="usb-connect-message"
-                    message={usbMessage.message}
-                  />
+                  <ConnectionCallout id="usb-connect-message" message={usbMessage.message} />
                 ) : null}
                 {demoMode ? (
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={onMockUsbConnect}
-                  >
+                  <button className="secondary-button" type="button" onClick={onMockUsbConnect}>
                     <Terminal size={16} /> Mock USB
                   </button>
                 ) : null}
@@ -3170,9 +2822,7 @@ export function ConnectPage({
                   </button>
                 ) : null}
               </div>
-              {usbMessage?.tone === "success" ? (
-                <FeedbackMessage feedback={usbMessage} />
-              ) : null}
+              {usbMessage?.tone === "success" ? <FeedbackMessage feedback={usbMessage} /> : null}
             </div>
           </section>
 
@@ -3192,19 +2842,13 @@ export function ConnectPage({
                     : "handled by devd"}
                 </span>
               </div>
-              <span
-                className={`transport-badge ${showLanFallback ? "http" : "offline"}`}
-              >
+              <span className={`transport-badge ${showLanFallback ? "http" : "offline"}`}>
                 {showLanFallback ? "fallback" : "standby"}
               </span>
             </header>
             {showLanFallback ? (
               <>
-                <form
-                  className="connect-form compact"
-                  onSubmit={onSubmit}
-                  autoComplete="off"
-                >
+                <form className="connect-form compact" onSubmit={onSubmit} autoComplete="off">
                   <label>
                     Target
                     <input
@@ -3220,7 +2864,8 @@ export function ConnectPage({
                   </label>
                   {publicStaticBuild ? (
                     <p className="field-help">
-                      Chrome 142+ only. Enter hostname, FQDN, IPv4, or IPv4:port. The app will prefer verified hostnames and keep the IP as fallback.
+                      Chrome 142+ only. Enter hostname, FQDN, IPv4, or IPv4:port. The app will
+                      prefer verified hostnames and keep the IP as fallback.
                     </p>
                   ) : null}
                   <label>
@@ -3247,37 +2892,21 @@ export function ConnectPage({
                     <button
                       className="primary-button"
                       type="submit"
-                      disabled={
-                        busy ||
-                        (publicStaticBuild && !browserLanCapability.supported)
-                      }
+                      disabled={busy || (publicStaticBuild && !browserLanCapability.supported)}
                     >
-                      <ButtonLabel
-                        busy={busy}
-                        busyText="Connecting"
-                        text="Add LAN"
-                      />
+                      <ButtonLabel busy={busy} busyText="Connecting" text="Add LAN" />
                     </button>
                     {message?.tone === "error" ? (
-                      <ConnectionCallout
-                        id="lan-connect-message"
-                        message={message.message}
-                      />
+                      <ConnectionCallout id="lan-connect-message" message={message.message} />
                     ) : null}
                     {demoMode ? (
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        onClick={resetDemo}
-                      >
+                      <button className="secondary-button" type="button" onClick={resetDemo}>
                         Reset demo fleet
                       </button>
                     ) : null}
                   </div>
                 </form>
-                {message?.tone === "success" ? (
-                  <FeedbackMessage feedback={message} />
-                ) : null}
+                {message?.tone === "success" ? <FeedbackMessage feedback={message} /> : null}
                 {!browserLanCapability.supported && publicStaticBuild ? (
                   <ConnectionCallout
                     id="lan-capability-message"
@@ -3288,9 +2917,7 @@ export function ConnectPage({
             ) : (
               <div className="lan-standby-note">
                 <Server size={16} />
-                <span>
-                  devd handles LAN discovery; manual entry stays disabled.
-                </span>
+                <span>devd handles LAN discovery; manual entry stays disabled.</span>
               </div>
             )}
           </section>
@@ -3322,21 +2949,12 @@ export function ConnectPage({
                 </label>
                 <ScanActionRow
                   busy={scanState.status === "scanning"}
-                  disabled={
-                    scanState.status === "scanning" ||
-                    !browserLanCapability.supported
-                  }
+                  disabled={scanState.status === "scanning" || !browserLanCapability.supported}
                   buttonText="Scan LAN"
                   busyText="Scanning"
-                  successFeedback={
-                    scanState.message?.tone === "success"
-                      ? scanState.message
-                      : null
-                  }
+                  successFeedback={scanState.message?.tone === "success" ? scanState.message : null}
                   errorMessage={
-                    scanState.message?.tone === "error"
-                      ? scanState.message.message
-                      : null
+                    scanState.message?.tone === "error" ? scanState.message.message : null
                   }
                 />
               </form>
@@ -3351,10 +2969,7 @@ export function ConnectPage({
                   </div>
                 ) : null}
                 {scanState.candidates.map((candidate) => (
-                  <article
-                    className="devd-device-card scan-candidate-card"
-                    key={candidate.key}
-                  >
+                  <article className="devd-device-card scan-candidate-card" key={candidate.key}>
                     <div className="devd-device-main">
                       <span className="transport-badge http">LAN</span>
                       <div>
@@ -3388,9 +3003,7 @@ export function ConnectPage({
                             <button
                               className="primary-button small"
                               type="button"
-                              onClick={() =>
-                                navigate(deviceDefaultHref(candidate.existingRecord!))
-                              }
+                              onClick={() => navigate(deviceDefaultHref(candidate.existingRecord!))}
                             >
                               Open
                             </button>
@@ -3427,8 +3040,7 @@ export function ConnectPage({
         <div>
           <h2>Saved devices</h2>
           <span className="connect-panel-facts">
-            {records.length} {records.length === 1 ? "device" : "devices"} in this
-            browser
+            {records.length} {records.length === 1 ? "device" : "devices"} in this browser
           </span>
         </div>
       </header>
@@ -3444,9 +3056,7 @@ export function ConnectPage({
               <strong>{record.target.alias}</strong>
               <span>{connectionEndpointLabel(record)}</span>
               {companionChannelSummary(record) ? (
-                <span className="table-row-detail">
-                  {companionChannelSummary(record)}
-                </span>
+                <span className="table-row-detail">{companionChannelSummary(record)}</span>
               ) : null}
             </button>
             <div className="row-actions">
@@ -3464,20 +3074,15 @@ export function ConnectPage({
                     const channels = availableRecordChannels(record);
                     const recommendedTransport = channels[0];
                     const recommendedBusy =
-                      savedDeviceSwitchTarget?.deviceId ===
-                        record.target.deviceId &&
-                      savedDeviceSwitchTarget.transport ===
-                        recommendedTransport;
+                      savedDeviceSwitchTarget?.deviceId === record.target.deviceId &&
+                      savedDeviceSwitchTarget.transport === recommendedTransport;
                     const recommendedActive =
                       activeRecordTransport(record) === recommendedTransport &&
                       record.connectionState === "online";
-                    const switchBusy =
-                      savedDeviceSwitchTarget?.deviceId ===
-                      record.target.deviceId;
+                    const switchBusy = savedDeviceSwitchTarget?.deviceId === record.target.deviceId;
                     const otherOptions = channels.slice(1).map((transport) => {
                       const isBusy =
-                        savedDeviceSwitchTarget?.deviceId ===
-                          record.target.deviceId &&
+                        savedDeviceSwitchTarget?.deviceId === record.target.deviceId &&
                         savedDeviceSwitchTarget.transport === transport;
                       const isActive =
                         activeRecordTransport(record) === transport &&
@@ -3493,23 +3098,15 @@ export function ConnectPage({
                         <button
                           className="secondary-button small"
                           type="button"
-                          disabled={
-                            recommendedActive || switchBusy
-                          }
+                          disabled={recommendedActive || switchBusy}
                           onClick={() =>
-                            void onSavedDeviceChannelSwitch(
-                              record,
-                              recommendedTransport,
-                            )
+                            void onSavedDeviceChannelSwitch(record, recommendedTransport)
                           }
                         >
                           <ButtonLabel
                             busy={Boolean(recommendedBusy)}
                             busyText="Switching"
-                            text={channelUseText(
-                              recommendedTransport,
-                              recommendedActive,
-                            )}
+                            text={channelUseText(recommendedTransport, recommendedActive)}
                           />
                         </button>
                         {otherOptions.map((option) => (
@@ -3547,9 +3144,7 @@ export function ConnectPage({
                   type="button"
                   aria-label={`Disconnect ${record.target.alias}`}
                   title={`Disconnect ${record.target.alias}`}
-                  onClick={() =>
-                    void disconnectUsbSerialDevice(record.target.deviceId)
-                  }
+                  onClick={() => void disconnectUsbSerialDevice(record.target.deviceId)}
                 >
                   <Cable size={16} />
                 </button>
@@ -3567,20 +3162,12 @@ export function ConnectPage({
           </div>
         ))}
       </div>
-      {savedDeviceMessage ? (
-        <FeedbackMessage feedback={savedDeviceMessage} />
-      ) : null}
+      {savedDeviceMessage ? <FeedbackMessage feedback={savedDeviceMessage} /> : null}
     </section>
   );
 }
 
-export function ConnectionCallout({
-  id,
-  message,
-}: {
-  id: string;
-  message: string;
-}) {
+export function ConnectionCallout({ id, message }: { id: string; message: string }) {
   const [code, body] = splitErrorMessage(message);
   const title =
     code === "serial_port_unavailable"
@@ -3591,7 +3178,7 @@ export function ConnectionCallout({
           ? "Use the devd panel"
           : code === "browser_lan_capability_required"
             ? "Use Chrome or local devd UI"
-          : "Connection failed";
+            : "Connection failed";
   const guidance =
     code === "serial_port_unavailable"
       ? "Disconnect the devd session or close the app using this CDC port, then retry."
@@ -3601,15 +3188,10 @@ export function ConnectionCallout({
           ? "LAN status connects directly to hardware over the device HTTP API. Use the devd panel only for mains-aegis-devd HTTP service endpoints."
           : code === "browser_lan_capability_required"
             ? "GitHub Pages browser-direct LAN access is only supported on Chrome 142+ in a secure context. Otherwise use the hosted or local devd UI."
-          : "Check the selected device and try again.";
+            : "Check the selected device and try again.";
 
   return (
-    <aside
-      id={id}
-      className="connection-callout"
-      role="status"
-      aria-live="polite"
-    >
+    <aside id={id} className="connection-callout" role="status" aria-live="polite">
       <span className="connection-callout-anchor" aria-hidden="true" />
       <AlertTriangle size={15} />
       <span>
@@ -3671,12 +3253,7 @@ function DeviceOpenAction({
   );
 }
 
-function CompanionHelpBubble({
-}: {
-  mdnsHost?: string | null;
-  ip?: string | null;
-  port?: number | null;
-}) {
+function CompanionHelpBubble() {
   return (
     <span className="inline-companion-title-help">
       <button
@@ -3689,8 +3266,7 @@ function CompanionHelpBubble({
       <span className="inline-companion-title-popover" aria-hidden="true">
         <strong>Why this is suggested</strong>
         <span>
-          USB is already bound, and this device also answered on LAN with the
-          same identity.
+          USB is already bound, and this device also answered on LAN with the same identity.
         </span>
         <span>You can add LAN now, or ignore this and keep using USB only.</span>
       </span>
@@ -3708,10 +3284,7 @@ export function WifiProvisioningCallout({
   feedback?: UiFeedback | null;
 }) {
   const isError = feedback?.tone === "error";
-  const message =
-    feedback?.message ??
-    progress?.message ??
-    "Waiting for hardware WiFi status";
+  const message = feedback?.message ?? progress?.message ?? "Waiting for hardware WiFi status";
   const [code, body] = splitErrorMessage(message);
   const title = wifiProvisioningTitle(isError, feedback, progress, message);
 
@@ -3753,9 +3326,7 @@ function wifiProvisioningTitle(
 ): string {
   if (isError) return "WiFi failed";
   if (feedback?.tone === "success")
-    return message.toLowerCase().includes("cleared")
-      ? "WiFi disabled"
-      : "WiFi connected";
+    return message.toLowerCase().includes("cleared") ? "WiFi disabled" : "WiFi connected";
   if (progress?.phase === "connected") return "WiFi connected";
   if (progress?.phase === "disabled") return "WiFi disabled";
   if (progress?.phase === "ip") return "Getting IP address";
@@ -3827,11 +3398,7 @@ export function ButtonLabel({
   return (
     <>
       {LabelIcon ? (
-        <LabelIcon
-          className={busy ? "spin-icon" : undefined}
-          size={16}
-          aria-hidden="true"
-        />
+        <LabelIcon className={busy ? "spin-icon" : undefined} size={16} aria-hidden="true" />
       ) : null}
       {busy ? busyText : text}
     </>
@@ -3849,9 +3416,7 @@ function errorFeedback(error: DeviceRecord["error"]): UiFeedback {
   };
 }
 
-function manualChargeControlFeedback(
-  error: DeviceRecord["error"],
-): UiFeedback {
+function manualChargeControlFeedback(error: DeviceRecord["error"]): UiFeedback {
   const detail = chargeControlDetailFromPayload(error?.details);
   if (detail?.readiness.block?.message) {
     return {
@@ -3883,8 +3448,7 @@ function overviewAttentionItems(
   const items: OverviewAttentionItem[] = [];
   const alerts = [...(snapshot?.alerts ?? [])].sort(
     (left, right) =>
-      (left.severity === "critical" ? 0 : 1) -
-      (right.severity === "critical" ? 0 : 1),
+      (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1),
   );
   const primary = alerts[0];
   if (primary) {
@@ -3911,9 +3475,7 @@ function overviewAttentionItems(
   return items;
 }
 
-function overviewInputSourceLabel(
-  status: UpsStatus | null | undefined,
-): string {
+function overviewInputSourceLabel(status: UpsStatus | null | undefined): string {
   switch (status?.input.source) {
     case "dcin":
       return "DCIN";
@@ -3938,23 +3500,16 @@ function overviewLoadWord(record: DeviceRecord): string {
   return "Unknown";
 }
 
-function overviewOutputPowerW10(
-  status: UpsStatus | null | undefined,
-): number | null {
+function overviewOutputPowerW10(status: UpsStatus | null | undefined): number | null {
   if (!status) return null;
   let totalW10 = 0;
   let seen = false;
   for (const channel of [status.output.out_a, status.output.out_b]) {
     if (!channel.enabled) continue;
-    if (
-      typeof channel.vbus_mv !== "number" ||
-      typeof channel.iout_ma !== "number"
-    ) {
+    if (typeof channel.vbus_mv !== "number" || typeof channel.iout_ma !== "number") {
       continue;
     }
-    totalW10 += Math.round(
-      (channel.vbus_mv * Math.abs(channel.iout_ma)) / 100_000,
-    );
+    totalW10 += Math.round((channel.vbus_mv * Math.abs(channel.iout_ma)) / 100_000);
     seen = true;
   }
   return seen ? totalW10 : null;
@@ -4103,13 +3658,10 @@ function overviewReadoutGroups(
   const status = record.status;
   const soc = status?.battery.soc_pct;
   const alertList = alerts?.snapshot?.alerts ?? [];
-  const criticalAlerts = alertList.filter(
-    (alert) => alert.severity === "critical",
-  ).length;
+  const criticalAlerts = alertList.filter((alert) => alert.severity === "critical").length;
   const warningAlerts = alertList.length - criticalAlerts;
   const thermalMax = maxTemp(status);
-  const thermalHot =
-    status?.thermal.tmp_a_state === "hot" || status?.thermal.tmp_b_state === "hot";
+  const thermalHot = status?.thermal.tmp_a_state === "hot" || status?.thermal.tmp_b_state === "hot";
   const thermalWarm =
     status?.thermal.tmp_a_state === "warm" || status?.thermal.tmp_b_state === "warm";
   const powerTone: OverviewTone =
@@ -4159,11 +3711,7 @@ function overviewReadoutGroups(
       rows: [
         {
           label: "Active",
-          value: alerts?.error
-            ? "Unavailable"
-            : alerts?.snapshot
-              ? String(alertList.length)
-              : "—",
+          value: alerts?.error ? "Unavailable" : alerts?.snapshot ? String(alertList.length) : "—",
           tone: alertTone,
         },
         { label: "Critical", value: String(criticalAlerts) },
@@ -4275,10 +3823,7 @@ function DeviceOverviewPage({
       </section>
 
       {attention.length > 0 ? (
-        <section
-          className="overview-attention"
-          data-evidence-target="device-overview-attention"
-        >
+        <section className="overview-attention" data-evidence-target="device-overview-attention">
           <h2>Needs attention</h2>
           <ul>
             {attention.map((item) => (
@@ -4351,9 +3896,7 @@ export function activeAlertSeverity(
   snapshot: ActiveAlertsSnapshot | null,
 ): "warning" | "critical" | null {
   if (!snapshot || snapshot.alerts.length === 0) return null;
-  return snapshot.alerts.some((alert) => alert.severity === "critical")
-    ? "critical"
-    : "warning";
+  return snapshot.alerts.some((alert) => alert.severity === "critical") ? "critical" : "warning";
 }
 
 export function audibleAlertCount(snapshot: ActiveAlertsSnapshot | null): number {
@@ -4376,9 +3919,7 @@ function useFleetActiveAlerts(records: DeviceRecord[]): FleetActiveAlertsState {
   const { getSerialAlerts } = useDeviceRegistry();
   const recordsRef = useRef(records);
   recordsRef.current = records;
-  const [snapshots, setSnapshots] = useState<
-    Record<string, ActiveAlertsSnapshot>
-  >({});
+  const [snapshots, setSnapshots] = useState<Record<string, ActiveAlertsSnapshot>>({});
   const [lastUpdated, setLastUpdated] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const refreshGeneration = useRef(0);
@@ -4412,30 +3953,20 @@ function useFleetActiveAlerts(records: DeviceRecord[]): FleetActiveAlertsState {
           if (record.connectionState === "offline" || targets.length === 0)
             return { record, snapshot: null, error: null };
           try {
-            const snapshot = await readAlertsFromTargets(
-              targets,
-              getSerialAlerts,
-              record,
-              {
-                beforeHttpOperation: (baseUrl) => {
-                  const current = recordsRef.current.find(
-                    (candidate) =>
-                      candidate.target.deviceId === record.target.deviceId,
-                  );
-                  return Boolean(
-                    current &&
-                    alertHttpTargetStillCurrent(current, baseUrl),
-                  );
-                },
-                beforeTargetOperation: (target) => {
-                  const current = recordsRef.current.find(
-                    (candidate) =>
-                      candidate.target.deviceId === record.target.deviceId,
-                  );
-                  return Boolean(current && alertTargetStillCurrent(current, target));
-                },
+            const snapshot = await readAlertsFromTargets(targets, getSerialAlerts, record, {
+              beforeHttpOperation: (baseUrl) => {
+                const current = recordsRef.current.find(
+                  (candidate) => candidate.target.deviceId === record.target.deviceId,
+                );
+                return Boolean(current && alertHttpTargetStillCurrent(current, baseUrl));
               },
-            );
+              beforeTargetOperation: (target) => {
+                const current = recordsRef.current.find(
+                  (candidate) => candidate.target.deviceId === record.target.deviceId,
+                );
+                return Boolean(current && alertTargetStillCurrent(current, target));
+              },
+            });
             return { record, snapshot, error: null };
           } catch (cause) {
             return {
@@ -4502,10 +4033,7 @@ function useFleetActiveAlerts(records: DeviceRecord[]): FleetActiveAlertsState {
   }, [recordKey, refresh]);
 
   useEffect(() => {
-    const interval = window.setInterval(
-      () => void refresh(),
-      ACTIVE_ALERT_REFRESH_MS,
-    );
+    const interval = window.setInterval(() => void refresh(), ACTIVE_ALERT_REFRESH_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void refresh();
     };
@@ -4536,15 +4064,10 @@ type ActiveAlertsViewState = {
   loading: boolean;
   error: string | null;
   lastUpdated: string | null;
-  refresh: (options?: {
-    background?: boolean;
-    preserveError?: boolean;
-  }) => Promise<void>;
+  refresh: (options?: { background?: boolean; preserveError?: boolean }) => Promise<void>;
 };
 
-function useActiveAlertsSnapshot(
-  record: DeviceRecord | null,
-): ActiveAlertsViewState {
+function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAlertsViewState {
   const { getSerialAlerts } = useDeviceRegistry();
   const deviceId = record?.target.deviceId ?? null;
   const connectionState = record?.connectionState ?? "offline";
@@ -4581,18 +4104,13 @@ function useActiveAlertsSnapshot(
         const generation = ++refreshGeneration.current;
         const scope = refreshScope.current;
         const isCurrent = () =>
-          generation === refreshGeneration.current &&
-          scope === refreshScope.current;
+          generation === refreshGeneration.current && scope === refreshScope.current;
         if (!record || !deviceId || connectionState === "offline") {
           if (!isCurrent()) return;
           setSnapshot(null);
           setLastUpdated(null);
           setLoading(false);
-          setError(
-            deviceId
-              ? "Device offline. Reconnect to view or mute active alerts."
-              : null,
-          );
+          setError(deviceId ? "Device offline. Reconnect to view or mute active alerts." : null);
           return;
         }
         if (targets.length === 0) {
@@ -4605,29 +4123,24 @@ function useActiveAlertsSnapshot(
         }
         if (!options?.background && isCurrent()) setLoading(true);
         try {
-          const nextSnapshot = await readAlertsFromTargets(
-            targets,
-            getSerialAlerts,
-            record,
-            {
-              beforeHttpOperation: (baseUrl) => {
-                const current = recordRef.current;
-                return Boolean(
-                  current &&
-                    current.target.deviceId === deviceId &&
-                    alertHttpTargetStillCurrent(current, baseUrl),
-                );
-              },
-              beforeTargetOperation: (target) => {
-                const current = recordRef.current;
-                return Boolean(
-                  current &&
-                    current.target.deviceId === deviceId &&
-                    alertTargetStillCurrent(current, target),
-                );
-              },
+          const nextSnapshot = await readAlertsFromTargets(targets, getSerialAlerts, record, {
+            beforeHttpOperation: (baseUrl) => {
+              const current = recordRef.current;
+              return Boolean(
+                current &&
+                  current.target.deviceId === deviceId &&
+                  alertHttpTargetStillCurrent(current, baseUrl),
+              );
             },
-          );
+            beforeTargetOperation: (target) => {
+              const current = recordRef.current;
+              return Boolean(
+                current &&
+                  current.target.deviceId === deviceId &&
+                  alertTargetStillCurrent(current, target),
+              );
+            },
+          });
           if (!isCurrent()) return;
           setSnapshot(nextSnapshot);
           setLastUpdated(new Date().toISOString());
@@ -4682,15 +4195,13 @@ function useActiveAlertsSnapshot(
   }, [deviceId, refresh]);
 
   useEffect(() => {
-    if (!deviceId || connectionState === "offline" || targets.length === 0)
-      return undefined;
+    if (!deviceId || connectionState === "offline" || targets.length === 0) return undefined;
     const interval = window.setInterval(
       () => void refresh({ background: true }),
       ACTIVE_ALERT_REFRESH_MS,
     );
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible")
-        void refresh({ background: true });
+      if (document.visibilityState === "visible") void refresh({ background: true });
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
@@ -4706,21 +4217,30 @@ const alertCopy: Record<ActiveAlert["alert_id"], { title: string; summary: strin
   mains_absent_dc: { title: "Mains absent", summary: "DC input power is unavailable." },
   high_stress: { title: "High stress", summary: "The system is operating under thermal stress." },
   battery_low_no_mains: { title: "Battery low", summary: "Battery is low with no mains input." },
-  battery_low_with_mains: { title: "Battery low", summary: "Battery remains low while mains is present." },
-  shutdown_protection: { title: "Shutdown protection", summary: "A protection shutdown is active." },
-  io_over_voltage: { title: "Output over-voltage", summary: "An output voltage limit was exceeded." },
-  io_over_current: { title: "Output over-current", summary: "An output current limit was exceeded." },
+  battery_low_with_mains: {
+    title: "Battery low",
+    summary: "Battery remains low while mains is present.",
+  },
+  shutdown_protection: {
+    title: "Shutdown protection",
+    summary: "A protection shutdown is active.",
+  },
+  io_over_voltage: {
+    title: "Output over-voltage",
+    summary: "An output voltage limit was exceeded.",
+  },
+  io_over_current: {
+    title: "Output over-current",
+    summary: "An output current limit was exceeded.",
+  },
   module_fault: { title: "Module fault", summary: "A required hardware module reported a fault." },
-  battery_protection: { title: "Battery protection", summary: "The battery protection path is active." },
+  battery_protection: {
+    title: "Battery protection",
+    summary: "The battery protection path is active.",
+  },
 };
 
-function AlertsPage({
-  record,
-  state,
-}: {
-  record: DeviceRecord;
-  state: ActiveAlertsViewState;
-}) {
+function AlertsPage({ record, state }: { record: DeviceRecord; state: ActiveAlertsViewState }) {
   const { muteSerialAlert } = useDeviceRegistry();
   const { snapshot, loading, error, lastUpdated, refresh } = state;
   const [muting, setMuting] = useState<string | null>(null);
@@ -4759,43 +4279,36 @@ function AlertsPage({
     setMuting(alert.alert_id);
     setActionError(null);
     try {
-      await muteAlertFromTargets(
-        targets,
-        alert,
-        muteSerialAlert,
-        record,
-        {
-          beforeHttpOperation: (baseUrl) => {
-            const current = recordRef.current;
-            return Boolean(
-              current &&
-                current.target.deviceId === record.target.deviceId &&
-                alertRuntimeStillCurrent(current, runtimeIdentity) &&
-                activeRecordTransport(current) === "http" &&
-                alertHttpTargetStillCurrent(current, baseUrl),
-            );
-          },
-          beforeTargetOperation: (target) => {
-            const current = recordRef.current;
-            if (
-              !current ||
-              current.target.deviceId !== record.target.deviceId ||
-              !alertRuntimeStillCurrent(current, runtimeIdentity)
-            )
-              return false;
-            if (target.kind === "http")
-              return activeRecordTransport(current) === "http";
-            if (target.kind === "devd")
-              return (
-                activeRecordTransport(current) === "devd" &&
-                current.serial?.baseUrl === target.baseUrl &&
-                current.serial?.source === "devd" &&
-                current.serial?.leaseId !== undefined
-              );
-            return activeRecordTransport(current) === "serial";
-          },
+      await muteAlertFromTargets(targets, alert, muteSerialAlert, record, {
+        beforeHttpOperation: (baseUrl) => {
+          const current = recordRef.current;
+          return Boolean(
+            current &&
+              current.target.deviceId === record.target.deviceId &&
+              alertRuntimeStillCurrent(current, runtimeIdentity) &&
+              activeRecordTransport(current) === "http" &&
+              alertHttpTargetStillCurrent(current, baseUrl),
+          );
         },
-      );
+        beforeTargetOperation: (target) => {
+          const current = recordRef.current;
+          if (
+            !current ||
+            current.target.deviceId !== record.target.deviceId ||
+            !alertRuntimeStillCurrent(current, runtimeIdentity)
+          )
+            return false;
+          if (target.kind === "http") return activeRecordTransport(current) === "http";
+          if (target.kind === "devd")
+            return (
+              activeRecordTransport(current) === "devd" &&
+              current.serial?.baseUrl === target.baseUrl &&
+              current.serial?.source === "devd" &&
+              current.serial?.leaseId !== undefined
+            );
+          return activeRecordTransport(current) === "serial";
+        },
+      });
       if (lifecycle.current !== lifecycleToken) return;
       await refresh();
     } catch (cause) {
@@ -4820,23 +4333,42 @@ function AlertsPage({
               {lastUpdated ? ` · updated ${timeAgo(lastUpdated)}` : ""}
             </span>
           </div>
-          <button className="icon-button" type="button" onClick={() => void refresh()} title="Refresh alerts" aria-label="Refresh alerts">
+          <button
+            className="icon-button"
+            type="button"
+            onClick={() => void refresh()}
+            title="Refresh alerts"
+            aria-label="Refresh alerts"
+          >
             <RefreshCw size={18} className={loading ? "spin-icon" : ""} />
           </button>
         </div>
-        {error || actionError ? <p className="form-message is-error" role="alert">{actionError ?? error}</p> : null}
+        {error || actionError ? (
+          <p className="form-message is-error" role="alert">
+            {actionError ?? error}
+          </p>
+        ) : null}
         {!loading && alerts.length === 0 && !error ? (
-          <div className="alerts-empty"><BellRing size={24} /><span>All monitored conditions are clear.</span></div>
+          <div className="alerts-empty">
+            <BellRing size={24} />
+            <span>All monitored conditions are clear.</span>
+          </div>
         ) : null}
         <div className="alerts-list">
           {alerts.map((alert) => {
             const copy = alertCopy[alert.alert_id];
             const busy = muting === alert.alert_id;
             return (
-              <article className={`alert-row is-${alert.severity}`} key={`${alert.alert_id}:${alert.instance_id}`}>
+              <article
+                className={`alert-row is-${alert.severity}`}
+                key={`${alert.alert_id}:${alert.instance_id}`}
+              >
                 <AlertTriangle size={20} aria-hidden="true" />
                 <div className="alert-row-copy">
-                  <div><strong>{copy.title}</strong><span className="alert-severity">{alert.severity}</span></div>
+                  <div>
+                    <strong>{copy.title}</strong>
+                    <span className="alert-severity">{alert.severity}</span>
+                  </div>
                   <p>{alert.summary ?? copy.summary}</p>
                 </div>
                 <div className="alert-sound">
@@ -4846,10 +4378,22 @@ function AlertsPage({
                     className="icon-button"
                     disabled={Boolean(error) || alert.sound_state === "muted" || busy}
                     onClick={() => void mute(alert)}
-                    title={error ? "Refresh alerts before muting" : alert.sound_state === "audible" ? "Mute this alert" : alertSoundLabel(alert.sound_state)}
+                    title={
+                      error
+                        ? "Refresh alerts before muting"
+                        : alert.sound_state === "audible"
+                          ? "Mute this alert"
+                          : alertSoundLabel(alert.sound_state)
+                    }
                     aria-label={`Mute ${copy.title}`}
                   >
-                    {busy ? <Loader2 className="spin-icon" size={18} /> : alert.sound_state === "audible" ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                    {busy ? (
+                      <Loader2 className="spin-icon" size={18} />
+                    ) : alert.sound_state === "audible" ? (
+                      <Volume2 size={18} />
+                    ) : (
+                      <VolumeX size={18} />
+                    )}
                   </button>
                 </div>
               </article>
@@ -4870,9 +4414,10 @@ function alertControlTargets(record: DeviceRecord): AlertControlTarget[] {
   const targets: AlertControlTarget[] = [];
   const seen = new Set<string>();
   const add = (target: AlertControlTarget) => {
-    const key = target.kind === "http"
-      ? `${target.kind}:${target.baseUrls.join(",")}`
-      : `${target.kind}:${target.deviceId}:${"baseUrl" in target ? target.baseUrl : ""}`;
+    const key =
+      target.kind === "http"
+        ? `${target.kind}:${target.baseUrls.join(",")}`
+        : `${target.kind}:${target.deviceId}:${"baseUrl" in target ? target.baseUrl : ""}`;
     if (!seen.has(key)) {
       seen.add(key);
       targets.push(target);
@@ -4890,18 +4435,17 @@ function alertControlTargets(record: DeviceRecord): AlertControlTarget[] {
       return;
     }
     if (transport === "devd") {
-      const baseUrl = record.serial?.connected && record.serial.source === "devd"
-        ? record.serial.baseUrl
-        : record.target.transport === "devd"
-          ? record.target.baseUrl
-          : record.target.rememberedChannels?.devd?.baseUrl;
+      const baseUrl =
+        record.serial?.connected && record.serial.source === "devd"
+          ? record.serial.baseUrl
+          : record.target.transport === "devd"
+            ? record.target.baseUrl
+            : record.target.rememberedChannels?.devd?.baseUrl;
       if (baseUrl) {
         add({
           kind: "devd",
           baseUrl,
-          deviceId:
-            record.target.rememberedChannels?.devd?.devdDeviceId ??
-            record.target.deviceId,
+          deviceId: record.target.rememberedChannels?.devd?.devdDeviceId ?? record.target.deviceId,
         });
       }
       return;
@@ -4923,8 +4467,7 @@ async function withAlertTargetFallback<T>(
   let lastError: unknown = null;
   for (const target of targets) {
     try {
-      if (beforeOperation && !beforeOperation(target))
-        throw staleAlertOperationError();
+      if (beforeOperation && !beforeOperation(target)) throw staleAlertOperationError();
       return await operation(target);
     } catch (cause) {
       lastError = cause;
@@ -4952,11 +4495,10 @@ async function withAlertHttpFallback<T>(
       if (options.beforeOperation && !options.beforeOperation(baseUrl))
         throw staleAlertOperationError();
       if (!baseUrl.startsWith("mock:")) {
-        const identity = await getIdentity(
-          baseUrl,
-          undefined,
-          { ...bridgeAuth, timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS },
-        );
+        const identity = await getIdentity(baseUrl, undefined, {
+          ...bridgeAuth,
+          timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
+        });
         if (identity.device_id !== expectedDeviceId)
           throw alertIdentityMismatchError(identity.device_id, expectedDeviceId);
       }
@@ -4971,31 +4513,20 @@ async function withAlertHttpFallback<T>(
   throw lastError ?? new Error("No HTTP alerts transport is available");
 }
 
-function alertHttpTargetStillCurrent(
-  record: DeviceRecord,
-  baseUrl: string,
-): boolean {
-  return (
-    baseUrl.startsWith("mock:") || rememberedHttpBaseUrls(record).includes(baseUrl)
-  );
+function alertHttpTargetStillCurrent(record: DeviceRecord, baseUrl: string): boolean {
+  return baseUrl.startsWith("mock:") || rememberedHttpBaseUrls(record).includes(baseUrl);
 }
 
-function alertTargetStillCurrent(
-  record: DeviceRecord,
-  target: AlertControlTarget,
-): boolean {
+function alertTargetStillCurrent(record: DeviceRecord, target: AlertControlTarget): boolean {
   if (target.kind === "http")
-    return target.baseUrls.some((baseUrl) =>
-      alertHttpTargetStillCurrent(record, baseUrl),
-    );
+    return target.baseUrls.some((baseUrl) => alertHttpTargetStillCurrent(record, baseUrl));
   if (target.kind === "devd") {
     const remembered = record.target.rememberedChannels?.devd;
     return Boolean(
       (record.serial?.source === "devd" &&
         record.serial.baseUrl === target.baseUrl &&
         record.serial.leaseId) ||
-        (remembered?.baseUrl === target.baseUrl &&
-          remembered.devdDeviceId === target.deviceId),
+        (remembered?.baseUrl === target.baseUrl && remembered.devdDeviceId === target.deviceId),
     );
   }
   return Boolean(
@@ -5053,10 +4584,8 @@ async function readAlertsFromTargets(
                 }),
               {
                 beforeOperation: (baseUrl) =>
-                  (!options.beforeHttpOperation ||
-                    options.beforeHttpOperation(baseUrl)) &&
-                  (!options.beforeTargetOperation ||
-                    options.beforeTargetOperation(target)),
+                  (!options.beforeHttpOperation || options.beforeHttpOperation(baseUrl)) &&
+                  (!options.beforeTargetOperation || options.beforeTargetOperation(target)),
               },
             ),
     options.beforeTargetOperation,
@@ -5066,11 +4595,7 @@ async function readAlertsFromTargets(
 async function muteAlertFromTargets(
   targets: AlertControlTarget[],
   alert: ActiveAlert,
-  muteSerialAlert: (
-    deviceId: string,
-    alertId: string,
-    instanceId: number,
-  ) => Promise<unknown>,
+  muteSerialAlert: (deviceId: string, alertId: string, instanceId: number) => Promise<unknown>,
   record: DeviceRecord,
   options: {
     beforeHttpOperation?: (baseUrl: string) => boolean;
@@ -5081,26 +4606,18 @@ async function muteAlertFromTargets(
     targets,
     (target) =>
       target.kind === "devd"
-        ? muteDevdDeviceAlert(
-            target.baseUrl,
-            target.deviceId,
-            alert.alert_id,
-            alert.instance_id,
-          )
+        ? muteDevdDeviceAlert(target.baseUrl, target.deviceId, alert.alert_id, alert.instance_id)
         : target.kind === "serial"
           ? muteSerialAlert(target.deviceId, alert.alert_id, alert.instance_id)
           : withAlertHttpFallback(
               record,
               target.baseUrls,
-              (baseUrl) =>
-                muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id),
+              (baseUrl) => muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id),
               {
                 allowFallback: false,
                 beforeOperation: (baseUrl) =>
-                  (!options.beforeHttpOperation ||
-                    options.beforeHttpOperation(baseUrl)) &&
-                  (!options.beforeTargetOperation ||
-                    options.beforeTargetOperation(target)),
+                  (!options.beforeHttpOperation || options.beforeHttpOperation(baseUrl)) &&
+                  (!options.beforeTargetOperation || options.beforeTargetOperation(target)),
               },
             ),
     options.beforeTargetOperation,
@@ -5122,7 +4639,10 @@ function staleAlertOperationError(): Error & {
   return error;
 }
 
-function alertIdentityMismatchError(actual: string, expected: string): Error & {
+function alertIdentityMismatchError(
+  actual: string,
+  expected: string,
+): Error & {
   envelope: ReturnType<typeof toErrorEnvelope>;
 } {
   const error = new Error(
@@ -5151,10 +4671,7 @@ function alertSoundLabel(sound: ActiveAlert["sound_state"]): string {
 
 function alertErrorMessage(cause: unknown): string {
   const envelope = toErrorEnvelope(cause);
-  if (
-    envelope.code === "unsupported_operation" ||
-    envelope.code === "unsupported"
-  ) {
+  if (envelope.code === "unsupported_operation" || envelope.code === "unsupported") {
     return "Alerts are unavailable on this firmware. Upgrade the device to enable per-alert muting.";
   }
   if (envelope.code.includes("stale")) {
@@ -5203,6 +4720,7 @@ function PowerFlowCell({
       {typeof stage.meterPercent === "number" ? (
         <span
           className="power-pressure-bar"
+          role="img"
           aria-label={`${stage.label} ${stage.meterPercent}%`}
         >
           <span
@@ -5238,9 +4756,7 @@ function PowerFlow({
         {stages.map((stage, index) => (
           <Fragment key={stage.label}>
             {index > 0 ? (
-              <div
-                className={`power-flow-edge${edges[index - 1]?.broken ? " is-broken" : ""}`}
-              >
+              <div className={`power-flow-edge${edges[index - 1]?.broken ? " is-broken" : ""}`}>
                 <ChevronRight size={16} aria-hidden="true" />
                 <span className="power-flow-sub">{edges[index - 1]?.value}</span>
               </div>
@@ -5252,11 +4768,7 @@ function PowerFlow({
       {branches?.length ? (
         <section className="power-flow-branches" aria-label="Output branches">
           {branches.map((branch) => (
-            <PowerFlowCell
-              key={branch.label}
-              stage={branch}
-              className="power-flow-branch"
-            />
+            <PowerFlowCell key={branch.label} stage={branch} className="power-flow-branch" />
           ))}
           {footer}
         </section>
@@ -5293,10 +4805,7 @@ function Meter({
         <span className="power-meter-value">{value}</span>
       </div>
       <div className="power-meter-track">
-        <span
-          className={`power-meter-fill tone-${tone}`}
-          style={{ width: `${clamped}%` }}
-        />
+        <span className={`power-meter-fill tone-${tone}`} style={{ width: `${clamped}%` }} />
         {typeof thresholdPercent === "number" ? (
           <span
             className="power-meter-tick"
@@ -5340,11 +4849,7 @@ function ChargeScale({
 }
 
 /* States that gate one another read as a chain. */
-function Chain({
-  steps,
-}: {
-  steps: { label: string; value: string; tone: OverviewTone }[];
-}) {
+function Chain({ steps }: { steps: { label: string; value: string; tone: OverviewTone }[] }) {
   return (
     <div className="power-chain">
       {steps.map((step, index) => (
@@ -5386,7 +4891,7 @@ function ReadinessState({
           ? "confirm loop needed"
           : "no action";
   return (
-    <span className="power-state" tabIndex={0} aria-describedby={tipId}>
+    <button type="button" className="power-state" aria-describedby={tipId}>
       <span className={`severity-badge severity-${tone}`}>{stateWord}</span>
       <span className="power-state-transition">{transition}</span>
       <span className="power-state-tip" role="tooltip" id={tipId}>
@@ -5409,16 +4914,12 @@ function ReadinessState({
           </span>
         ) : null}
       </span>
-    </span>
+    </button>
   );
 }
 
 /* Evidence is a health row: a dot and the fact it proves. */
-function HealthRow({
-  items,
-}: {
-  items: { label: string; value: string; tone: OverviewTone }[];
-}) {
+function HealthRow({ items }: { items: { label: string; value: string; tone: OverviewTone }[] }) {
   return (
     <section className="power-health" aria-label="Direct evidence">
       {items.map((item) => (
@@ -5446,14 +4947,12 @@ function PowerPage({ record }: { record: DeviceRecord }) {
   );
   const [feedback, setFeedback] = useState<UiFeedback | null>(null);
   const [dialogFeedback, setDialogFeedback] = useState<UiFeedback | null>(null);
-  const [busy, setBusy] = useState<
-    "request-save" | "request-start" | "stop" | "confirm" | null
-  >(null);
-  const [previewBusy, setPreviewBusy] = useState(false);
-  const [requestDialogOpen, setRequestDialogOpen] = useState(false);
-  const [previewDetail, setPreviewDetail] = useState<ChargeControlDetail | null>(
+  const [busy, setBusy] = useState<"request-save" | "request-start" | "stop" | "confirm" | null>(
     null,
   );
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [requestDialogOpen, setRequestDialogOpen] = useState(false);
+  const [previewDetail, setPreviewDetail] = useState<ChargeControlDetail | null>(null);
   const refreshChargeControlDetailRef = useRef(refreshChargeControlDetail);
   const chargeControlRefreshKey = [
     record.target.deviceId,
@@ -5486,31 +4985,29 @@ function PowerPage({ record }: { record: DeviceRecord }) {
     let retryTimer: number | null = null;
     let retriedBootstrap = false;
     const runRefresh = () => {
-      void refreshChargeControlDetailRef.current(record.target.deviceId).then(
-        (result) => {
-          if (cancelled) return;
-          if (result.ok || result.detail) {
-            setFeedback(null);
-            return;
-          }
-          const bootstrapRetry =
-            !retriedBootstrap &&
-            (record.target.temporary ||
-              record.target.transport === "devd" ||
-              record.target.preferredTransport === "devd") &&
-            (result.error?.code === "serial_session_required" ||
-              result.error?.code === "devd_channel_unavailable");
-          if (bootstrapRetry) {
-            retriedBootstrap = true;
-            retryTimer = window.setTimeout(() => {
-              retryTimer = null;
-              runRefresh();
-            }, 500);
-            return;
-          }
-          setFeedback(errorFeedback(result.error));
-        },
-      );
+      void refreshChargeControlDetailRef.current(record.target.deviceId).then((result) => {
+        if (cancelled) return;
+        if (result.ok || result.detail) {
+          setFeedback(null);
+          return;
+        }
+        const bootstrapRetry =
+          !retriedBootstrap &&
+          (record.target.temporary ||
+            record.target.transport === "devd" ||
+            record.target.preferredTransport === "devd") &&
+          (result.error?.code === "serial_session_required" ||
+            result.error?.code === "devd_channel_unavailable");
+        if (bootstrapRetry) {
+          retriedBootstrap = true;
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            runRefresh();
+          }, 500);
+          return;
+        }
+        setFeedback(errorFeedback(result.error));
+      });
     };
     runRefresh();
     return () => {
@@ -5621,9 +5118,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
     },
     {
       label: "Output",
-      items: [
-        { role: "limit", value: liveDetail?.telemetry.output_limit_summary ?? "--" },
-      ],
+      items: [{ role: "limit", value: liveDetail?.telemetry.output_limit_summary ?? "--" }],
     },
   ];
 
@@ -5643,9 +5138,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
 
   async function onRequestDialogSaveDefaults() {
     const saved = await persistManualChargePrefs("request-save");
-    const refreshed = saved
-      ? await refreshChargeControlDetail(record.target.deviceId)
-      : null;
+    const refreshed = saved ? await refreshChargeControlDetail(record.target.deviceId) : null;
     setBusy(null);
     if (!saved) return;
     if (refreshed && !refreshed.ok && !refreshed.detail) {
@@ -5657,9 +5150,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
   }
 
   async function onRequestDialogStart(confirmLoop = false) {
-    const saved = await persistManualChargePrefs(
-      confirmLoop ? "confirm" : "request-start",
-    );
+    const saved = await persistManualChargePrefs(confirmLoop ? "confirm" : "request-start");
     if (!saved) return;
     const result = await controlManualCharge(record.target.deviceId, {
       action: "start",
@@ -5719,9 +5210,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
       ? "critical"
       : readinessState === "confirm_required"
         ? "warning"
-        : readinessState === "ready" ||
-            readinessState === "running" ||
-            readinessState === "idle"
+        : readinessState === "ready" || readinessState === "running" || readinessState === "idle"
           ? "ok"
           : "info";
 
@@ -5818,18 +5307,14 @@ function PowerPage({ record }: { record: DeviceRecord }) {
       label: "OUT A",
       ...splitReading(formatVoltage(status?.output.out_a.vbus_mv)),
       sub: formatCurrent(status?.output.out_a.iout_ma),
-      state: status?.output.out_a.enabled
-        ? (status?.output.out_a.state ?? "enabled")
-        : "disabled",
+      state: status?.output.out_a.enabled ? (status?.output.out_a.state ?? "enabled") : "disabled",
       tone: status?.output.out_a.enabled ? "ok" : "offline",
     },
     {
       label: "OUT B",
       ...splitReading(formatVoltage(status?.output.out_b.vbus_mv)),
       sub: formatCurrent(status?.output.out_b.iout_ma),
-      state: status?.output.out_b.enabled
-        ? (status?.output.out_b.state ?? "enabled")
-        : "disabled",
+      state: status?.output.out_b.enabled ? (status?.output.out_b.state ?? "enabled") : "disabled",
       tone: status?.output.out_b.enabled ? "ok" : "offline",
     },
   ];
@@ -5841,189 +5326,174 @@ function PowerPage({ record }: { record: DeviceRecord }) {
           <h2>Charging</h2>
         </header>
 
-        <PowerFlow
-          variant="serial"
-          stages={chargingStages}
-          edges={chargingEdges}
-        />
+        <PowerFlow variant="serial" stages={chargingStages} edges={chargingEdges} />
 
         <div className="power-cluster-grid">
-        <section className="power-cluster" data-evidence-target="charge-control">
-          <div className="power-cluster-head">
-            <h3>Input</h3>
-            <StateChip word={pressureState.toLowerCase()} tone={pressureSeverity} />
-            <span className="power-cluster-caption">
-              {status?.input.source ? status.input.source.toUpperCase() : "--"} · mains{" "}
-              {boolLabel(status?.input.mains_present, "present", "absent")}
-            </span>
-          </div>
-          <Meter
-            label="DC IN pressure"
-            value={`${pressureScore}%`}
-            percent={pressureScore}
-            tone={pressureSeverity}
-            caption={`reason ${pressureReasonLabel} · TPS ${powerThresholdSummary(
-              tpsTotalIoutMa,
-              tpsLimitThresholdMa,
-            )}`}
-          />
-          <p className="power-cluster-caption">
-            VIN baseline <b>{formatVoltage(status?.input.vin_baseline_mv)}</b> → now{" "}
-            <b>{formatVoltage(resolvePreTpsVinMv(status?.input))}</b> · drop{" "}
-            <b>{formatVoltage(status?.input.vin_drop_mv)}</b> at{" "}
-            <b>{formatCurrent(status?.input.vin_iin_ma)}</b> in
-          </p>
-        </section>
-
-        <section className="power-cluster">
-          <div className="power-cluster-head">
-            <h3>Charger</h3>
-            <StateChip
-              word={status?.charger.limit_active ? "limited" : "tracking"}
-              tone={status?.charger.limit_active ? "warning" : "ok"}
-            />
-            <span className="power-cluster-caption">
-              {status?.charger.state ?? "--"} · {status?.charger.detail_status ?? "--"}
-            </span>
-            {telemetryFresh == null ? null : (
-              <StateChip
-                word={telemetryFresh ? "fresh" : "stale"}
-                tone={telemetryFresh ? "ok" : "warning"}
-              />
-            )}
-          </div>
-          <ChargeScale
-            policyMa={status?.charger.policy_target_ichg_ma}
-            actualMa={status?.charger.ichg_ma}
-          />
-          <Chain
-            steps={[
-              {
-                label: "allow charge",
-                value: boolLabel(status?.charger.allow_charge, "yes", "no"),
-                tone: status?.charger.allow_charge ? "ok" : "warning",
-              },
-              {
-                label: "limit",
-                value: boolLabel(status?.charger.limit_active, "yes", "no"),
-                tone: status?.charger.limit_active ? "warning" : "ok",
-              },
-              {
-                label: "stop cause",
-                value: stopSummary,
-                tone: stopSummary === "none" ? "ok" : "warning",
-              },
-            ]}
-          />
-          <p className="power-cluster-caption">
-            limit threshold <b>{formatCurrent(status?.charger.limit_threshold_ma)}</b> · limit
-            reason <b>{limitReasonLabel}</b> · IBAT{" "}
-            <b>{formatCurrent(status?.charger.ibat_ma)}</b>
-          </p>
-        </section>
-
-        <section className="power-cluster power-cluster--control">
-          <div className="power-cluster-head">
-            <div className="power-cluster-title">
-              <h3>Control</h3>
-              <span className="charge-control-status">
-                <StateChip word={chargeModeLabel(liveDetail)} tone={chargeControlTone} />
-              </span>
-              {liveDetail?.summary.takeover ? (
-                <StateChip word="takeover" tone="info" />
-              ) : null}
-              {liveDetail?.summary.stop_inhibit ? (
-                <StateChip word="stop held" tone="warning" />
-              ) : null}
-            </div>
-            <span className="power-cluster-action">
-              <button
-                className="secondary-button small"
-                data-importance="critical"
-                type="button"
-                disabled={busy !== null}
-                onClick={() => {
-                  setFeedback(null);
-                  setDialogFeedback(null);
-                  setPreviewDetail(null);
-                  setRequestDialogOpen(true);
-                }}
-              >
-                {liveDetail?.summary.manual_active
-                  ? "Manage manual charge"
-                  : "Request manual charge"}
-              </button>
-              {feedback ? <FeedbackMessage feedback={feedback} /> : null}
-            </span>
-          </div>
-          <div className="power-cluster-body">
-            <div className="power-cluster-main">
+          <section className="power-cluster" data-evidence-target="charge-control">
+            <div className="power-cluster-head">
+              <h3>Input</h3>
+              <StateChip word={pressureState.toLowerCase()} tone={pressureSeverity} />
               <span className="power-cluster-caption">
-                current <b>{chargeCurrentSource}</b> ·{" "}
-                {pathDiffers ? (
-                  <>
-                    requested <b>{requestedPathLabel}</b> → bound <b>{chargeBoundPath}</b>
-                  </>
-                ) : (
-                  <>
-                    path <b>{chargeBoundPath}</b>
-                  </>
-                )}
+                {status?.input.source ? status.input.source.toUpperCase() : "--"} · mains{" "}
+                {boolLabel(status?.input.mains_present, "present", "absent")}
               </span>
-              <ReadinessState
-                stateWord={readinessWord}
-                tone={readinessTone}
-                actionWord={readinessActionWord}
-                guardWord={chargeControlLoopLabel(liveDetail)}
-                remaining={
-                  liveDetail?.summary.remaining_minutes != null
-                    ? formatRemainingMinutes(liveDetail.summary.remaining_minutes)
-                    : null
-                }
-              />
-              {readinessNote ? (
-                <p className="power-cluster-caption">{readinessNote}</p>
-              ) : null}
             </div>
-            <div className="power-cluster-aside">
-              <details className="power-preset-fold">
-                <summary>
-                  <span className="power-preset-headline">
-                    <b>{presetHeadline.value}</b>
-                    <span>{presetHeadline.role}</span>
-                  </span>
-                  <ChevronRight
-                    size={16}
-                    className="power-preset-chevron"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div className="power-preset">
-                  {presetGroups.map((group) => (
-                    <div className="power-preset-group" key={group.label}>
-                      <span className="power-preset-label">{group.label}</span>
-                      {group.items.map((item) => (
-                        <span className="power-preset-item" key={item.role}>
-                          <b>{item.value}</b>
-                          <span>{item.role}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </details>
-            </div>
-          </div>
-        </section>
-        {directEvidenceItems.length ? (
-          <HealthRow items={directEvidenceItems} />
-        ) : directEvidence ? (
-          <p className="power-cluster-caption power-evidence-fallback">
-            {directEvidence}
-          </p>
-        ) : null}
-        </div>
+            <Meter
+              label="DC IN pressure"
+              value={`${pressureScore}%`}
+              percent={pressureScore}
+              tone={pressureSeverity}
+              caption={`reason ${pressureReasonLabel} · TPS ${powerThresholdSummary(
+                tpsTotalIoutMa,
+                tpsLimitThresholdMa,
+              )}`}
+            />
+            <p className="power-cluster-caption">
+              VIN baseline <b>{formatVoltage(status?.input.vin_baseline_mv)}</b> → now{" "}
+              <b>{formatVoltage(resolvePreTpsVinMv(status?.input))}</b> · drop{" "}
+              <b>{formatVoltage(status?.input.vin_drop_mv)}</b> at{" "}
+              <b>{formatCurrent(status?.input.vin_iin_ma)}</b> in
+            </p>
+          </section>
 
+          <section className="power-cluster">
+            <div className="power-cluster-head">
+              <h3>Charger</h3>
+              <StateChip
+                word={status?.charger.limit_active ? "limited" : "tracking"}
+                tone={status?.charger.limit_active ? "warning" : "ok"}
+              />
+              <span className="power-cluster-caption">
+                {status?.charger.state ?? "--"} · {status?.charger.detail_status ?? "--"}
+              </span>
+              {telemetryFresh == null ? null : (
+                <StateChip
+                  word={telemetryFresh ? "fresh" : "stale"}
+                  tone={telemetryFresh ? "ok" : "warning"}
+                />
+              )}
+            </div>
+            <ChargeScale
+              policyMa={status?.charger.policy_target_ichg_ma}
+              actualMa={status?.charger.ichg_ma}
+            />
+            <Chain
+              steps={[
+                {
+                  label: "allow charge",
+                  value: boolLabel(status?.charger.allow_charge, "yes", "no"),
+                  tone: status?.charger.allow_charge ? "ok" : "warning",
+                },
+                {
+                  label: "limit",
+                  value: boolLabel(status?.charger.limit_active, "yes", "no"),
+                  tone: status?.charger.limit_active ? "warning" : "ok",
+                },
+                {
+                  label: "stop cause",
+                  value: stopSummary,
+                  tone: stopSummary === "none" ? "ok" : "warning",
+                },
+              ]}
+            />
+            <p className="power-cluster-caption">
+              limit threshold <b>{formatCurrent(status?.charger.limit_threshold_ma)}</b> · limit
+              reason <b>{limitReasonLabel}</b> · IBAT{" "}
+              <b>{formatCurrent(status?.charger.ibat_ma)}</b>
+            </p>
+          </section>
+
+          <section className="power-cluster power-cluster--control">
+            <div className="power-cluster-head">
+              <div className="power-cluster-title">
+                <h3>Control</h3>
+                <span className="charge-control-status">
+                  <StateChip word={chargeModeLabel(liveDetail)} tone={chargeControlTone} />
+                </span>
+                {liveDetail?.summary.takeover ? <StateChip word="takeover" tone="info" /> : null}
+                {liveDetail?.summary.stop_inhibit ? (
+                  <StateChip word="stop held" tone="warning" />
+                ) : null}
+              </div>
+              <span className="power-cluster-action">
+                <button
+                  className="secondary-button small"
+                  data-importance="critical"
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setFeedback(null);
+                    setDialogFeedback(null);
+                    setPreviewDetail(null);
+                    setRequestDialogOpen(true);
+                  }}
+                >
+                  {liveDetail?.summary.manual_active
+                    ? "Manage manual charge"
+                    : "Request manual charge"}
+                </button>
+                {feedback ? <FeedbackMessage feedback={feedback} /> : null}
+              </span>
+            </div>
+            <div className="power-cluster-body">
+              <div className="power-cluster-main">
+                <span className="power-cluster-caption">
+                  current <b>{chargeCurrentSource}</b> ·{" "}
+                  {pathDiffers ? (
+                    <>
+                      requested <b>{requestedPathLabel}</b> → bound <b>{chargeBoundPath}</b>
+                    </>
+                  ) : (
+                    <>
+                      path <b>{chargeBoundPath}</b>
+                    </>
+                  )}
+                </span>
+                <ReadinessState
+                  stateWord={readinessWord}
+                  tone={readinessTone}
+                  actionWord={readinessActionWord}
+                  guardWord={chargeControlLoopLabel(liveDetail)}
+                  remaining={
+                    liveDetail?.summary.remaining_minutes != null
+                      ? formatRemainingMinutes(liveDetail.summary.remaining_minutes)
+                      : null
+                  }
+                />
+                {readinessNote ? <p className="power-cluster-caption">{readinessNote}</p> : null}
+              </div>
+              <div className="power-cluster-aside">
+                <details className="power-preset-fold">
+                  <summary>
+                    <span className="power-preset-headline">
+                      <b>{presetHeadline.value}</b>
+                      <span>{presetHeadline.role}</span>
+                    </span>
+                    <ChevronRight size={16} className="power-preset-chevron" aria-hidden="true" />
+                  </summary>
+                  <div className="power-preset">
+                    {presetGroups.map((group) => (
+                      <div className="power-preset-group" key={group.label}>
+                        <span className="power-preset-label">{group.label}</span>
+                        {group.items.map((item) => (
+                          <span className="power-preset-item" key={item.role}>
+                            <b>{item.value}</b>
+                            <span>{item.role}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+          {directEvidenceItems.length ? (
+            <HealthRow items={directEvidenceItems} />
+          ) : directEvidence ? (
+            <p className="power-cluster-caption power-evidence-fallback">{directEvidence}</p>
+          ) : null}
+        </div>
       </section>
 
       <section className="power-domain-section" data-evidence-target="power-discharging">
@@ -6082,13 +5552,10 @@ function PowerPage({ record }: { record: DeviceRecord }) {
         <Dialog.Portal>
           <Dialog.Overlay className="pwa-update-dialog-overlay" />
           <Dialog.Content className="pwa-update-dialog charge-request-dialog">
-            <Dialog.Title className="pwa-update-dialog-title">
-              Request manual charge
-            </Dialog.Title>
+            <Dialog.Title className="pwa-update-dialog-title">Request manual charge</Dialog.Title>
             <Dialog.Description className="pwa-update-dialog-description">
-              Choose the target, charge current, timer, and preferred power
-              path. The preview and every explanation below come from the
-              device's formal charge-control contract.
+              Choose the target, charge current, timer, and preferred power path. The preview and
+              every explanation below come from the device's formal charge-control contract.
             </Dialog.Description>
             <div className="settings-form">
               <SettingsSegmentedControl
@@ -6155,9 +5622,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
                   Next preset: {manualChargePresetLabel(manualPrefs)} via{" "}
                   {chargePowerPathLabel(manualPrefs.power_path ?? "auto")}.
                 </p>
-                <p className="field-help">
-                  Planned path: {chargeControlPathLabel(requestDetail)}.
-                </p>
+                <p className="field-help">Planned path: {chargeControlPathLabel(requestDetail)}.</p>
                 <p className="field-help">
                   {previewBusy
                     ? "Loading direct readiness evidence from the device..."
@@ -6166,10 +5631,8 @@ function PowerPage({ record }: { record: DeviceRecord }) {
                 {requestDetail?.readiness.state === "confirm_required" ? (
                   <p className="field-help">
                     Granting override only bypasses:{" "}
-                    {requestDetail.readiness.loop_override.allowed_guards.join(
-                      ", ",
-                    )}
-                    . Current output power is{" "}
+                    {requestDetail.readiness.loop_override.allowed_guards.join(", ")}. Current
+                    output power is{" "}
                     {requestDetail.telemetry.power_telemetry_fresh === false ||
                     requestDetail.telemetry.output_power_w10 === null
                       ? "unknown"
@@ -6186,14 +5649,10 @@ function PowerPage({ record }: { record: DeviceRecord }) {
               <details className="settings-copy">
                 <summary>Charge capabilities and rules</summary>
                 <p className="field-help">
-                  Target voltage:{" "}
-                  {formatVoltage(settings?.charge_capabilities?.target_voltage_mv)}
-                  . Normal / derated current:{" "}
+                  Target voltage: {formatVoltage(settings?.charge_capabilities?.target_voltage_mv)}.
+                  Normal / derated current:{" "}
                   {formatCurrent(settings?.charge_capabilities?.normal_current_ma)} /{" "}
-                  {formatCurrent(
-                    settings?.charge_capabilities?.dc_derated_current_ma,
-                  )}
-                  . DCIN limit:{" "}
+                  {formatCurrent(settings?.charge_capabilities?.dc_derated_current_ma)}. DCIN limit:{" "}
                   {formatCurrent(settings?.charge_capabilities?.dcin_input_limit_ma)}.
                 </p>
                 <p className="field-help">
@@ -6216,11 +5675,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
             </div>
             <div className="pwa-update-dialog-actions">
               <Dialog.Close asChild>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  disabled={busy !== null}
-                >
+                <button className="secondary-button" type="button" disabled={busy !== null}>
                   Cancel
                 </button>
               </Dialog.Close>
@@ -6231,11 +5686,7 @@ function PowerPage({ record }: { record: DeviceRecord }) {
                   disabled={busy !== null}
                   onClick={() => void onRequestDialogStop()}
                 >
-                  <ButtonLabel
-                    busy={busy === "stop"}
-                    busyText="Stopping"
-                    text="STOP"
-                  />
+                  <ButtonLabel busy={busy === "stop"} busyText="Stopping" text="STOP" />
                 </button>
               ) : null}
               <button
@@ -6260,16 +5711,12 @@ function PowerPage({ record }: { record: DeviceRecord }) {
                   liveDetail?.summary.manual_active === true
                 }
                 onClick={() =>
-                  void onRequestDialogStart(
-                    requestDetail?.readiness.state === "confirm_required",
-                  )
+                  void onRequestDialogStart(requestDetail?.readiness.state === "confirm_required")
                 }
               >
                 <ButtonLabel
                   busy={busy === "request-start" || busy === "confirm"}
-                  busyText={
-                    busy === "confirm" ? "Confirming" : "Requesting"
-                  }
+                  busyText={busy === "confirm" ? "Confirming" : "Requesting"}
                   text={
                     requestDetail?.readiness.state === "confirm_required"
                       ? "Allow and START"
@@ -6294,9 +5741,7 @@ function defaultManualChargePrefs(): DeviceSettings["manual_charge"] {
   };
 }
 
-function manualChargePresetLabel(
-  prefs: DeviceSettings["manual_charge"],
-): string {
+function manualChargePresetLabel(prefs: DeviceSettings["manual_charge"]): string {
   return [
     manualChargeTargetLabel(prefs.target),
     manualChargeSpeedLabel(prefs.speed),
@@ -6334,17 +5779,13 @@ function chargeControlSeverity(
   if (!detail) return "info";
   if (detail.readiness.state === "blocked") return "warning";
   if (detail.readiness.state === "confirm_required") return "warning";
-  if (detail.summary.manual_active && detail.summary.loop_override_active)
-    return "warning";
+  if (detail.summary.manual_active && detail.summary.loop_override_active) return "warning";
   if (detail.summary.manual_active) return "info";
   if (detail.summary.stop_inhibit) return "warning";
   return "ok";
 }
 
-
-function chargeControlSummaryText(
-  detail: ChargeControlDetail | null | undefined,
-): string {
+function chargeControlSummaryText(detail: ChargeControlDetail | null | undefined): string {
   if (!detail) {
     return "The app is fetching direct readiness evidence from the device.";
   }
@@ -6359,8 +5800,7 @@ function chargeControlSummaryText(
   }
   if (detail.readiness.state === "confirm_required") {
     return `START would bind ${plannedPath}. Current output power is ${
-      detail.telemetry.power_telemetry_fresh === false ||
-      detail.telemetry.output_power_w10 === null
+      detail.telemetry.power_telemetry_fresh === false || detail.telemetry.output_power_w10 === null
         ? "unknown"
         : formatPowerWatts(detail.telemetry.output_power_w10)
     }, so USB-C loop confirmation is required.`;
@@ -6375,9 +5815,7 @@ function chargeControlSummaryText(
   )}.`;
 }
 
-function chargeControlReadinessHint(
-  detail: ChargeControlDetail | null | undefined,
-): string {
+function chargeControlReadinessHint(detail: ChargeControlDetail | null | undefined): string {
   if (!detail) {
     return "Waiting for the device to return the current charge-control detail.";
   }
@@ -6396,33 +5834,24 @@ function chargeControlReadinessHint(
   return "The current preset is startable now and the device is ready to accept a manual charge request.";
 }
 
-
-function chargeControlLoopLabel(
-  detail: ChargeControlDetail | null | undefined,
-): string {
+function chargeControlLoopLabel(detail: ChargeControlDetail | null | undefined): string {
   if (!detail) return "--";
   if (detail.readiness.loop_override.required) {
     return detail.readiness.loop_override.active ? "override active" : "confirmation required";
   }
-  if (detail.readiness.state === "confirm_required")
-    return "confirmation required";
+  if (detail.readiness.state === "confirm_required") return "confirmation required";
   if (detail.summary.loop_override_active) return "override active";
   if (detail.summary.manual_active && detail.readiness.planned_path.bound === "usbc") {
-    return detail.telemetry.power_telemetry_fresh
-      ? "USB-C guarded"
-      : "USB-C telemetry stale";
+    return detail.telemetry.power_telemetry_fresh ? "USB-C guarded" : "USB-C telemetry stale";
   }
   if (detail.readiness.planned_path.bound === "dcin") return "not applicable on DCIN";
   return "inactive";
 }
 
-function chargeControlPathLabel(
-  detail: ChargeControlDetail | null | undefined,
-): string {
+function chargeControlPathLabel(detail: ChargeControlDetail | null | undefined): string {
   if (!detail) return "--";
   return chargePowerPathLabel(
-    detail.readiness.planned_path.bound ??
-      detail.readiness.planned_path.requested,
+    detail.readiness.planned_path.bound ?? detail.readiness.planned_path.requested,
   );
 }
 
@@ -6456,9 +5885,7 @@ function sentenceWithTerminator(value: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function chargeControlDetailFromPayload(
-  details: unknown,
-): ChargeControlDetail | null {
+function chargeControlDetailFromPayload(details: unknown): ChargeControlDetail | null {
   if (!details || typeof details !== "object") return null;
   if (
     "summary" in details &&
@@ -6471,9 +5898,7 @@ function chargeControlDetailFromPayload(
   return null;
 }
 
-function chargeControlEvidenceText(
-  detail: ChargeControlDetail | null | undefined,
-): string | null {
+function chargeControlEvidenceText(detail: ChargeControlDetail | null | undefined): string | null {
   if (!detail || detail.evidence.length === 0) return null;
   return chargeControlEvidenceEntries(detail)
     .slice(0, 3)
@@ -6513,12 +5938,9 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
         : "http");
   const baseUrl = record.target.baseUrl || record.serial?.baseUrl || "";
   const deviceId = record.target.deviceId;
-  const canReadPrecharge =
-    baseUrl.length > 0 && (transport === "devd" || transport === "http");
-  const canRequestPrecharge =
-    canReadPrecharge && battery?.issue_detail === "cell_undervoltage";
-  const [prechargePolicy, setPrechargePolicy] =
-    useState<UvPrechargePolicy | null>(null);
+  const canReadPrecharge = baseUrl.length > 0 && (transport === "devd" || transport === "http");
+  const canRequestPrecharge = canReadPrecharge && battery?.issue_detail === "cell_undervoltage";
+  const [prechargePolicy, setPrechargePolicy] = useState<UvPrechargePolicy | null>(null);
   const [prechargeConfirming, setPrechargeConfirming] = useState(false);
   const [prechargeBusy, setPrechargeBusy] = useState(false);
   const [prechargeMessage, setPrechargeMessage] = useState<string | null>(null);
@@ -6569,9 +5991,7 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
       setPrechargeConfirming(false);
       void refreshPrechargePolicy();
     } catch (error) {
-      setPrechargeError(
-        error instanceof Error ? error.message : "Precharge request failed.",
-      );
+      setPrechargeError(error instanceof Error ? error.message : "Precharge request failed.");
     } finally {
       setPrechargeBusy(false);
     }
@@ -6583,31 +6003,21 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
         <InfoPanel title="Pack status" icon={BatteryCharging}>
           <MetricLine label="State" value={battery?.state ?? "--"} />
           <MetricLine label="SOC" value={formatPercent(battery?.soc_pct)} />
-          <MetricLine
-            label="Pack voltage"
-            value={formatVoltage(battery?.pack_mv)}
-          />
-          <MetricLine
-            label="Current"
-            value={formatCurrent(battery?.current_ma)}
-          />
+          <MetricLine label="Pack voltage" value={formatVoltage(battery?.pack_mv)} />
+          <MetricLine label="Current" value={formatCurrent(battery?.current_ma)} />
         </InfoPanel>
         <InfoPanel title="Cell voltages" icon={Activity}>
           <div className="battery-balance-summary">
-            <span
-              className={`balance-delta balance-delta-${cellModel.severity}`}
-            >
+            <span className={`balance-delta balance-delta-${cellModel.severity}`}>
               Delta {formatMillivolts(cellModel.deltaMv)}
             </span>
             <span>{cellModel.balanceLabel}</span>
             <span>Start {formatMillivolts(cellModel.startDeltaMv)}</span>
           </div>
-          <div className="battery-cell-grid" aria-label="BMS cell voltages">
+          <section className="battery-cell-grid" aria-label="BMS cell voltages">
             {cellModel.cells.map((cell, index) => (
-              <div
-                className={`battery-cell-tile battery-cell-${cell.severity}`}
-                key={index}
-              >
+              // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
+              <div className={`battery-cell-tile battery-cell-${cell.severity}`} key={index}>
                 <span>
                   C{index + 1}
                   {cell.isBalancing ? <em>BAL</em> : null}
@@ -6616,13 +6026,10 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
                 <small>{formatCellOffset(cell.offsetMv)}</small>
               </div>
             ))}
-          </div>
+          </section>
         </InfoPanel>
         <InfoPanel title="BMS readiness" icon={Cpu}>
-          <MetricLine
-            label="No battery"
-            value={boolLabel(battery?.no_battery, "yes", "no")}
-          />
+          <MetricLine label="No battery" value={boolLabel(battery?.no_battery, "yes", "no")} />
           <MetricLine
             label="Discharge ready"
             value={boolLabel(battery?.discharge_ready, "yes", "no")}
@@ -6631,51 +6038,36 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
             label="Recovery pending"
             value={boolLabel(battery?.recovery_pending, "yes", "no")}
           />
-          <MetricLine
-            label="Last result"
-            value={battery?.last_result ?? "--"}
-          />
+          <MetricLine label="Last result" value={battery?.last_result ?? "--"} />
         </InfoPanel>
         <InfoPanel title="BMS MOS" icon={Cpu}>
-          <MetricLine
-            label="CHG MOS"
-            value={fetLabel(battery?.charge_fet_on)}
-          />
-          <MetricLine
-            label="DSG MOS"
-            value={fetLabel(battery?.discharge_fet_on)}
-          />
-          <MetricLine
-            label="PCHG MOS"
-            value={fetLabel(battery?.precharge_fet_on)}
-          />
+          <MetricLine label="CHG MOS" value={fetLabel(battery?.charge_fet_on)} />
+          <MetricLine label="DSG MOS" value={fetLabel(battery?.discharge_fet_on)} />
+          <MetricLine label="PCHG MOS" value={fetLabel(battery?.precharge_fet_on)} />
         </InfoPanel>
         <InfoPanel title="Issue detail" icon={AlertTriangle}>
           {batteryGuidance ? (
             <div className="battery-issue-detail">
               <strong>{batteryGuidance.title}</strong>
               <p>{batteryGuidance.cause}</p>
-              <p><b>Impact:</b> {batteryGuidance.impact}</p>
-              <p><b>Next step:</b> {batteryGuidance.action}</p>
+              <p>
+                <b>Impact:</b> {batteryGuidance.impact}
+              </p>
+              <p>
+                <b>Next step:</b> {batteryGuidance.action}
+              </p>
               <small>Diagnostic code: {battery?.issue_detail}</small>
             </div>
           ) : (
-            <p className="panel-note">No active battery issue reported by the v1 status snapshot.</p>
+            <p className="panel-note">
+              No active battery issue reported by the v1 status snapshot.
+            </p>
           )}
         </InfoPanel>
         <InfoPanel title="Low-voltage precharge" icon={BatteryCharging}>
-          <MetricLine
-            label="State"
-            value={prechargePolicy?.uv_precharge_state ?? "--"}
-          />
-          <MetricLine
-            label="Result"
-            value={prechargePolicy?.uv_precharge_result ?? "--"}
-          />
-          <MetricLine
-            label="Reason"
-            value={prechargePolicy?.uv_precharge_reason ?? "--"}
-          />
+          <MetricLine label="State" value={prechargePolicy?.uv_precharge_state ?? "--"} />
+          <MetricLine label="Result" value={prechargePolicy?.uv_precharge_result ?? "--"} />
+          <MetricLine label="Reason" value={prechargePolicy?.uv_precharge_reason ?? "--"} />
           <MetricLine
             label="Target"
             value={formatCurrent(prechargePolicy?.uv_precharge_target_ichg_ma)}
@@ -6684,10 +6076,9 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
             prechargeConfirming ? (
               <div className="tps-enable-interlock-actions">
                 <p className="field-help">
-                  This resets the BQ40 and bypasses the low-voltage charge block
-                  for up to 60 minutes. If protection retrips or recovery times
-                  out, automatic charging stays latched off until another
-                  explicit action or a reboot.
+                  This resets the BQ40 and bypasses the low-voltage charge block for up to 60
+                  minutes. If protection retrips or recovery times out, automatic charging stays
+                  latched off until another explicit action or a reboot.
                 </p>
                 <button
                   className="primary-button small"
@@ -6735,37 +6126,24 @@ function BatteryPage({ record }: { record: DeviceRecord }) {
                 : "Use the CLI or devd connection to start low-voltage precharge."}
             </p>
           )}
-          {prechargeMessage ? (
-            <p className="panel-note">{prechargeMessage}</p>
-          ) : null}
-          {prechargeError ? (
-            <p className="field-help">{prechargeError}</p>
-          ) : null}
+          {prechargeMessage ? <p className="panel-note">{prechargeMessage}</p> : null}
+          {prechargeError ? <p className="field-help">{prechargeError}</p> : null}
         </InfoPanel>
       </div>
     </section>
   );
 }
 
-function uvPrechargePolicyFromResponse(
-  response: UvPrechargeActionResponse,
-): UvPrechargePolicy {
+function uvPrechargePolicyFromResponse(response: UvPrechargeActionResponse): UvPrechargePolicy {
   return {
-    uv_precharge_state:
-      response.state ?? response.uv_precharge_state ?? null,
-    uv_precharge_result:
-      response.result ?? response.uv_precharge_result ?? null,
-    uv_precharge_reason:
-      response.reason ?? response.uv_precharge_reason ?? null,
-    uv_precharge_source:
-      response.source ?? response.uv_precharge_source ?? null,
+    uv_precharge_state: response.state ?? response.uv_precharge_state ?? null,
+    uv_precharge_result: response.result ?? response.uv_precharge_result ?? null,
+    uv_precharge_reason: response.reason ?? response.uv_precharge_reason ?? null,
+    uv_precharge_source: response.source ?? response.uv_precharge_source ?? null,
     uv_suspect: response.uv_suspect ?? null,
-    uv_precharge_blocked:
-      response.blocked ?? response.uv_precharge_blocked ?? null,
+    uv_precharge_blocked: response.blocked ?? response.uv_precharge_blocked ?? null,
     uv_precharge_baseline_unverified:
-      response.baseline_unverified ??
-      response.uv_precharge_baseline_unverified ??
-      null,
+      response.baseline_unverified ?? response.uv_precharge_baseline_unverified ?? null,
     uv_precharge_reset_verified:
       response.reset_verified ?? response.uv_precharge_reset_verified ?? null,
     uv_precharge_target_ichg_ma:
@@ -6773,9 +6151,7 @@ function uvPrechargePolicyFromResponse(
   };
 }
 
-function uvPrechargeResponseText(
-  response: UvPrechargeActionResponse,
-): string {
+function uvPrechargeResponseText(response: UvPrechargeActionResponse): string {
   if (response.accepted === false) {
     return response.reason
       ? `Precharge not started: ${response.reason}.`
@@ -6784,9 +6160,7 @@ function uvPrechargeResponseText(
   const state = response.state ?? response.uv_precharge_state ?? "unknown";
   const result = response.result ?? response.uv_precharge_result;
   const reason = response.reason ?? response.uv_precharge_reason;
-  return `Precharge ${state}${result ? `: ${result}` : ""}${
-    reason ? ` (${reason})` : ""
-  }.`;
+  return `Precharge ${state}${result ? `: ${result}` : ""}${reason ? ` (${reason})` : ""}.`;
 }
 
 function normalizeCellVoltages(
@@ -6814,23 +6188,17 @@ function buildCellBalanceModel(
   cells: Array<number | null>,
   battery: UpsStatus["battery"] | undefined,
 ): CellBalanceModel {
-  const numericCells = cells.filter(
-    (cell): cell is number => typeof cell === "number",
-  );
+  const numericCells = cells.filter((cell): cell is number => typeof cell === "number");
   const minCell = numericCells.length > 0 ? Math.min(...numericCells) : null;
   const computedDelta =
-    numericCells.length > 1
-      ? Math.max(...numericCells) - Math.min(...numericCells)
-      : null;
+    numericCells.length > 1 ? Math.max(...numericCells) - Math.min(...numericCells) : null;
   const deltaMv = battery?.cell_delta_mv ?? computedDelta;
   const startDeltaMv =
-    battery?.balance_min_start_delta_mv ??
-    (battery?.balance_cfg_match === true ? 3 : null);
+    battery?.balance_min_start_delta_mv ?? (battery?.balance_cfg_match === true ? 3 : null);
   const balanceMask = battery?.balance_mask ?? null;
   return {
     cells: cells.map((value, index) => {
-      const offsetMv =
-        value !== null && minCell !== null ? value - minCell : null;
+      const offsetMv = value !== null && minCell !== null ? value - minCell : null;
       return {
         value,
         offsetMv,
@@ -6845,10 +6213,7 @@ function buildCellBalanceModel(
   };
 }
 
-function cellDeltaSeverity(
-  deltaMv: number | null,
-  startDeltaMv: number | null,
-): CellDeltaSeverity {
+function cellDeltaSeverity(deltaMv: number | null, startDeltaMv: number | null): CellDeltaSeverity {
   if (deltaMv === null) return "unknown";
   const threshold = startDeltaMv ?? 3;
   if (deltaMv <= threshold) return "ok";
@@ -6860,11 +6225,9 @@ function cellDeltaSeverity(
 function balanceStateLabel(battery: UpsStatus["battery"] | undefined): string {
   if (!battery) return "BAL --";
   if (battery.balance_enabled === false) return "BAL OFF";
-  if (battery.balance_enabled === true && battery.balance_active === false)
-    return "BAL IDLE";
+  if (battery.balance_enabled === true && battery.balance_active === false) return "BAL IDLE";
   if (battery.balance_active === true) {
-    if (typeof battery.balance_cell === "number")
-      return `BAL C${battery.balance_cell}`;
+    if (typeof battery.balance_cell === "number") return `BAL C${battery.balance_cell}`;
     const mask = battery.balance_mask ?? 0;
     if (mask !== 0 && (mask & (mask - 1)) !== 0) return "BAL MULTI";
     return "BAL ACTIVE";
@@ -6898,27 +6261,15 @@ function ThermalPage({ record }: { record: DeviceRecord }) {
       <div className="detail-grid">
         <InfoPanel title="TMP A" icon={Thermometer}>
           <MetricLine label="State" value={thermal?.tmp_a_state ?? "--"} />
-          <MetricLine
-            label="Temperature"
-            value={formatTemp(thermal?.tmp_a_c)}
-          />
+          <MetricLine label="Temperature" value={formatTemp(thermal?.tmp_a_c)} />
         </InfoPanel>
         <InfoPanel title="TMP B" icon={Thermometer}>
           <MetricLine label="State" value={thermal?.tmp_b_state ?? "--"} />
-          <MetricLine
-            label="Temperature"
-            value={formatTemp(thermal?.tmp_b_c)}
-          />
+          <MetricLine label="Temperature" value={formatTemp(thermal?.tmp_b_c)} />
         </InfoPanel>
         <InfoPanel title="Protection context" icon={AlertTriangle}>
-          <MetricLine
-            label="Output gate"
-            value={record.status?.output.gate_reason ?? "none"}
-          />
-          <MetricLine
-            label="Charger"
-            value={record.status?.charger.state ?? "--"}
-          />
+          <MetricLine label="Output gate" value={record.status?.output.gate_reason ?? "none"} />
+          <MetricLine label="Charger" value={record.status?.charger.state ?? "--"} />
         </InfoPanel>
       </div>
     </section>
@@ -6933,10 +6284,7 @@ function DeviceInfoPage({ record }: { record: DeviceRecord }) {
     <section className="page-flow">
       <div className="detail-grid">
         <InfoPanel title="Identity" icon={Server}>
-          <MetricLine
-            label="Device ID"
-            value={identity?.device_id ?? record.target.deviceId}
-          />
+          <MetricLine label="Device ID" value={identity?.device_id ?? record.target.deviceId} />
           <MetricLine label="Hostname" value={identity?.hostname ?? "--"} />
           <MetricLine label="FQDN" value={identity?.hostname_fqdn ?? "--"} />
           <MetricLine label="API" value={identity?.api_version ?? "--"} />
@@ -6945,24 +6293,12 @@ function DeviceInfoPage({ record }: { record: DeviceRecord }) {
           <MetricLine label="State" value={network?.state ?? "--"} />
           <MetricLine label="IPv4" value={network?.ipv4 ?? "--"} />
           <MetricLine label="Gateway" value={network?.gateway ?? "--"} />
-          <MetricLine
-            label="RSSI"
-            value={network?.rssi_dbm ? `${network.rssi_dbm} dBm` : "--"}
-          />
+          <MetricLine label="RSSI" value={network?.rssi_dbm ? `${network.rssi_dbm} dBm` : "--"} />
         </InfoPanel>
         <InfoPanel title="Firmware" icon={Cpu}>
-          <MetricLine
-            label="Version"
-            value={identity?.firmware.package_version ?? "--"}
-          />
-          <MetricLine
-            label="Profile"
-            value={identity?.firmware.build_profile ?? "--"}
-          />
-          <MetricLine
-            label="Build"
-            value={identity?.firmware.build_id ?? "--"}
-          />
+          <MetricLine label="Version" value={identity?.firmware.package_version ?? "--"} />
+          <MetricLine label="Profile" value={identity?.firmware.build_profile ?? "--"} />
+          <MetricLine label="Build" value={identity?.firmware.build_id ?? "--"} />
           <MetricLine label="Git" value={identity?.firmware.git_sha ?? "--"} />
         </InfoPanel>
         <InfoPanel title="Hardware capabilities" icon={PlugZap}>
@@ -6974,10 +6310,7 @@ function DeviceInfoPage({ record }: { record: DeviceRecord }) {
             label="rated_vout_mv"
             value={ratedVoutMillivoltLabel(hardwareCapability.ratedVoutMv)}
           />
-          <MetricLine
-            label="Rated output"
-            value={formatVoltage(hardwareCapability.ratedVoutMv)}
-          />
+          <MetricLine label="Rated output" value={formatVoltage(hardwareCapability.ratedVoutMv)} />
           <MetricLine
             label="Source"
             value={hardwareCapabilitySourceLabel(hardwareCapability.source)}
@@ -7014,42 +6347,43 @@ function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
   const currentTargetKey = useRef(targetKey);
   currentTargetKey.current = targetKey;
 
-  const refresh = useCallback(async (isActive: () => boolean = () => true) => {
-    const refreshTarget = target;
-    const refreshTargetKey = targetKey;
-    const isCurrent = () =>
-      isActive() && currentTargetKey.current === refreshTargetKey;
-    if (!refreshTarget || record.target.mock) {
-      if (isCurrent()) {
-        setInterlock(null);
-        setFeedback(null);
+  const refresh = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      const refreshTarget = target;
+      const refreshTargetKey = targetKey;
+      const isCurrent = () => isActive() && currentTargetKey.current === refreshTargetKey;
+      if (!refreshTarget || record.target.mock) {
+        if (isCurrent()) {
+          setInterlock(null);
+          setFeedback(null);
+        }
+        return;
       }
-      return;
-    }
-    try {
-      const snapshot = await getDevdDeviceDiagSnapshot(
-        refreshTarget.baseUrl,
-        refreshTarget.deviceId,
-      );
-      if (!isCurrent()) return;
-      const next = snapshot.packages["mcu.runtime"]?.payload
-        ?.tps_enable_interlock;
-      if (next) {
-        setInterlock(next);
-        setFeedback(null);
-      } else {
+      try {
+        const snapshot = await getDevdDeviceDiagSnapshot(
+          refreshTarget.baseUrl,
+          refreshTarget.deviceId,
+        );
+        if (!isCurrent()) return;
+        const next = snapshot.packages["mcu.runtime"]?.payload?.tps_enable_interlock;
+        if (next) {
+          setInterlock(next);
+          setFeedback(null);
+        } else {
+          setInterlock(null);
+          setFeedback({
+            tone: "error",
+            message: "TPS enable interlock diagnostics are unavailable on this firmware.",
+          });
+        }
+      } catch (error) {
+        if (!isCurrent()) return;
         setInterlock(null);
-        setFeedback({
-          tone: "error",
-          message: "TPS enable interlock diagnostics are unavailable on this firmware.",
-        });
+        setFeedback(errorFeedback(toErrorEnvelope(error)));
       }
-    } catch (error) {
-      if (!isCurrent()) return;
-      setInterlock(null);
-      setFeedback(errorFeedback(toErrorEnvelope(error)));
-    }
-  }, [record.target.mock, target, targetKey]);
+    },
+    [record.target.mock, target, targetKey],
+  );
 
   useEffect(() => {
     let active = true;
@@ -7112,22 +6446,24 @@ function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
       />
       <MetricLine
         label="TPS_EN inhibit"
-        value={
-          interlock
-            ? interlock.tps_en_effective_inhibit
-              ? "active"
-              : "released"
-            : "--"
-        }
+        value={interlock ? (interlock.tps_en_effective_inhibit ? "active" : "released") : "--"}
       />
       <MetricLine label="Source" value={source} />
       <MetricLine
         label="Asserted uptime"
-        value={interlock?.asserted_at_ms === null || interlock?.asserted_at_ms === undefined ? "--" : `${interlock.asserted_at_ms} ms`}
+        value={
+          interlock?.asserted_at_ms === null || interlock?.asserted_at_ms === undefined
+            ? "--"
+            : `${interlock.asserted_at_ms} ms`
+        }
       />
       <MetricLine
         label="Last release uptime"
-        value={interlock?.last_release_at_ms === null || interlock?.last_release_at_ms === undefined ? "--" : `${interlock.last_release_at_ms} ms`}
+        value={
+          interlock?.last_release_at_ms === null || interlock?.last_release_at_ms === undefined
+            ? "--"
+            : `${interlock.last_release_at_ms} ms`
+        }
       />
       {interlock?.failure_channel ? (
         <MetricLine
@@ -7160,7 +6496,8 @@ function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
               Release MCU TPS_EN inhibit
             </Dialog.Title>
             <Dialog.Description className="pwa-update-dialog-description">
-              This only releases the MCU open-drain hold. It does not clear the TPS fault latch or restore output.
+              This only releases the MCU open-drain hold. It does not clear the TPS fault latch or
+              restore output.
             </Dialog.Description>
             <div className="dialog-actions">
               <Dialog.Close asChild>
@@ -7203,20 +6540,13 @@ function devdTpsEnableTarget(record: DeviceRecord): {
   if (baseUrl === undefined) return null;
   return {
     baseUrl,
-    deviceId:
-      record.target.rememberedChannels?.devd?.devdDeviceId ?? record.target.deviceId,
-    leaseId:
-      record.serial?.source === "devd" ? (record.serial.leaseId ?? null) : null,
+    deviceId: record.target.rememberedChannels?.devd?.devdDeviceId ?? record.target.deviceId,
+    leaseId: record.serial?.source === "devd" ? (record.serial.leaseId ?? null) : null,
   };
 }
 
 function SettingsPage({ record }: { record: DeviceRecord }) {
-  const {
-    sendWifiConfig,
-    clearWifiConfig,
-    setAdvancedPower,
-    resetAdvancedPower,
-  } =
+  const { sendWifiConfig, clearWifiConfig, setAdvancedPower, resetAdvancedPower } =
     useDeviceRegistry();
   const settings = record.settings;
   const [ssid, setSsid] = useState(settings?.wifi.ssid ?? "");
@@ -7226,8 +6556,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
   );
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [wifiMessage, setWifiMessage] = useState<UiFeedback | null>(null);
-  const [wifiProgress, setWifiProgress] =
-    useState<WifiProvisioningProgress | null>(null);
+  const [wifiProgress, setWifiProgress] = useState<WifiProvisioningProgress | null>(null);
   const [busy, setBusy] = useState<
     "wifi-save" | "wifi-clear" | "advanced-power" | "advanced-power-reset" | null
   >(null);
@@ -7256,14 +6585,8 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
   }, [settings]);
 
   useEffect(() => {
-    if (
-      (busy !== "wifi-save" && busy !== "wifi-clear") ||
-      !record.status?.network
-    )
-      return;
-    setWifiProgress(
-      wifiProgressFromStatusNetwork(record.status.network, busy, ssid),
-    );
+    if ((busy !== "wifi-save" && busy !== "wifi-clear") || !record.status?.network) return;
+    setWifiProgress(wifiProgressFromStatusNetwork(record.status.network, busy, ssid));
   }, [busy, record.status?.network, ssid]);
 
   async function onWifiSubmit(event: FormEvent) {
@@ -7275,11 +6598,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
       phase: "saving",
       message: "Writing WiFi credentials to hardware",
     });
-    const result = await sendWifiConfig(
-      record.target.deviceId,
-      { ssid, psk },
-      setWifiProgress,
-    );
+    const result = await sendWifiConfig(record.target.deviceId, { ssid, psk }, setWifiProgress);
     setBusy(null);
     setPsk("");
     setWifiProgress(null);
@@ -7298,19 +6617,14 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
       phase: "clearing",
       message: "Clearing WiFi credentials from hardware",
     });
-    const result = await clearWifiConfig(
-      record.target.deviceId,
-      setWifiProgress,
-    );
+    const result = await clearWifiConfig(record.target.deviceId, setWifiProgress);
     setBusy(null);
     setWifiProgress(null);
     if (result.ok) {
       setSsid("");
       setPsk("");
       setWifiMessage(
-        successFeedback(
-          result.message ?? "WiFi credentials cleared and WiFi disconnected",
-        ),
+        successFeedback(result.message ?? "WiFi credentials cleared and WiFi disconnected"),
       );
     } else {
       setWifiMessage(errorFeedback(result.error));
@@ -7324,9 +6638,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
     const result = await setAdvancedPower(record.target.deviceId, advancedPower);
     setBusy(null);
     setMessage(
-      result.ok
-        ? successFeedback("Advanced power settings updated")
-        : errorFeedback(result.error),
+      result.ok ? successFeedback("Advanced power settings updated") : errorFeedback(result.error),
     );
   }
 
@@ -7336,9 +6648,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
     const result = await resetAdvancedPower(record.target.deviceId);
     setBusy(null);
     setMessage(
-      result.ok
-        ? successFeedback("Advanced power settings reset")
-        : errorFeedback(result.error),
+      result.ok ? successFeedback("Advanced power settings reset") : errorFeedback(result.error),
     );
   }
 
@@ -7349,15 +6659,10 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
           <SlidersHorizontal size={28} />
           <h2>Settings unavailable</h2>
           <p>
-            This connected device does not expose the settings contract yet.
-            Refresh it after upgrading firmware or use a settings-capable
-            transport before changing settings.
+            This connected device does not expose the settings contract yet. Refresh it after
+            upgrading firmware or use a settings-capable transport before changing settings.
           </p>
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() => navigate("/connect")}
-          >
+          <button className="primary-button" type="button" onClick={() => navigate("/connect")}>
             Add device
           </button>
         </section>
@@ -7402,8 +6707,8 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
               />
             </label>
             <div id="wifi-form-help" className="secret-note">
-              <KeyRound size={15} /> PSK is written over {transportLabel} and
-              cleared from the form after submit.
+              <KeyRound size={15} /> PSK is written over {transportLabel} and cleared from the form
+              after submit.
             </div>
             {wifiValidationMessage ? (
               <p id="wifi-validation-help" className="field-help">
@@ -7419,11 +6724,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
                   aria-describedby={wifiDescribedBy}
                   aria-busy={busy === "wifi-save"}
                 >
-                  <ButtonLabel
-                    busy={busy === "wifi-save"}
-                    busyText="Saving"
-                    text="Save WiFi"
-                  />
+                  <ButtonLabel busy={busy === "wifi-save"} busyText="Saving" text="Save WiFi" />
                 </button>
                 {wifiProgress || wifiMessage ? (
                   <WifiProvisioningCallout
@@ -7439,9 +6740,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
                 onClick={() => void onWifiClear()}
                 disabled={busy !== null}
                 aria-describedby={
-                  wifiProgress || wifiMessage
-                    ? "wifi-provisioning-message"
-                    : undefined
+                  wifiProgress || wifiMessage ? "wifi-provisioning-message" : undefined
                 }
                 aria-busy={busy === "wifi-clear"}
               >
@@ -7463,19 +6762,18 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
           </header>
           <div className="settings-copy">
             <p className="field-help">
-              Manual and automatic charging controls now live on the Power page
-              so the operator can see runtime path binding, limits, loop
-              confirmation, and live charger telemetry before opening the
-              manual-charge request dialog.
+              Manual and automatic charging controls now live on the Power page so the operator can
+              see runtime path binding, limits, loop confirmation, and live charger telemetry before
+              opening the manual-charge request dialog.
             </p>
             <div className="secret-note capability-note">
               <CircleHelp size={15} />
               <div>
                 <strong>Use Power for charge control</strong>
                 <span>
-                  Settings only keeps WiFi and advanced power thresholds. Power
-                  now keeps the live charge contract visible while the manual
-                  charge request itself runs inside a popup flow.
+                  Settings only keeps WiFi and advanced power thresholds. Power now keeps the live
+                  charge contract visible while the manual charge request itself runs inside a popup
+                  flow.
                 </span>
               </div>
             </div>
@@ -7483,9 +6781,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
               <button
                 className="primary-button"
                 type="button"
-                onClick={() =>
-                  navigate(deviceHref(record.target.deviceId, "power"))
-                }
+                onClick={() => navigate(deviceHref(record.target.deviceId, "power"))}
               >
                 Open Power page
               </button>
@@ -7501,8 +6797,8 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
           <form className="settings-form" onSubmit={onAdvancedPowerSubmit}>
             <div className="settings-copy">
               <p className="field-help">
-                Tune the persisted thresholds that materially affect standby
-                output, input UVLO, and source-limited backup takeover.
+                Tune the persisted thresholds that materially affect standby output, input UVLO, and
+                source-limited backup takeover.
               </p>
               <div className="secret-note capability-note">
                 <CircleHelp size={15} />
@@ -7513,14 +6809,14 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
               </div>
               {hardwareCapability.source === "settings" ? (
                 <p className="field-help">
-                  Hardware identity did not report capability fields yet, so this
-                  profile is inferred from the current advanced-power schema.
+                  Hardware identity did not report capability fields yet, so this profile is
+                  inferred from the current advanced-power schema.
                 </p>
               ) : null}
               {hardwareCapability.source === "unknown" ? (
                 <p className="field-help">
-                  Hardware capability fields are not available yet. Refresh the
-                  device before making 12V/19V-sensitive changes.
+                  Hardware capability fields are not available yet. Refresh the device before making
+                  12V/19V-sensitive changes.
                 </p>
               ) : null}
             </div>
@@ -7581,9 +6877,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
               hint="How much extra TPS current must appear before MCU treats an online source as overloaded and takes over in backup mode."
               suffix="mA"
               value={advancedPower.source_limited_enter_delta_ma}
-              capability={
-                settings?.advanced_power_capabilities.source_limited_enter_delta_ma
-              }
+              capability={settings?.advanced_power_capabilities.source_limited_enter_delta_ma}
               onChange={(value) =>
                 setAdvancedPowerDraft((current) => ({
                   ...current,
@@ -7592,11 +6886,7 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
               }
             />
             <div className="form-actions advanced-power-actions">
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={busy !== null}
-              >
+              <button className="primary-button" type="submit" disabled={busy !== null}>
                 <ButtonLabel
                   busy={busy === "advanced-power"}
                   busyText="Applying"
@@ -7620,17 +6910,11 @@ function SettingsPage({ record }: { record: DeviceRecord }) {
           </form>
         </section>
       </div>
-      <UsbDeveloperConsole
-        logs={record.serial?.logs ?? []}
-        trace={record.serial?.trace ?? []}
-      />
+      <UsbDeveloperConsole logs={record.serial?.logs ?? []} trace={record.serial?.trace ?? []} />
       {message ? (
         <div className="command-feedback">
           {message.tone === "error" ? (
-            <ConnectionCallout
-              id="settings-command-message"
-              message={message.message}
-            />
+            <ConnectionCallout id="settings-command-message" message={message.message} />
           ) : (
             <FeedbackMessage feedback={message} />
           )}
@@ -7683,9 +6967,8 @@ function AdvancedPowerField({
       />
       <span className="field-help">{hint}</span>
       <span className="advanced-power-meta">
-        Default {capability?.default ?? value} {suffix} · Range{" "}
-        {capability?.min ?? value}..{capability?.max ?? value} · Step{" "}
-        {capability?.step ?? 1}
+        Default {capability?.default ?? value} {suffix} · Range {capability?.min ?? value}..
+        {capability?.max ?? value} · Step {capability?.step ?? 1}
       </span>
     </label>
   );
@@ -7764,10 +7047,7 @@ function ApiDebugPage({ record }: { record: DeviceRecord }) {
         <pre className="json-view">{JSON.stringify(payload, null, 2)}</pre>
       </div>
       {record.serial ? (
-        <UsbDeveloperConsole
-          logs={record.serial.logs}
-          trace={record.serial.trace}
-        />
+        <UsbDeveloperConsole logs={record.serial.logs} trace={record.serial.trace} />
       ) : null}
     </section>
   );
@@ -7785,8 +7065,7 @@ function DeviceVerdictLine({
   const stream = streamPresentation(record);
   const primary = [...(alerts?.snapshot?.alerts ?? [])].sort(
     (left, right) =>
-      (left.severity === "critical" ? 0 : 1) -
-      (right.severity === "critical" ? 0 : 1),
+      (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1),
   )[0];
   const topAlert = primary ? (alertCopy[primary.alert_id]?.title ?? primary.alert_id) : null;
   return (
@@ -7795,13 +7074,9 @@ function DeviceVerdictLine({
       <span className={`severity-chip severity-${severity}`}>{severity}</span>
       <span className="device-verdict-facts">
         {stream.label}
-        {` · ${overviewInputSourceLabel(status)} ${formatVoltage(
-          status?.input.input_vbus_mv,
-        )}`}
+        {` · ${overviewInputSourceLabel(status)} ${formatVoltage(status?.input.input_vbus_mv)}`}
         {` · ${overviewLoadWord(record)}`}
-        {typeof status?.battery.soc_pct === "number"
-          ? ` · ${status.battery.soc_pct}% battery`
-          : ""}
+        {typeof status?.battery.soc_pct === "number" ? ` · ${status.battery.soc_pct}% battery` : ""}
         {topAlert ? ` · ${topAlert}` : ""}
         {record.lastUpdated ? ` · updated ${timeAgo(record.lastUpdated)}` : ""}
       </span>
@@ -7842,9 +7117,7 @@ type StreamPresentation = {
 };
 
 function streamPresentation(record: DeviceRecord): StreamPresentation {
-  const freshness = record.lastUpdated
-    ? `, updated ${timeAgo(record.lastUpdated)}`
-    : "";
+  const freshness = record.lastUpdated ? `, updated ${timeAgo(record.lastUpdated)}` : "";
 
   if (record.connectionState === "offline") {
     return {
@@ -7857,9 +7130,7 @@ function streamPresentation(record: DeviceRecord): StreamPresentation {
   if (record.connectionState === "connecting") {
     return {
       label: "Connecting",
-      detail: record.status
-        ? "Refreshing device data"
-        : "Waiting for the first device response",
+      detail: record.status ? "Refreshing device data" : "Waiting for the first device response",
       tone: "info",
     };
   }
@@ -7925,15 +7196,7 @@ function streamPresentation(record: DeviceRecord): StreamPresentation {
   };
 }
 
-function MetricLine({
-  label,
-  value,
-  title,
-}: {
-  label: string;
-  value: string;
-  title?: string;
-}) {
+function MetricLine({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
     <div className="metric-line" title={title}>
       <span>{label}</span>
@@ -7978,9 +7241,7 @@ const traceLevelRank: Record<Exclude<TraceLevelFilter, "all">, number> = {
   trace: 4,
 };
 
-function traceEntryLevel(
-  entry: SerialTraceEntry,
-): Exclude<TraceLevelFilter, "all"> {
+function traceEntryLevel(entry: SerialTraceEntry): Exclude<TraceLevelFilter, "all"> {
   if (entry.frameType === "error") return "error";
   if (entry.kind === "ignored" && entry.frameType === "defmt") return "warn";
   if (entry.kind === "ignored") return "trace";
@@ -8024,25 +7285,20 @@ type DefmtDecodeStatus = {
 
 function isDefmtAwaitingDecoder(entry: SerialTraceEntry): boolean {
   if (entry.frameType !== "defmt") return false;
-  return `${entry.summary} ${entry.payload}`
-    .toLowerCase()
-    .includes("awaiting decoder");
+  return `${entry.summary} ${entry.payload}`.toLowerCase().includes("awaiting decoder");
 }
 
 function defmtDecodeStatus(trace: SerialTraceEntry[]): DefmtDecodeStatus {
   const defmtEntries = trace.filter((entry) => entry.frameType === "defmt");
   const decoded = defmtEntries.filter(
     (entry) =>
-      !isDefmtAwaitingDecoder(entry) &&
-      entry.kind !== "ignored" &&
-      entry.summary.trim().length > 0,
+      !isDefmtAwaitingDecoder(entry) && entry.kind !== "ignored" && entry.summary.trim().length > 0,
   );
   if (decoded.length > 0) {
     return {
       label: "defmt decoded",
       tone: "ok",
-      detail:
-        "defmt frames are being decoded with the current firmware metadata.",
+      detail: "defmt frames are being decoded with the current firmware metadata.",
     };
   }
   return {
@@ -8066,8 +7322,8 @@ function TraceHelpBubble({ status }: { status: DefmtDecodeStatus }) {
         <strong>{status.label}</strong>
         <span>{status.detail}</span>
         <span>
-          Raw shows decoded defmt text when possible. Parsed hides original
-          payloads. Compare shows both.
+          Raw shows decoded defmt text when possible. Parsed hides original payloads. Compare shows
+          both.
         </span>
       </span>
     </span>
@@ -8083,14 +7339,11 @@ function parseTraceMessage(message: string): ParsedTraceMessage {
   const fields: Array<{ key: string; value: string }> = [];
   const fieldPattern = /(?:^|\s)([A-Za-z][A-Za-z0-9_./-]*)=("[^"]*"|\S+)/g;
   let leadEnd = message.length;
-  let match: RegExpExecArray | null;
-  while ((match = fieldPattern.exec(message)) !== null) {
+  for (let match = fieldPattern.exec(message); match !== null; match = fieldPattern.exec(message)) {
     if (fields.length === 0) leadEnd = match.index;
     fields.push({ key: match[1], value: match[2] });
   }
-  const lead =
-    message.slice(0, leadEnd).trim() ||
-    message.split(/\s+/).slice(0, 2).join(" ");
+  const lead = message.slice(0, leadEnd).trim() || message.split(/\s+/).slice(0, 2).join(" ");
   return { lead, fields };
 }
 
@@ -8117,10 +7370,7 @@ function TraceMessage({
     return (
       <div className="trace-message-readable">
         <p className="trace-message-lead">
-          <HighlightText
-            value={powerEventSummary(payload)}
-            query={query}
-          />
+          <HighlightText value={powerEventSummary(payload)} query={query} />
         </p>
         <dl className="trace-field-list">
           <div className="trace-field">
@@ -8144,12 +7394,7 @@ function TraceMessage({
     );
   }
   if (mode === "raw" || entry.kind === "frame" || entry.frameType !== "defmt") {
-    return (
-      <HighlightText
-        value={mode === "raw" ? entry.payload : entry.summary}
-        query={query}
-      />
-    );
+    return <HighlightText value={mode === "raw" ? entry.payload : entry.summary} query={query} />;
   }
   const parsed = parseTraceMessage(entry.summary);
   return (
@@ -8160,10 +7405,8 @@ function TraceMessage({
       {parsed.fields.length > 0 ? (
         <dl className="trace-field-list">
           {parsed.fields.map((field, index) => (
-            <div
-              className="trace-field"
-              key={`${entry.id}-${field.key}-${index}`}
-            >
+            // biome-ignore lint/suspicious/noArrayIndexKey: repeated field keys need the position
+            <div className="trace-field" key={`${entry.id}-${field.key}-${index}`}>
               <dt>
                 <HighlightText value={field.key} query={query} />
               </dt>
@@ -8230,12 +7473,7 @@ function TraceFilterTabs<T extends string>({
         onChange={onChange}
         variant="quiet"
       />
-      <TraceSelectControl
-        label={label}
-        value={value}
-        options={options}
-        onChange={onChange}
-      />
+      <TraceSelectControl label={label} value={value} options={options} onChange={onChange} />
     </div>
   );
 }
@@ -8258,10 +7496,7 @@ function TraceSelectControl<T extends string>({
   return (
     <div className={`trace-select-control${className ? ` ${className}` : ""}`}>
       <span id={labelId}>{label}</span>
-      <Select
-        value={value}
-        onValueChange={(nextValue) => onChange(nextValue as T)}
-      >
+      <Select value={value} onValueChange={(nextValue) => onChange(nextValue as T)}>
         <SelectTrigger aria-labelledby={labelId}>
           <SelectValue />
         </SelectTrigger>
@@ -8288,18 +7523,13 @@ function UsbDeveloperConsole({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [wrapLines, setWrapLines] = useState(true);
-  const [traceMode, setTraceMode] = useState<"raw" | "parsed" | "compare">(
-    "compare",
-  );
+  const [traceMode, setTraceMode] = useState<"raw" | "parsed" | "compare">("compare");
   const [levelFilter, setLevelFilter] = useState<TraceLevelFilter>("all");
-  const [directionFilter, setDirectionFilter] =
-    useState<TraceDirectionFilter>("all");
+  const [directionFilter, setDirectionFilter] = useState<TraceDirectionFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [traceScrollTop, setTraceScrollTop] = useState(0);
   const [traceViewportHeight, setTraceViewportHeight] = useState(720);
-  const [measuredTraceHeights, setMeasuredTraceHeights] = useState<
-    Record<string, number>
-  >({});
+  const [measuredTraceHeights, setMeasuredTraceHeights] = useState<Record<string, number>>({});
   const [tracePinnedToBottom, setTracePinnedToBottom] = useState(true);
   const tracePanelRef = useRef<HTMLDivElement | null>(null);
   const traceAnchorRef = useRef<TraceScrollAnchor | null>(null);
@@ -8317,13 +7547,10 @@ function UsbDeveloperConsole({
       trace.filter((entry) => {
         const level = traceEntryLevel(entry);
         const matchesLevel =
-          levelFilter === "all" ||
-          traceLevelRank[level] <= traceLevelRank[levelFilter];
-        const matchesDirection =
-          directionFilter === "all" || entry.direction === directionFilter;
+          levelFilter === "all" || traceLevelRank[level] <= traceLevelRank[levelFilter];
+        const matchesDirection = directionFilter === "all" || entry.direction === directionFilter;
         const matchesSearch =
-          !normalizedQuery ||
-          traceSearchText(entry, level).includes(normalizedQuery);
+          !normalizedQuery || traceSearchText(entry, level).includes(normalizedQuery);
         return matchesLevel && matchesDirection && matchesSearch;
       }),
     [directionFilter, levelFilter, normalizedQuery, trace],
@@ -8337,17 +7564,10 @@ function UsbDeveloperConsole({
     let totalHeight = 0;
     for (const entry of filteredTrace) {
       offsets.push(totalHeight);
-      totalHeight +=
-        measuredTraceHeights[traceHeightKey(entry)] ?? estimatedTraceHeight;
+      totalHeight += measuredTraceHeights[traceHeightKey(entry)] ?? estimatedTraceHeight;
     }
     return { offsets, totalHeight };
-  }, [
-    estimatedTraceHeight,
-    filteredTrace,
-    measuredTraceHeights,
-    traceMode,
-    wrapLines,
-  ]);
+  }, [estimatedTraceHeight, filteredTrace, measuredTraceHeights, traceMode, wrapLines]);
   const overscanPx = estimatedTraceHeight * 8;
   const virtualTop = Math.max(0, traceScrollTop - overscanPx);
   const virtualBottom = traceScrollTop + traceViewportHeight + overscanPx;
@@ -8355,17 +7575,13 @@ function UsbDeveloperConsole({
   while (
     virtualStart < filteredTrace.length &&
     traceLayout.offsets[virtualStart] +
-      (measuredTraceHeights[traceHeightKey(filteredTrace[virtualStart])] ??
-        estimatedTraceHeight) <
+      (measuredTraceHeights[traceHeightKey(filteredTrace[virtualStart])] ?? estimatedTraceHeight) <
       virtualTop
   ) {
     virtualStart += 1;
   }
   let virtualEnd = virtualStart;
-  while (
-    virtualEnd < filteredTrace.length &&
-    traceLayout.offsets[virtualEnd] < virtualBottom
-  ) {
+  while (virtualEnd < filteredTrace.length && traceLayout.offsets[virtualEnd] < virtualBottom) {
     virtualEnd += 1;
   }
   const virtualTrace = filteredTrace.slice(virtualStart, virtualEnd);
@@ -8396,10 +7612,7 @@ function UsbDeveloperConsole({
   useLayoutEffect(() => {
     const panel = tracePanelRef.current;
     if (!panel) return;
-    const maxScrollTop = Math.max(
-      0,
-      traceLayout.totalHeight - traceViewportHeight,
-    );
+    const maxScrollTop = Math.max(0, traceLayout.totalHeight - traceViewportHeight);
     const nextScrollTop = resolveAnchoredTraceScrollTop({
       anchor: traceAnchorRef.current,
       entries: filteredTrace,
@@ -8415,38 +7628,26 @@ function UsbDeveloperConsole({
     } else {
       captureTraceAnchor(nextScrollTop);
     }
-  }, [
-    filteredTrace,
-    traceLayout,
-    tracePinnedToBottom,
-    traceScrollTop,
-    traceViewportHeight,
-  ]);
+  }, [filteredTrace, traceLayout, tracePinnedToBottom, traceScrollTop, traceViewportHeight]);
 
   useEffect(() => {
     const panel = tracePanelRef.current;
     if (!panel) return;
-    const updateViewportHeight = () =>
-      setTraceViewportHeight(panel.clientHeight || 720);
+    const updateViewportHeight = () => setTraceViewportHeight(panel.clientHeight || 720);
     updateViewportHeight();
     const observer = new ResizeObserver(updateViewportHeight);
     observer.observe(panel);
     return () => observer.disconnect();
   }, [expanded]);
 
-  function measureTraceItem(
-    entry: SerialTraceEntry,
-    node: HTMLDivElement | null,
-  ) {
+  function measureTraceItem(entry: SerialTraceEntry, node: HTMLDivElement | null) {
     if (!node) return;
     const key = traceHeightKey(entry);
     const measuredHeight = Math.ceil(node.getBoundingClientRect().height);
     if (!measuredHeight) return;
     if (measuredTraceHeights[key] === measuredHeight) return;
     setMeasuredTraceHeights((current) =>
-      current[key] === measuredHeight
-        ? current
-        : { ...current, [key]: measuredHeight },
+      current[key] === measuredHeight ? current : { ...current, [key]: measuredHeight },
     );
   }
 
@@ -8455,8 +7656,7 @@ function UsbDeveloperConsole({
     key: string,
     className = `trace-row kind-${entry.kind}`,
   ) => {
-    const hasDistinctPayload =
-      entry.kind === "frame" || entry.payload !== entry.summary;
+    const hasDistinctPayload = entry.kind === "frame" || entry.payload !== entry.summary;
     return (
       <div className={className} key={key}>
         <span>{new Date(entry.timestamp).toLocaleTimeString()}</span>
@@ -8465,11 +7665,7 @@ function UsbDeveloperConsole({
         <em>{entry.requestId ?? entry.target ?? "--"}</em>
         <p className={hasDistinctPayload ? "" : "trace-message-inline"}>
           <HighlightText
-            value={
-              hasDistinctPayload && entry.kind === "frame"
-                ? "raw JSONL frame"
-                : entry.summary
-            }
+            value={hasDistinctPayload && entry.kind === "frame" ? "raw JSONL frame" : entry.summary}
             query={searchQuery}
           />
         </p>
@@ -8512,11 +7708,7 @@ function UsbDeveloperConsole({
     return (
       <div className={`trace-compare-group kind-${entry.kind}`} key={entry.id}>
         {renderParsedRow(entry, `${entry.id}-parsed`)}
-        {renderRawRow(
-          entry,
-          `${entry.id}-raw`,
-          "trace-row trace-row-original kind-raw",
-        )}
+        {renderRawRow(entry, `${entry.id}-raw`, "trace-row trace-row-original kind-raw")}
       </div>
     );
   };
@@ -8550,10 +7742,8 @@ function UsbDeveloperConsole({
             getOptionTitle={(mode) =>
               ({
                 raw: "Show the decoded defmt line when available, otherwise show the captured CDC payload.",
-                parsed:
-                  "Show human-readable defmt fields and hide the original payload.",
-                compare:
-                  "Show the parsed view together with the original payload for debugging.",
+                parsed: "Show human-readable defmt fields and hide the original payload.",
+                compare: "Show the parsed view together with the original payload for debugging.",
               })[mode]
             }
           />
@@ -8590,9 +7780,7 @@ function UsbDeveloperConsole({
               aria-label="Search USB console logs"
             />
           </label>
-          <span className="trace-filter-count">
-            {filteredTrace.length} shown
-          </span>
+          <span className="trace-filter-count">{filteredTrace.length} shown</span>
           <div className="developer-console-ops">
             <button
               className={`trace-live-button ${tracePinnedToBottom ? "is-following" : ""}`}
@@ -8619,9 +7807,7 @@ function UsbDeveloperConsole({
               className="icon-button"
               type="button"
               onClick={() => setExpanded((current) => !current)}
-              aria-label={
-                expanded ? "Exit fullscreen console" : "Open fullscreen console"
-              }
+              aria-label={expanded ? "Exit fullscreen console" : "Open fullscreen console"}
               title={expanded ? "Exit fullscreen" : "Fullscreen"}
             >
               {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -8659,10 +7845,7 @@ function UsbDeveloperConsole({
         aria-live="off"
         onScroll={(event) => {
           const panel = event.currentTarget;
-          const maxScrollTop = Math.max(
-            0,
-            panel.scrollHeight - panel.clientHeight,
-          );
+          const maxScrollTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
           const pinned = maxScrollTop - panel.scrollTop < 24;
           setTracePinnedToBottom(pinned);
           setTraceScrollTop(panel.scrollTop);
@@ -8674,10 +7857,7 @@ function UsbDeveloperConsole({
         }}
       >
         {filteredTrace.length > 0 ? (
-          <div
-            className="trace-virtual-spacer"
-            style={{ height: traceLayout.totalHeight }}
-          >
+          <div className="trace-virtual-spacer" style={{ height: traceLayout.totalHeight }}>
             {virtualTrace.map((entry, index) => (
               <div
                 className="trace-virtual-item"
@@ -8692,18 +7872,14 @@ function UsbDeveloperConsole({
             ))}
           </div>
         ) : (
-          <p className="panel-note">
-            No CDC records match the current filters.
-          </p>
+          <p className="panel-note">No CDC records match the current filters.</p>
         )}
       </div>
     </section>
   );
 }
 
-function pressureSeverityForState(
-  state: string | null | undefined,
-): Severity {
+function pressureSeverityForState(state: string | null | undefined): Severity {
   switch (state) {
     case "limited":
     case "cooldown":
@@ -8860,14 +8036,17 @@ function batteryIssueGuidance(
     case "xchg_blocked":
       return {
         title: "Battery charging is blocked by the BMS",
-        cause: "The BMS asserted XCHG, its over-charge protection flag. This is a battery protection decision, not an indication that external power is missing.",
+        cause:
+          "The BMS asserted XCHG, its over-charge protection flag. This is a battery protection decision, not an indication that external power is missing.",
         impact: `${input.title} is still available to run the system, but the battery is not being charged (battery current: ${batteryCurrent}).`,
-        action: "Check pack and cell voltages, then clear the BMS protection state only after the battery is confirmed safe.",
+        action:
+          "Check pack and cell voltages, then clear the BMS protection state only after the battery is confirmed safe.",
       };
     case "chg_fet_off":
       return {
         title: "Battery charging is disabled",
-        cause: "The battery charge FET is off, so the charger has no electrical path into the pack.",
+        cause:
+          "The battery charge FET is off, so the charger has no electrical path into the pack.",
         impact: `${input.title} may still run the system, but charge current cannot reach the battery (battery current: ${batteryCurrent}).`,
         action: "Check the BMS protection flags and charge FET state before retrying charge.",
       };
@@ -8881,7 +8060,8 @@ function batteryIssueGuidance(
     case "permanent_failure":
       return {
         title: "Battery reports a permanent failure",
-        cause: "The BMS has latched a permanent-failure condition and is refusing normal battery operation.",
+        cause:
+          "The BMS has latched a permanent-failure condition and is refusing normal battery operation.",
         impact: "Charging and backup operation may be unavailable until the pack is inspected.",
         action: "Stop repeated charge attempts and inspect or replace the battery pack.",
       };
@@ -8890,12 +8070,14 @@ function batteryIssueGuidance(
         title: "Battery is below its recovery voltage",
         cause: "At least one cell is below the BMS undervoltage recovery threshold.",
         impact: "The BMS is holding the charge path until the pack reaches a safe recovery state.",
-        action: "Inspect individual cell voltages and follow the pack recovery procedure; do not force charge blindly.",
+        action:
+          "Inspect individual cell voltages and follow the pack recovery procedure; do not force charge blindly.",
       };
     case "battery_protection":
       return {
         title: "Battery protection is active",
-        cause: "The BMS has restricted the battery path because a protection condition is still present.",
+        cause:
+          "The BMS has restricted the battery path because a protection condition is still present.",
         impact: `${input.title} is reported; charging or discharge may be restricted (battery current: ${batteryCurrent}).`,
         action: "Open battery diagnostics and inspect cell voltage, BMS readiness, and MOS states.",
       };
@@ -8923,13 +8105,14 @@ function inputSourceSummary(status: UpsStatus | null | undefined): {
   detail: string;
 } {
   if (!status) return { title: "Unknown", detail: "Waiting for live status." };
-  const source = status.input.source === "usbc"
-    ? "USB-C input"
-    : status.input.source === "dcin"
-      ? "DCIN input"
-      : status.input.source === "auto"
-        ? "Automatic input"
-        : "No confirmed input";
+  const source =
+    status.input.source === "usbc"
+      ? "USB-C input"
+      : status.input.source === "dcin"
+        ? "DCIN input"
+        : status.input.source === "auto"
+          ? "Automatic input"
+          : "No confirmed input";
   const vbus = formatVoltage(status.input.input_vbus_mv);
   if (status.input.input_vbus_mv && status.input.input_vbus_mv > 0) {
     return {
@@ -8940,9 +8123,7 @@ function inputSourceSummary(status: UpsStatus | null | undefined): {
   return { title: source, detail: "No usable input voltage is reported." };
 }
 
-function manualChargeBmsBlockCause(
-  status: UpsStatus | null | undefined,
-): string | null {
+function manualChargeBmsBlockCause(status: UpsStatus | null | undefined): string | null {
   if (!status) return null;
   if (status.battery.no_battery) {
     return "the battery pack is not detected";
@@ -9006,7 +8187,11 @@ function powerStopSummary(
   actualMa: number | null | undefined,
   thresholdMa: number | null | undefined,
 ): string {
-  if (reason === "tps_output_current" && typeof actualMa === "number" && typeof thresholdMa === "number") {
+  if (
+    reason === "tps_output_current" &&
+    typeof actualMa === "number" &&
+    typeof thresholdMa === "number"
+  ) {
     return `Stopped: TPS output current ${actualMa} mA > ${thresholdMa} mA`;
   }
   if (
@@ -9047,13 +8232,7 @@ function powerEventSummary(payload: Record<string, unknown> | null): string {
   return `pressure ${pressureState} / reason ${pressureReason} / limit ${limitReason}`;
 }
 
-function DeviceRoutePlaceholder({
-  title,
-  state,
-}: {
-  title: string;
-  state: "loading" | "missing";
-}) {
+function DeviceRoutePlaceholder({ title, state }: { title: string; state: "loading" | "missing" }) {
   const loading = state === "loading";
   return (
     <section className="device-route-placeholder">
@@ -9081,7 +8260,7 @@ function DeviceRoutePlaceholder({
             : "The selected device is no longer available in the fleet or local registry."}
         </p>
         {!loading ? (
-          <button className="primary-button" onClick={() => navigate("/")}>
+          <button type="button" className="primary-button" onClick={() => navigate("/")}>
             Back to fleet
           </button>
         ) : null}
@@ -9103,9 +8282,7 @@ export function resolveUpsHardwareCapability(
       source: "identity",
     };
   }
-  const firmwareOutputProfile = firmwareOutputProfileFallback(
-    record.identity?.firmware.features,
-  );
+  const firmwareOutputProfile = firmwareOutputProfileFallback(record.identity?.firmware.features);
   if (firmwareOutputProfile) {
     return {
       outputProfile: firmwareOutputProfile,
@@ -9128,21 +8305,13 @@ export function resolveUpsHardwareCapability(
   };
 }
 
-function normalizeOutputProfile(
-  outputProfile: string | null | undefined,
-): string | null {
+function normalizeOutputProfile(outputProfile: string | null | undefined): string | null {
   const value = outputProfile?.trim().toLowerCase();
   return value ? value : null;
 }
 
-function inferOutputProfileFromRatedVout(
-  ratedVoutMv: number | null | undefined,
-): string | null {
-  if (
-    typeof ratedVoutMv !== "number" ||
-    !Number.isFinite(ratedVoutMv) ||
-    ratedVoutMv <= 0
-  ) {
+function inferOutputProfileFromRatedVout(ratedVoutMv: number | null | undefined): string | null {
+  if (typeof ratedVoutMv !== "number" || !Number.isFinite(ratedVoutMv) || ratedVoutMv <= 0) {
     return null;
   }
   const volts = ratedVoutMv / 1000;
@@ -9161,18 +8330,14 @@ function firmwareOutputProfileFallback(
   return null;
 }
 
-function ratedVoutFromOutputProfile(
-  outputProfile: string | null | undefined,
-): number | null {
+function ratedVoutFromOutputProfile(outputProfile: string | null | undefined): number | null {
   const normalized = normalizeOutputProfile(outputProfile);
   if (normalized === "19v") return 19_000;
   if (normalized === "12v") return 12_000;
   return null;
 }
 
-function hardwareOutputProfileLabel(
-  outputProfile: string | null | undefined,
-): string {
+function hardwareOutputProfileLabel(outputProfile: string | null | undefined): string {
   const normalized = normalizeOutputProfile(outputProfile);
   if (!normalized) return "--";
   if (normalized.endsWith("v")) {
@@ -9185,19 +8350,14 @@ function ratedVoutMillivoltLabel(value: number | null | undefined): string {
   return typeof value === "number" ? `${value} mV` : "--";
 }
 
-function hardwareCapabilityHeadline(
-  capability: UpsHardwareCapability,
-): string {
+function hardwareCapabilityHeadline(capability: UpsHardwareCapability): string {
   if (capability.outputProfile)
     return `${hardwareOutputProfileLabel(capability.outputProfile)} profile`;
-  if (capability.ratedVoutMv !== null)
-    return `${formatVoltage(capability.ratedVoutMv)} rated`;
+  if (capability.ratedVoutMv !== null) return `${formatVoltage(capability.ratedVoutMv)} rated`;
   return "Capability pending";
 }
 
-function hardwareCapabilityMetricDetail(
-  capability: UpsHardwareCapability,
-): string {
+function hardwareCapabilityMetricDetail(capability: UpsHardwareCapability): string {
   const segments = [
     `output_profile=${capability.outputProfile ?? "--"}`,
     `rated_vout_mv=${capability.ratedVoutMv ?? "--"}`,
@@ -9207,32 +8367,26 @@ function hardwareCapabilityMetricDetail(
   return segments.join(" · ");
 }
 
-function hardwareCapabilityDetail(
-  capability: UpsHardwareCapability,
-): string {
+function hardwareCapabilityDetail(capability: UpsHardwareCapability): string {
   const suffix =
     capability.source === "settings"
       ? "This is a settings fallback until hardware identity reports the capability fields."
       : capability.source === "firmware"
         ? "This is inferred from the active firmware output profile until hardware identity reports the capability fields."
-      : capability.source === "unknown"
-        ? "Hardware capability fields are still pending."
-        : "Advanced-power offsets below stay relative to this rated output.";
+        : capability.source === "unknown"
+          ? "Hardware capability fields are still pending."
+          : "Advanced-power offsets below stay relative to this rated output.";
   return `${hardwareCapabilityMetricDetail(capability)}. ${suffix}`;
 }
 
-function hardwareCapabilityOutputProfileLabel(
-  capability: UpsHardwareCapability,
-): string {
+function hardwareCapabilityOutputProfileLabel(capability: UpsHardwareCapability): string {
   if (!capability.outputProfile) return "--";
   return capability.source === "settings" || capability.source === "firmware"
     ? `${capability.outputProfile} (inferred)`
     : capability.outputProfile;
 }
 
-function hardwareCapabilitySourceLabel(
-  source: UpsHardwareCapability["source"],
-): string {
+function hardwareCapabilitySourceLabel(source: UpsHardwareCapability["source"]): string {
   if (source === "identity") return "Hardware identity";
   if (source === "firmware") return "Firmware output profile fallback";
   if (source === "settings") return "Advanced-power settings fallback";
@@ -9276,8 +8430,7 @@ function attentionSummary(record: DeviceRecord): string {
   const severity = deviceSeverity(record);
   if (severity === "offline") return "Reconnect device";
   if (!status) return record.error?.message ?? "--";
-  if (status.output.gate_reason && status.output.gate_reason !== "none")
-    return "Protection active";
+  if (status.output.gate_reason && status.output.gate_reason !== "none") return "Protection active";
   if (status.thermal?.tmp_a_state === "hot" || status.thermal?.tmp_b_state === "hot")
     return "High temperature";
   if (status.battery.issue_detail) return "Battery attention";
@@ -9292,10 +8445,7 @@ export function connectionSummary(record: DeviceRecord): string {
   if (record.connectionState === "connecting") return "Connecting";
   if (record.connectionState === "offline") return "Offline";
   if (record.connectionState === "error") return "Connection error";
-  if (
-    record.network?.state === "connected" ||
-    record.status?.network.state === "connected"
-  )
+  if (record.network?.state === "connected" || record.status?.network.state === "connected")
     return "Online";
   return "Check connection";
 }
@@ -9323,9 +8473,7 @@ function companionChannelSummary(record: DeviceRecord): string | null {
   const devdChannel = record.target.rememberedChannels?.devd;
   if (!httpChannel && !devdChannel) return null;
   const segments: string[] = [];
-  segments.push(
-    `Preferred ${channelBadgeLabel(preferredRecordTransport(record))}`,
-  );
+  segments.push(`Preferred ${channelBadgeLabel(preferredRecordTransport(record))}`);
   if (httpChannel?.baseUrl) {
     segments.push(`Web direct ${httpChannel.baseUrl}`);
   }
@@ -9341,10 +8489,7 @@ function companionChannelSummary(record: DeviceRecord): string | null {
 function splitErrorMessage(message: string): [string | null, string] {
   const separator = message.indexOf(":");
   if (separator === -1) return [null, message];
-  return [
-    message.slice(0, separator).trim(),
-    message.slice(separator + 1).trim(),
-  ];
+  return [message.slice(0, separator).trim(), message.slice(separator + 1).trim()];
 }
 
 function boolLabel(

@@ -1,9 +1,18 @@
 import type { After, FlashOptions, IEspLoaderTerminal, Transport } from "esptool-js";
 import type { FirmwareArtifact, FirmwareArtifactMatch } from "../api/types";
-import { firmwareArtifactFileUrl, firmwareArtifactImageFiles } from "./catalog";
 import type { SerialPortLike } from "../serial/transport";
+import { firmwareArtifactFileUrl, firmwareArtifactImageFiles } from "./catalog";
 
-export type WebSerialFlashStage = "idle" | "request_port" | "connect" | "fetch" | "verify" | "write" | "reset" | "done" | "error";
+export type WebSerialFlashStage =
+  | "idle"
+  | "request_port"
+  | "connect"
+  | "fetch"
+  | "verify"
+  | "write"
+  | "reset"
+  | "done"
+  | "error";
 
 export type WebSerialFlashProgress = {
   stage: WebSerialFlashStage;
@@ -33,10 +42,17 @@ export function isWebSerialFlashSupported(): boolean {
   return typeof navigator !== "undefined" && Boolean(navigator.serial);
 }
 
-export async function flashArtifactWithWebSerial({ artifact, artifactMatch, port, onProgress }: WebSerialFlashOptions): Promise<void> {
+export async function flashArtifactWithWebSerial({
+  artifact,
+  artifactMatch,
+  port,
+  onProgress,
+}: WebSerialFlashOptions): Promise<void> {
   const imageFiles = firmwareArtifactImageFiles(artifact);
   if (imageFiles.length === 0) {
-    throw new Error("Selected artifact does not include Web Serial flash images with flash addresses");
+    throw new Error(
+      "Selected artifact does not include Web Serial flash images with flash addresses",
+    );
   }
   if (!navigator.serial) {
     throw new Error("This browser does not expose the Web Serial API");
@@ -72,7 +88,9 @@ export async function flashArtifactWithWebSerial({ artifact, artifactMatch, port
       throw new Error(`Unexpected chip detected: ${chip}`);
     }
 
-    onProgress(makeProgress("fetch", "Fetching firmware images", 5, 0, totalManifestBytes(imageFiles), null));
+    onProgress(
+      makeProgress("fetch", "Fetching firmware images", 5, 0, totalManifestBytes(imageFiles), null),
+    );
     const images = await Promise.all(
       imageFiles.map(async (file) => {
         const response = await fetch(firmwareArtifactFileUrl(artifactMatch, file.path));
@@ -82,7 +100,16 @@ export async function flashArtifactWithWebSerial({ artifact, artifactMatch, port
       }),
     );
 
-    onProgress(makeProgress("verify", "Verifying firmware image hashes", 12, 0, totalManifestBytes(imageFiles), null));
+    onProgress(
+      makeProgress(
+        "verify",
+        "Verifying firmware image hashes",
+        12,
+        0,
+        totalManifestBytes(imageFiles),
+        null,
+      ),
+    );
     for (const image of images) {
       const actual = await sha256Hex(image.data);
       if (actual !== image.file.sha256) {
@@ -106,8 +133,20 @@ export async function flashArtifactWithWebSerial({ artifact, artifactMatch, port
       compress: true,
       reportProgress: (fileIndex, written, fileTotal) => {
         writtenByFile.set(fileIndex, Math.min(written, fileTotal));
-        const aggregateWritten = Array.from(writtenByFile.values()).reduce((sum, value) => sum + value, 0);
-        onProgress(makeProgress("write", "Writing firmware", 12 + Math.round((aggregateWritten / Math.max(total, 1)) * 78), aggregateWritten, total, fileIndex));
+        const aggregateWritten = Array.from(writtenByFile.values()).reduce(
+          (sum, value) => sum + value,
+          0,
+        );
+        onProgress(
+          makeProgress(
+            "write",
+            "Writing firmware",
+            12 + Math.round((aggregateWritten / Math.max(total, 1)) * 78),
+            aggregateWritten,
+            total,
+            fileIndex,
+          ),
+        );
       },
     };
 
@@ -118,7 +157,16 @@ export async function flashArtifactWithWebSerial({ artifact, artifactMatch, port
     onProgress(makeProgress("done", "Flash completed", 100, total, total, null));
   } catch (error) {
     await resetIntoApplication(loader).catch(() => undefined);
-    onProgress(makeProgress("error", error instanceof Error ? error.message : "Web Serial flash failed", 0, 0, 0, null));
+    onProgress(
+      makeProgress(
+        "error",
+        error instanceof Error ? error.message : "Web Serial flash failed",
+        0,
+        0,
+        0,
+        null,
+      ),
+    );
     throw error;
   } finally {
     await transport?.disconnect().catch(() => undefined);

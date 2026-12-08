@@ -1,6 +1,6 @@
 import type {
-  AdvancedPowerSettings,
   ActiveAlertsSnapshot,
+  AdvancedPowerSettings,
   ChargeControlDetail,
   DefmtDecodeResult,
   DeviceSettings,
@@ -85,7 +85,12 @@ export type SerialErrorFrame = {
   };
 };
 
-export type SerialFrame = SerialHelloFrame | SerialStatusFrame | SerialLogFrame | SerialResponseFrame | SerialErrorFrame;
+export type SerialFrame =
+  | SerialHelloFrame
+  | SerialStatusFrame
+  | SerialLogFrame
+  | SerialResponseFrame
+  | SerialErrorFrame;
 export type SerialTraceEvent = Omit<SerialTraceEntry, "id" | "timestamp">;
 
 type SerialTransportOptions = {
@@ -185,8 +190,13 @@ export class WebSerialTransport {
     while (Date.now() < deadline) {
       const requestId = nextRequestId();
       try {
-        const frame = await this.sendAndWait<SerialHelloFrame>({ type: "hello", request_id: requestId }, requestId, HELLO_ATTEMPT_TIMEOUT_MS);
-        if (frame.type !== "hello") throw new Error("USB CDC handshake returned an unexpected frame");
+        const frame = await this.sendAndWait<SerialHelloFrame>(
+          { type: "hello", request_id: requestId },
+          requestId,
+          HELLO_ATTEMPT_TIMEOUT_MS,
+        );
+        if (frame.type !== "hello")
+          throw new Error("USB CDC handshake returned an unexpected frame");
         return frame;
       } catch (error) {
         lastError = error;
@@ -194,7 +204,9 @@ export class WebSerialTransport {
       }
     }
     const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : "";
-    throw new Error(`USB CDC did not return a Mains Aegis hello frame before timeout. The port opened, but the firmware did not answer.${suffix}`);
+    throw new Error(
+      `USB CDC did not return a Mains Aegis hello frame before timeout. The port opened, but the firmware did not answer.${suffix}`,
+    );
   }
 
   async requestIdentity(): Promise<Identity> {
@@ -287,7 +299,10 @@ export class WebSerialTransport {
 
   private async request(op: string, payload: Record<string, unknown> = {}): Promise<unknown> {
     const requestId = nextRequestId();
-    const response = await this.sendAndWait<SerialResponseFrame>({ type: "request", request_id: requestId, op, ...payload }, requestId);
+    const response = await this.sendAndWait<SerialResponseFrame>(
+      { type: "request", request_id: requestId, op, ...payload },
+      requestId,
+    );
     return response.result;
   }
 
@@ -474,7 +489,9 @@ export class WebSerialTransport {
     });
   }
 
-  private extractJsonCandidate(lineBytes: number[]): { frame: SerialFrame; payload: string } | null {
+  private extractJsonCandidate(
+    lineBytes: number[],
+  ): { frame: SerialFrame; payload: string } | null {
     const bytes = new Uint8Array(lineBytes);
     for (let start = 0; start < bytes.length; start += 1) {
       if (bytes[start] !== 0x7b) continue;
@@ -484,9 +501,7 @@ export class WebSerialTransport {
         if (payload === null) continue;
         try {
           return { frame: JSON.parse(payload) as SerialFrame, payload };
-        } catch {
-          continue;
-        }
+        } catch {}
       }
     }
     return null;
@@ -516,7 +531,9 @@ export class WebSerialTransport {
 }
 
 function describeDefmtDecodeFailure(error: unknown): { summary: string; detail: string } {
-  const envelope = (error as { envelope?: { code?: string; message?: string; details?: unknown } } | null)?.envelope;
+  const envelope = (
+    error as { envelope?: { code?: string; message?: string; details?: unknown } } | null
+  )?.envelope;
   if (envelope?.code) {
     return {
       summary: `${envelope.code}: ${envelope.message ?? "defmt decode failed"}`,
@@ -549,7 +566,8 @@ export function errorFromSerialFailure(error: unknown): SerialErrorFrame["error"
   if (error instanceof DOMException && error.name === "NetworkError") {
     return {
       code: "serial_port_unavailable",
-      message: "USB CDC port is already open by devd or another app. Stop devd monitor/disconnect first, then retry Web Serial.",
+      message:
+        "USB CDC port is already open by devd or another app. Stop devd monitor/disconnect first, then retry Web Serial.",
       retryable: true,
       details: null,
     };
@@ -573,7 +591,9 @@ export function errorFromSerialFailure(error: unknown): SerialErrorFrame["error"
 }
 
 function classifySerialCommandError(message: string): SerialErrorFrame["error"] | null {
-  const match = /^(wifi_(?:connect_failed|connect_timeout|disconnect_timeout)):\s*(.+)$/.exec(message);
+  const match = /^(wifi_(?:connect_failed|connect_timeout|disconnect_timeout)):\s*(.+)$/.exec(
+    message,
+  );
   if (!match) return null;
   return {
     code: match[1],
@@ -616,7 +636,11 @@ function findFrameEnd(buffer: number[]): number {
   return end === -1 ? -1 : start + end;
 }
 
-function traceFromFrame(direction: SerialTraceEntry["direction"], frame: Record<string, unknown>, payload: string): SerialTraceEvent {
+function traceFromFrame(
+  direction: SerialTraceEntry["direction"],
+  frame: Record<string, unknown>,
+  payload: string,
+): SerialTraceEvent {
   const frameType = typeof frame.type === "string" ? frame.type : null;
   const requestId = typeof frame.request_id === "string" ? frame.request_id : null;
   const target = typeof frame.target === "string" ? frame.target : null;

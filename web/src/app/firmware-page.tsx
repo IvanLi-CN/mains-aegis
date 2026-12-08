@@ -1,7 +1,7 @@
 import { ArrowRight, BadgeInfo, FileDown, Maximize2, Minimize2, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { flashDevdDevice, listDevdDevices, selectDevdArtifact } from "../api/client";
-import type { DeviceRecord, DevdDevice, FirmwareArtifact } from "../api/types";
+import type { DevdDevice, DeviceRecord, FirmwareArtifact } from "../api/types";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
@@ -9,10 +9,27 @@ import { Checkbox } from "../components/ui/checkbox";
 import { Label } from "../components/ui/label";
 import { Progress } from "../components/ui/progress";
 import { Separator } from "../components/ui/separator";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../components/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "../components/ui/sheet";
 import { useDeviceRegistry } from "../device-registry/context";
-import { firmwareArtifactHasWebFlashImages, firmwareArtifactImageFiles, firmwareArtifactMatchesIdentity, loadResolvedFirmwareCatalog, type ResolvedFirmwareArtifact } from "../firmware/catalog";
-import { flashArtifactWithWebSerial, isWebSerialFlashSupported, type WebSerialFlashProgress } from "../firmware/webSerialFlasher";
+import {
+  firmwareArtifactHasWebFlashImages,
+  firmwareArtifactImageFiles,
+  firmwareArtifactMatchesIdentity,
+  loadResolvedFirmwareCatalog,
+  type ResolvedFirmwareArtifact,
+} from "../firmware/catalog";
+import {
+  flashArtifactWithWebSerial,
+  isWebSerialFlashSupported,
+  type WebSerialFlashProgress,
+} from "../firmware/webSerialFlasher";
 import { timeAgo } from "../utils/format";
 import { deviceSeverity } from "../utils/severity";
 
@@ -39,7 +56,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
   const [flashState, setFlashState] = useState<FlashRunState>("idle");
   const [progress, setProgress] = useState<FlashUiProgress>(emptyFlashProgress());
   const [message, setMessage] = useState<string | null>(null);
-  const [flashLog, setFlashLog] = useState<FlashLogEntry[]>(() => [makeFlashLogEntry("info", "Ready. Flash has not started.")]);
+  const [flashLog, setFlashLog] = useState<FlashLogEntry[]>(() => [
+    makeFlashLogEntry("info", "Ready. Flash has not started."),
+  ]);
   const [logExpanded, setLogExpanded] = useState(false);
   const [expandedLogMaxHeight, setExpandedLogMaxHeight] = useState<number | null>(null);
   const [currentDevdDevice, setCurrentDevdDevice] = useState<DevdDevice | null>(null);
@@ -50,22 +69,32 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
   const method = resolveFlashMethod(record);
   const flashLocked = flashState === "running";
   const matchingArtifacts = useMemo(
-    () => catalog.filter((entry) => identity && firmwareArtifactMatchesIdentity(entry.artifact, identity)),
+    () =>
+      catalog.filter(
+        (entry) => identity && firmwareArtifactMatchesIdentity(entry.artifact, identity),
+      ),
     [catalog, identity],
   );
   const currentEntry = matchingArtifacts[0] ?? null;
-  const selectedEntry = catalog.find((entry) => entry.artifact.artifact_id === selectedArtifactId) ?? catalog[0] ?? null;
+  const selectedEntry =
+    catalog.find((entry) => entry.artifact.artifact_id === selectedArtifactId) ??
+    catalog[0] ??
+    null;
   const selectedArtifact = selectedEntry?.artifact ?? null;
   const selectedImages = selectedArtifact ? firmwareArtifactImageFiles(selectedArtifact) : [];
   const webSerialAvailable = isWebSerialFlashSupported();
-  const webSerialReady = method === "web_serial" && webSerialAvailable && Boolean(selectedArtifact && firmwareArtifactHasWebFlashImages(selectedArtifact));
+  const webSerialReady =
+    method === "web_serial" &&
+    webSerialAvailable &&
+    Boolean(selectedArtifact && firmwareArtifactHasWebFlashImages(selectedArtifact));
   const devdArtifactLocal = selectedEntry?.source !== "github_release";
   const devdReady =
     method === "devd" &&
     devdArtifactLocal &&
     record.target.transport === "devd" &&
     Boolean(currentDevdDevice?.binding && currentDevdDevice.connection === "connected");
-  const canFlash = confirmed && flashState !== "running" && (record.target.mock || webSerialReady || devdReady);
+  const canFlash =
+    confirmed && flashState !== "running" && (record.target.mock || webSerialReady || devdReady);
   const disableReason = flashDisableReason({
     method,
     selectedArtifact,
@@ -92,7 +121,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         setCatalogMessage(sourceParts.join(", "));
       })
       .catch((error) => {
-        if (!cancelled) setCatalogMessage(error instanceof Error ? error.message : "Firmware catalog unavailable");
+        if (!cancelled)
+          setCatalogMessage(
+            error instanceof Error ? error.message : "Firmware catalog unavailable",
+          );
       });
     return () => {
       cancelled = true;
@@ -101,7 +133,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
 
   useEffect(() => {
     const next = currentEntry?.artifact.artifact_id ?? catalog[0]?.artifact.artifact_id ?? "";
-    if (!selectedArtifactId || !catalog.some((entry) => entry.artifact.artifact_id === selectedArtifactId)) {
+    if (
+      !selectedArtifactId ||
+      !catalog.some((entry) => entry.artifact.artifact_id === selectedArtifactId)
+    ) {
       setSelectedArtifactId(next);
     }
   }, [catalog, currentEntry, selectedArtifactId]);
@@ -151,12 +186,19 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
     if (record.target.transport !== "devd") return null;
     try {
       const result = await listDevdDevices(record.target.baseUrl);
-      const match = result.devices.find((device) => device.identity?.device_id === record.target.deviceId) ?? null;
+      const match =
+        result.devices.find((device) => device.identity?.device_id === record.target.deviceId) ??
+        null;
       setCurrentDevdDevice(match);
-      setDevdMessage(match ? null : "No devd device identity matches the selected Firmware record. Reconnect the intended device from Connect.");
+      setDevdMessage(
+        match
+          ? null
+          : "No devd device identity matches the selected Firmware record. Reconnect the intended device from Connect.",
+      );
       return match;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : "Unable to read the current devd adapter session.";
+      const errorMessage =
+        error instanceof Error ? error.message : "Unable to read the current devd adapter session.";
       setCurrentDevdDevice(null);
       setDevdMessage(errorMessage);
       return null;
@@ -181,7 +223,12 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
     if (!selectedArtifact) return;
     setFlashState("running");
     setMessage(null);
-    setFlashLog([makeFlashLogEntry("info", `Starting ${method === "devd" ? "devd adapter" : "Web Serial"} flash for ${selectedArtifact.artifact_id}.`)]);
+    setFlashLog([
+      makeFlashLogEntry(
+        "info",
+        `Starting ${method === "devd" ? "devd adapter" : "Web Serial"} flash for ${selectedArtifact.artifact_id}.`,
+      ),
+    ]);
     if (record.target.mock) {
       await runMockFlash((next) => {
         setProgress(next);
@@ -196,7 +243,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
       if (method === "web_serial") {
         const port = await registry.prepareWebSerialFlashPort(record.target.deviceId);
         if (!port) {
-          throw new Error("The current Web Serial connection is not available. Connect USB before flashing.");
+          throw new Error(
+            "The current Web Serial connection is not available. Connect USB before flashing.",
+          );
         }
         await flashArtifactWithWebSerial({
           artifact: selectedArtifact,
@@ -209,7 +258,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         });
       } else {
         if (!devdArtifactLocal) {
-          throw new Error("devd flashing requires a bundled artifact because the daemon reads firmware files from local disk.");
+          throw new Error(
+            "devd flashing requires a bundled artifact because the daemon reads firmware files from local disk.",
+          );
         }
         const currentDevice = currentDevdDevice ?? (await resolveCurrentDevdDevice());
         if (!currentDevice?.binding) {
@@ -228,10 +279,18 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         );
         setProgress(makeFlashUiProgress("devd", "verify", "Running dry-run", 36, 0, 0));
         setFlashLog((current) => appendFlashLog(current, "info", "Running devd dry-run."));
-        await flashDevdDevice(currentDevice.id, { artifact_id: selectedArtifact.artifact_id, dry_run: true }, record.target.baseUrl);
+        await flashDevdDevice(
+          currentDevice.id,
+          { artifact_id: selectedArtifact.artifact_id, dry_run: true },
+          record.target.baseUrl,
+        );
         setProgress(makeFlashUiProgress("devd", "write", "devd flash running", 58, 0, 0));
         setFlashLog((current) => appendFlashLog(current, "info", "Writing firmware through devd."));
-        await flashDevdDevice(currentDevice.id, { artifact_id: selectedArtifact.artifact_id }, record.target.baseUrl);
+        await flashDevdDevice(
+          currentDevice.id,
+          { artifact_id: selectedArtifact.artifact_id },
+          record.target.baseUrl,
+        );
         setProgress(makeFlashUiProgress("devd", "done", "devd flash completed", 100, 0, 0));
         setFlashLog((current) => appendFlashLog(current, "success", "devd flash completed."));
       }
@@ -240,7 +299,16 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Firmware flash failed";
       setFlashState("error");
-      setProgress(makeFlashUiProgress(method, "error", errorMessage, progress.percent, progress.written, progress.total));
+      setProgress(
+        makeFlashUiProgress(
+          method,
+          "error",
+          errorMessage,
+          progress.percent,
+          progress.written,
+          progress.total,
+        ),
+      );
       setMessage(errorMessage);
       setFlashLog((current) => appendFlashLog(current, "error", errorMessage));
     }
@@ -252,7 +320,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
       total: catalog.length,
       bundled: catalog.filter((entry) => entry.source !== "github_release").length,
       release: catalog.filter((entry) => entry.source === "github_release").length,
-      readyForWebSerial: catalog.filter((entry) => firmwareArtifactHasWebFlashImages(entry.artifact)).length,
+      readyForWebSerial: catalog.filter((entry) =>
+        firmwareArtifactHasWebFlashImages(entry.artifact),
+      ).length,
       overridden: catalog.filter((entry) => entry.source === "bundled_overrides_release").length,
     }),
     [catalog],
@@ -282,7 +352,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         <div className="firmware-hero-copy">
           <span className="eyebrow">Firmware</span>
           <h2>Version library and flash drawer</h2>
-          <p>Current build, source-aware version list, and a drawer-based flash workflow that follows the active connection.</p>
+          <p>
+            Current build, source-aware version list, and a drawer-based flash workflow that follows
+            the active connection.
+          </p>
         </div>
 
         <div className="firmware-hero-summary-grid">
@@ -296,7 +369,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
               <MetricRow label="Build" value={identity?.firmware.build_id ?? "--"} />
               <MetricRow label="Profile" value={identity?.firmware.build_profile ?? "--"} />
               <MetricRow label="Git" value={identity?.firmware.git_sha ?? "--"} />
-              <MetricRow label="Matched artifact" value={currentArtifact?.artifact_id ?? "No catalog match"} />
+              <MetricRow
+                label="Matched artifact"
+                value={currentArtifact?.artifact_id ?? "No catalog match"}
+              />
             </CardContent>
           </Card>
 
@@ -321,7 +397,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
           <div className="firmware-list-header">
             <div>
               <CardTitle>Version list</CardTitle>
-              <CardDescription>Each version can be opened in the drawer and flashed from there.</CardDescription>
+              <CardDescription>
+                Each version can be opened in the drawer and flashed from there.
+              </CardDescription>
             </div>
             <Badge className="ui-badge-muted">{catalog.length} versions</Badge>
           </div>
@@ -357,7 +435,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
           <SheetHeader>
             <SheetTitle>Flash firmware</SheetTitle>
             <SheetDescription>
-              {selectedArtifact ? `${selectedArtifact.version} · ${selectedArtifact.profile} · ${formatSourceLabel(selectedEntry?.source ?? "github_release")}` : "Choose a firmware version from the list."}
+              {selectedArtifact
+                ? `${selectedArtifact.version} · ${selectedArtifact.profile} · ${formatSourceLabel(selectedEntry?.source ?? "github_release")}`
+                : "Choose a firmware version from the list."}
             </SheetDescription>
           </SheetHeader>
 
@@ -367,7 +447,17 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                 <Card className="firmware-detail-section firmware-flash-section">
                   <CardHeader className="firmware-flash-header">
                     <CardTitle>Flash information</CardTitle>
-                    <Badge className={flashState === "success" ? "ui-badge-ok" : flashState === "error" ? "ui-badge-warning" : "ui-badge-muted"}>{flashState}</Badge>
+                    <Badge
+                      className={
+                        flashState === "success"
+                          ? "ui-badge-ok"
+                          : flashState === "error"
+                            ? "ui-badge-warning"
+                            : "ui-badge-muted"
+                      }
+                    >
+                      {flashState}
+                    </Badge>
                   </CardHeader>
                   <CardContent className="firmware-section-content">
                     <div className="firmware-flash-layout">
@@ -384,7 +474,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                           <MetricRow label="Task" value={flashState} />
                           <MetricRow label="Written" value={formatByteCount(progress.written)} />
                           <MetricRow label="Total" value={formatByteCount(progress.total)} />
-                          <MetricRow label="Path" value={method === "devd" ? "devd adapter" : "Web Serial"} />
+                          <MetricRow
+                            label="Path"
+                            value={method === "devd" ? "devd adapter" : "Web Serial"}
+                          />
                           <MetricRow label="Outcome" value={message ?? "No run"} />
                         </div>
                       </div>
@@ -392,29 +485,60 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                         <div className="firmware-flash-action-panel">
                           <div className="firmware-flash-action-body">
                             <Label htmlFor="firmware-confirm" className="firmware-confirm-row">
-                              <Checkbox id="firmware-confirm" checked={confirmed} disabled={flashLocked} onCheckedChange={(checked) => setConfirmed(checked === true)} />
+                              <Checkbox
+                                id="firmware-confirm"
+                                checked={confirmed}
+                                disabled={flashLocked}
+                                onCheckedChange={(checked) => setConfirmed(checked === true)}
+                              />
                               <span>
                                 I have selected the intended ESP32-S3 device and firmware version.
                               </span>
                             </Label>
-                            <Button type="button" size="sm" disabled={!canFlash || flashLocked} onClick={() => void onFlash()}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={!canFlash || flashLocked}
+                              onClick={() => void onFlash()}
+                            >
                               <FileDown size={15} />
-                              {flashState === "running" ? "Flashing" : flashState === "success" ? "Flash again" : "Start flash"}
+                              {flashState === "running"
+                                ? "Flashing"
+                                : flashState === "success"
+                                  ? "Flash again"
+                                  : "Start flash"}
                             </Button>
                           </div>
-                          {disableReason ? <p className="firmware-help">{disableReason}</p> : <p className="firmware-help">Press Enter to start, or use the button.</p>}
+                          {disableReason ? (
+                            <p className="firmware-help">{disableReason}</p>
+                          ) : (
+                            <p className="firmware-help">
+                              Press Enter to start, or use the button.
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div
                         ref={logPanelRef}
                         className={`firmware-log-panel ${logExpanded ? "is-expanded" : ""}`}
-                        style={expandedLogMaxHeight ? { "--firmware-log-expanded-max-height": `${expandedLogMaxHeight}px` } as React.CSSProperties : undefined}
+                        style={
+                          expandedLogMaxHeight
+                            ? ({
+                                "--firmware-log-expanded-max-height": `${expandedLogMaxHeight}px`,
+                              } as React.CSSProperties)
+                            : undefined
+                        }
                       >
                         <div className="firmware-log-header">
                           <span className="eyebrow">Stage log</span>
                           <div className="firmware-log-actions">
                             <Badge className="ui-badge-muted">{flashLog.length} entries</Badge>
-                            <Button type="button" variant="ghost" size="sm" onClick={() => setLogExpanded((expanded) => !expanded)}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setLogExpanded((expanded) => !expanded)}
+                            >
                               {logExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                               {logExpanded ? "Collapse" : "Expand"}
                             </Button>
@@ -434,7 +558,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                 </Card>
 
                 <div className="firmware-support-panel">
-                  <section className="firmware-context-section" aria-labelledby="firmware-info-title">
+                  <section
+                    className="firmware-context-section"
+                    aria-labelledby="firmware-info-title"
+                  >
                     <header>
                       <h3 id="firmware-info-title">Firmware information</h3>
                       <p>Selected artifact and flashable image metadata.</p>
@@ -447,8 +574,16 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                         </div>
                         <div className="firmware-badge-row">
                           <SourceBadge source={selectedEntry?.source ?? "github_release"} />
-                          {currentArtifact?.artifact_id === selectedArtifact.artifact_id ? <Badge className="ui-badge-current">Current</Badge> : null}
-                          <Badge className={selectedImages.length > 0 ? "ui-badge-ok" : "ui-badge-muted"}>{selectedImages.length > 0 ? "Web Serial ready" : "Web Serial unavailable"}</Badge>
+                          {currentArtifact?.artifact_id === selectedArtifact.artifact_id ? (
+                            <Badge className="ui-badge-current">Current</Badge>
+                          ) : null}
+                          <Badge
+                            className={selectedImages.length > 0 ? "ui-badge-ok" : "ui-badge-muted"}
+                          >
+                            {selectedImages.length > 0
+                              ? "Web Serial ready"
+                              : "Web Serial unavailable"}
+                          </Badge>
                         </div>
                       </div>
                       <div className="firmware-stat-strip">
@@ -470,7 +605,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                                   <strong>{file.path}</strong>
                                   <span>{formatByteCount(file.size)}</span>
                                 </div>
-                                <Badge className="ui-badge-muted">0x{file.flash_address.toString(16)}</Badge>
+                                <Badge className="ui-badge-muted">
+                                  0x{file.flash_address.toString(16)}
+                                </Badge>
                               </div>
                             ))}
                           </div>
@@ -479,10 +616,15 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                     </div>
                   </section>
 
-                  <section className="firmware-context-section" aria-labelledby="hardware-info-title">
+                  <section
+                    className="firmware-context-section"
+                    aria-labelledby="hardware-info-title"
+                  >
                     <header>
                       <h3 id="hardware-info-title">Hardware information</h3>
-                      <p>Current device context; the flash path is inherited from this connection.</p>
+                      <p>
+                        Current device context; the flash path is inherited from this connection.
+                      </p>
                     </header>
                     <div className="firmware-section-content">
                       <div className="firmware-dashboard-head">
@@ -490,30 +632,78 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                           <span>Path</span>
                           <strong>{method === "devd" ? "devd adapter" : "Web Serial"}</strong>
                         </div>
-                        <Badge className={currentDevdDevice?.binding || method === "web_serial" ? "ui-badge-ok" : "ui-badge-muted"}>
-                          {method === "devd" ? (currentDevdDevice?.binding ? "bound" : "not bound") : webSerialAvailable ? "browser ready" : "unsupported"}
+                        <Badge
+                          className={
+                            currentDevdDevice?.binding || method === "web_serial"
+                              ? "ui-badge-ok"
+                              : "ui-badge-muted"
+                          }
+                        >
+                          {method === "devd"
+                            ? currentDevdDevice?.binding
+                              ? "bound"
+                              : "not bound"
+                            : webSerialAvailable
+                              ? "browser ready"
+                              : "unsupported"}
                         </Badge>
                       </div>
                       <div className="firmware-stat-strip">
-                        <StatusTile label="State" value={record.status ? `${record.status.mode} · ${deviceSeverity(record)}` : "--"} />
+                        <StatusTile
+                          label="State"
+                          value={
+                            record.status
+                              ? `${record.status.mode} · ${deviceSeverity(record)}`
+                              : "--"
+                          }
+                        />
                         <StatusTile label="Location" value={record.target.location} />
                         <StatusTile label="Updated" value={timeAgo(record.lastUpdated)} />
                         {method === "devd" ? (
                           <>
-                            <StatusTile label="Session" value={currentDevdDevice?.connection === "connected" ? "connected" : "not connected"} />
-                            <StatusTile label="Binding" value={currentDevdDevice?.binding ? "bound" : "resolved"} />
-                            <StatusTile label="Artifact files" value={devdArtifactLocal ? "local" : "release only"} />
+                            <StatusTile
+                              label="Session"
+                              value={
+                                currentDevdDevice?.connection === "connected"
+                                  ? "connected"
+                                  : "not connected"
+                              }
+                            />
+                            <StatusTile
+                              label="Binding"
+                              value={currentDevdDevice?.binding ? "bound" : "resolved"}
+                            />
+                            <StatusTile
+                              label="Artifact files"
+                              value={devdArtifactLocal ? "local" : "release only"}
+                            />
                           </>
                         ) : (
                           <>
-                            <StatusTile label="Browser support" value={webSerialAvailable ? "available" : "unsupported"} />
-                            <StatusTile label="Images" value={selectedImages.length > 0 ? `${selectedImages.length}` : "none"} />
+                            <StatusTile
+                              label="Browser support"
+                              value={webSerialAvailable ? "available" : "unsupported"}
+                            />
+                            <StatusTile
+                              label="Images"
+                              value={
+                                selectedImages.length > 0 ? `${selectedImages.length}` : "none"
+                              }
+                            />
                           </>
                         )}
                       </div>
                       <div className="firmware-identity-list">
-                        <IdentityRow label="Hostname" value={identity?.hostname ?? record.target.deviceId} />
-                        {method === "devd" ? <IdentityRow label="Adapter" value={record.target.baseUrl || "same-origin"} /> : null}
+                        <IdentityRow
+                          label="Hostname"
+                          value={identity?.hostname ?? record.target.deviceId}
+                        />
+                        {method === "devd" ? (
+                          <IdentityRow
+                            label="Adapter"
+                            value={record.target.baseUrl || "same-origin"}
+                          />
+                        ) : null}
                       </div>
                       {devdMessage ? (
                         <div className="firmware-empty-note">
@@ -524,7 +714,10 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
                       {method === "web_serial" && selectedImages.length === 0 ? (
                         <div className="firmware-empty-note">
                           <WifiOff size={16} />
-                          <p>Choose a Web-flash image artifact, or connect through devd to flash an ELF.</p>
+                          <p>
+                            Choose a Web-flash image artifact, or connect through devd to flash an
+                            ELF.
+                          </p>
                         </div>
                       ) : null}
                     </div>
@@ -578,7 +771,9 @@ function FirmwareVersionCard({
 
           <div className="firmware-version-footer">
             <div className="firmware-badge-row">
-              <Badge className={webSerialAvailable ? "ui-badge-ok" : "ui-badge-muted"}>{webSerialAvailable ? "Web Serial ready" : "Web Serial unavailable"}</Badge>
+              <Badge className={webSerialAvailable ? "ui-badge-ok" : "ui-badge-muted"}>
+                {webSerialAvailable ? "Web Serial ready" : "Web Serial unavailable"}
+              </Badge>
               <Badge className="ui-badge-muted">Current path decides flashing</Badge>
             </div>
             <div className="firmware-version-actions">
@@ -594,14 +789,27 @@ function FirmwareVersionCard({
   );
 }
 
-function SourceBadge({ source }: { source: "bundled" | "github_release" | "bundled_overrides_release" }) {
+function SourceBadge({
+  source,
+}: {
+  source: "bundled" | "github_release" | "bundled_overrides_release";
+}) {
   const label = formatSourceLabel(source);
-  const className = source === "github_release" ? "ui-badge-info" : source === "bundled_overrides_release" ? "ui-badge-warning" : "ui-badge-ok";
+  const className =
+    source === "github_release"
+      ? "ui-badge-info"
+      : source === "bundled_overrides_release"
+        ? "ui-badge-warning"
+        : "ui-badge-ok";
   return <Badge className={className}>{label}</Badge>;
 }
 
 function formatSourceLabel(source: "bundled" | "github_release" | "bundled_overrides_release") {
-  return source === "github_release" ? "GitHub Release" : source === "bundled_overrides_release" ? "Bundled override" : "Bundled";
+  return source === "github_release"
+    ? "GitHub Release"
+    : source === "bundled_overrides_release"
+      ? "Bundled override"
+      : "Bundled";
 }
 
 function CodeValue({ children, truncate = false }: { children: ReactNode; truncate?: boolean }) {
@@ -631,7 +839,15 @@ function IdentityRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MetricRow({ label, value, wide = false }: { label: string; value: ReactNode; wide?: boolean }) {
+function MetricRow({
+  label,
+  value,
+  wide = false,
+}: {
+  label: string;
+  value: ReactNode;
+  wide?: boolean;
+}) {
   return (
     <div className={`firmware-metric-row ${wide ? "is-wide" : ""}`}>
       <span>{label}</span>
@@ -656,7 +872,14 @@ function emptyFlashProgress(): FlashUiProgress {
   };
 }
 
-function makeFlashUiProgress(source: FlashMethod | "mock", stage: WebSerialFlashProgress["stage"], message: string, percent: number, written: number, total: number): FlashUiProgress {
+function makeFlashUiProgress(
+  source: FlashMethod | "mock",
+  stage: WebSerialFlashProgress["stage"],
+  message: string,
+  percent: number,
+  written: number,
+  total: number,
+): FlashUiProgress {
   return {
     source,
     stage,
@@ -676,7 +899,11 @@ function makeFlashLogEntry(level: FlashLogEntry["level"], message: string): Flas
   };
 }
 
-function appendFlashLog(current: FlashLogEntry[], level: FlashLogEntry["level"], message: string): FlashLogEntry[] {
+function appendFlashLog(
+  current: FlashLogEntry[],
+  level: FlashLogEntry["level"],
+  message: string,
+): FlashLogEntry[] {
   const last = current[current.length - 1];
   if (last?.level === level && last.message === message) return current;
   return [...current, makeFlashLogEntry(level, message)].slice(-8);
@@ -695,26 +922,39 @@ function flashDisableReason(input: {
 }): string | null {
   if (!input.selectedArtifact) return "Choose a firmware version from the list.";
   if (!input.confirmed) return "Confirm this device and firmware to enable flashing.";
-  if (input.flashState === "running") return "Flash is running. Keep this tab open; controls and drawer close are locked until it finishes.";
+  if (input.flashState === "running")
+    return "Flash is running. Keep this tab open; controls and drawer close are locked until it finishes.";
   if (input.method === "web_serial") {
-    if (!input.webSerialAvailable) return "Use Chrome or Edge with Web Serial, or reconnect through devd.";
-    if (!firmwareArtifactHasWebFlashImages(input.selectedArtifact)) return "Choose a Web-flash image artifact, or connect through devd to flash an ELF.";
+    if (!input.webSerialAvailable)
+      return "Use Chrome or Edge with Web Serial, or reconnect through devd.";
+    if (!firmwareArtifactHasWebFlashImages(input.selectedArtifact))
+      return "Choose a Web-flash image artifact, or connect through devd to flash an ELF.";
     return null;
   }
-  if (input.record.target.transport !== "devd") return "Connect this device through the devd adapter before flashing.";
-  if (!input.devdArtifactLocal) return "devd can flash only bundled artifacts with local files. Use Web Serial for this GitHub Release artifact.";
+  if (input.record.target.transport !== "devd")
+    return "Connect this device through the devd adapter before flashing.";
+  if (!input.devdArtifactLocal)
+    return "devd can flash only bundled artifacts with local files. Use Web Serial for this GitHub Release artifact.";
   if (!input.devdReady) return "Open Connect, bind the devd device, then return to Firmware.";
   return null;
 }
 
 async function runMockFlash(onProgress: (progress: FlashUiProgress) => void): Promise<void> {
-  onProgress(makeFlashUiProgress("mock", "fetch", "Fetching mock firmware", 10, 512 * 1024, 1024 * 1024));
+  onProgress(
+    makeFlashUiProgress("mock", "fetch", "Fetching mock firmware", 10, 512 * 1024, 1024 * 1024),
+  );
   await wait(180);
-  onProgress(makeFlashUiProgress("mock", "write", "Writing mock firmware", 62, 640 * 1024, 1024 * 1024));
+  onProgress(
+    makeFlashUiProgress("mock", "write", "Writing mock firmware", 62, 640 * 1024, 1024 * 1024),
+  );
   await wait(320);
-  onProgress(makeFlashUiProgress("mock", "reset", "Resetting mock device", 94, 1024 * 1024, 1024 * 1024));
+  onProgress(
+    makeFlashUiProgress("mock", "reset", "Resetting mock device", 94, 1024 * 1024, 1024 * 1024),
+  );
   await wait(120);
-  onProgress(makeFlashUiProgress("mock", "done", "Mock flash completed", 100, 1024 * 1024, 1024 * 1024));
+  onProgress(
+    makeFlashUiProgress("mock", "done", "Mock flash completed", 100, 1024 * 1024, 1024 * 1024),
+  );
 }
 
 function wait(ms: number) {

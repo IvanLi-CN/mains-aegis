@@ -29,10 +29,7 @@ export function registerMainsAegisServiceWorker(
 
   let workbox: Workbox | undefined;
   let sendSkipWaitingMessage: (() => void) | undefined;
-  const target = resolveServiceWorkerTarget(
-    import.meta.env.BASE_URL,
-    window.location.pathname,
-  );
+  const target = resolveServiceWorkerTarget(import.meta.env.BASE_URL, window.location.pathname);
 
   const registerPromise = (async () => {
     if (!("serviceWorker" in navigator)) return;

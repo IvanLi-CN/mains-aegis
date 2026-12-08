@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
-import { DeviceRegistryProvider } from "../device-registry/DeviceRegistry";
-import { App, ButtonLabel, ConnectionCallout } from "./App";
 import { Usb } from "lucide-react";
+import { expect, userEvent, within } from "storybook/test";
 import type { DeviceTarget } from "../api/types";
+import { DeviceRegistryProvider } from "../device-registry/DeviceRegistry";
 import type { DemoSeed } from "../fixtures/mockDevices";
+import { App, ButtonLabel, ConnectionCallout } from "./App";
 
 const STORAGE_KEY = "mains-aegis-web.devices.v1";
 
@@ -38,10 +38,7 @@ function renderApp(
 ) {
   window.localStorage.removeItem(STORAGE_KEY);
   if (options.storedTargets) {
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(options.storedTargets),
-    );
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(options.storedTargets));
   }
   const params = new URLSearchParams(window.location.search);
   if (seed) {
@@ -57,10 +54,7 @@ function renderApp(
     "",
     `${window.location.pathname}?${params.toString()}${window.location.hash}`,
   );
-  setMeta(
-    "mains-aegis-app-runtime-mode",
-    options.runtimeMode ?? "unknown",
-  );
+  setMeta("mains-aegis-app-runtime-mode", options.runtimeMode ?? "unknown");
   return (
     <DeviceRegistryProvider initialDemoSeed={seed ?? undefined}>
       <App
@@ -87,35 +81,21 @@ export const HostedDevdDiscovery: Story = {
   render: () => renderApp("empty", { forceHostedHttpServiceApp: true }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "Add device" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Add device" })).toBeInTheDocument();
     await expect(
       await canvas.findByRole("heading", {
         name: /mains-aegis-devd device records/,
       }),
     ).toBeInTheDocument();
-    await expect(
-      await canvas.findByText("mains-aegis-devd-service"),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByText("mock:lab-standby"),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Add WiFi" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByText("mains-aegis-devd-service")).toBeInTheDocument();
+    await expect(await canvas.findByText("mock:lab-standby")).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Add WiFi" })).toBeInTheDocument();
     await expect(await canvas.findByText("Mock")).toBeInTheDocument();
-    await expect(
-      canvas.queryByText("Discovery source"),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Discovery source")).not.toBeInTheDocument();
     await expect(canvas.queryByLabelText("devd URL")).not.toBeInTheDocument();
     await expect(canvas.queryByLabelText("Target")).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("heading", { name: "Web Serial" }),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("heading", { name: "LAN device API" }),
-    ).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("heading", { name: "Web Serial" })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("heading", { name: "LAN device API" })).not.toBeInTheDocument();
   },
 };
 
@@ -137,10 +117,7 @@ export const PagesDirectLanSupported: Story = {
     await expect(await canvas.findByRole("heading", { name: "CIDR scan" })).toBeInTheDocument();
     await expect(await canvas.findByLabelText("Target")).toBeInTheDocument();
     await userEvent.clear(canvas.getByLabelText("Target"));
-    await userEvent.type(
-      canvas.getByLabelText("Target"),
-      "mains-aegis-c7d8e9.local",
-    );
+    await userEvent.type(canvas.getByLabelText("Target"), "mains-aegis-c7d8e9.local");
     await userEvent.click(canvas.getByRole("button", { name: "Add LAN" }));
     await expect(await canvas.findByText(/^Connected /)).toBeInTheDocument();
   },
@@ -208,18 +185,10 @@ export const MergedMultiChannelDevice: Story = {
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("mains-aegis-a1b2c3"),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByText("USB connected / WiFi connected"),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("button", { name: "Bind USB" }),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("button", { name: "Add WiFi" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByText("mains-aegis-a1b2c3")).toBeInTheDocument();
+    await expect(canvas.getByText("USB connected / WiFi connected")).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Bind USB" })).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Add WiFi" })).toBeInTheDocument();
   },
 };
 
@@ -250,15 +219,9 @@ export const RememberedChannelSwitch: Story = {
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("button", { name: "Open" }),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Use WiFi" }),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Use USB" }),
-    ).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Use WiFi" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Use USB" })).toBeInTheDocument();
   },
 };
 
@@ -295,9 +258,7 @@ export const PendingUsbBindTargetSelection: Story = {
     });
     await expect(bindButton).toBeDisabled();
     await userEvent.click(bindTarget);
-    await userEvent.click(
-      await within(document.body).findByRole("option", { name: /Lab rack A/ }),
-    );
+    await userEvent.click(await within(document.body).findByRole("option", { name: /Lab rack A/ }));
     await expect(bindButton).toBeEnabled();
   },
 };
@@ -310,8 +271,8 @@ export const FirmwareMismatchWarning: Story = {
         <span className="eyebrow">USB connection gate</span>
         <h1>Firmware mismatch must stop writable USB setup</h1>
         <p>
-          Raw log decode issues may be ignored in the console, but a mismatched
-          firmware artifact blocks connect until the user explicitly continues.
+          Raw log decode issues may be ignored in the console, but a mismatched firmware artifact
+          blocks connect until the user explicitly continues.
         </p>
       </header>
       <section className="connect-grid">
@@ -359,9 +320,7 @@ export const FirmwareMismatchWarning: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Firmware mismatch")).toBeInTheDocument();
-    await expect(
-      canvas.getByText("firmware_artifact_mismatch"),
-    ).toBeInTheDocument();
+    await expect(canvas.getByText("firmware_artifact_mismatch")).toBeInTheDocument();
     await expect(
       canvas.getByRole("button", { name: "Ignore warning and connect" }),
     ).toBeInTheDocument();

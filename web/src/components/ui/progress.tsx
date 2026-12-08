@@ -8,7 +8,10 @@ type ProgressProps = HTMLAttributes<HTMLDivElement> & {
 export function Progress({ className, value = 0, ...props }: ProgressProps) {
   return (
     <div className={cn("ui-progress", className)} {...props}>
-      <div className="ui-progress-indicator" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      <div
+        className="ui-progress-indicator"
+        style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
+      />
     </div>
   );
 }
