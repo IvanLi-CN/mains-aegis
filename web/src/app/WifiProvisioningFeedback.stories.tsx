@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Server, Trash2, Wifi } from "lucide-react";
+import { Trash2, Wifi } from "lucide-react";
 import { expect, within } from "storybook/test";
 import { ButtonLabel, ConnectionCallout, type UiFeedback, WifiProvisioningCallout } from "./App";
 

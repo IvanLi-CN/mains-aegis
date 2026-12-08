@@ -13,6 +13,11 @@ import {
   waitForPendingDevdLeaseRelease,
 } from "./DeviceRegistry";
 
+function defined<T>(value: T | null | undefined, what: string): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 describe("loadUsbProbeSettings", () => {
   test("skips get_settings for hello frames that do not advertise settings support", async () => {
     let called = false;
@@ -489,6 +494,8 @@ describe("isDevdWriteAvailable", () => {
   });
 
   test("allows lease-less writes for devd LAN channels", () => {
+    const rememberedChannels = defined(baseRecord.target.rememberedChannels, "remembered channels");
+    const devdChannel = defined(rememberedChannels.devd, "remembered devd channel");
     expect(
       isDevdWriteAvailable({
         ...baseRecord,
@@ -496,7 +503,7 @@ describe("isDevdWriteAvailable", () => {
           ...baseRecord.target,
           rememberedChannels: {
             devd: {
-              ...baseRecord.target.rememberedChannels!.devd!,
+              ...devdChannel,
               transport: "lan",
             },
           },
@@ -598,7 +605,10 @@ describe("sameDeviceRuntime", () => {
     };
     expect(
       sameDeviceRuntime(
-        { ...previous, serial: { ...previous.serial!, leaseId: "lease-2" } },
+        {
+          ...previous,
+          serial: { ...defined(previous.serial, "previous serial"), leaseId: "lease-2" },
+        },
         previous,
       ),
     ).toBe(false);

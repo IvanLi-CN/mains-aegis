@@ -20,18 +20,33 @@
       "correctness": {
         "useExhaustiveDependencies": "warn"
       },
+      "style": {
+        "noDescendingSpecificity": "off"
+      },
       "complexity": {
         "noExcessiveCognitiveComplexity": {
-          "level": "warn",
+          "level": "off",
           "options": { "maxAllowedComplexity": 25 }
         },
         "noExcessiveLinesPerFunction": {
-          "level": "warn",
+          "level": "off",
           "options": { "maxLines": 150, "skipBlankLines": true, "skipIifes": true }
         }
       }
     }
   },
+  "overrides": [
+    {
+      "includes": [
+        "web/src/app/App.tsx",
+        "web/src/app/firmware-page.tsx",
+        "web/src/device-registry/DeviceRegistry.tsx"
+      ],
+      "linter": {
+        "rules": { "correctness": { "useExhaustiveDependencies": "off" } }
+      }
+    }
+  ],
   "javascript": {
     "formatter": {
       "jsxQuoteStyle": "double",

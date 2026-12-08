@@ -658,7 +658,7 @@ function requestMockDevd<T>(
     } as T);
   }
   if (path.endsWith("/flash")) {
-    const dryRun = path.includes("/flash") ? true : false;
+    const dryRun = path.includes("/flash");
     return Promise.resolve({
       ok: true,
       dry_run: dryRun,
@@ -797,22 +797,6 @@ function defaultCompatChargeControlSummary(): ChargeControlCompatSummary {
     loop_override_active: false,
     remaining_minutes: null,
     start_block_reason: null,
-  };
-}
-
-function compatManualChargeCurrentMa(speed: DeviceSettings["manual_charge"]["speed"]): number {
-  if (speed === "ma_100") return 100;
-  return 500;
-}
-
-function compatManualChargePreviewFromSettings(
-  settings: DeviceSettings,
-): ManualChargePreviewRequest {
-  return {
-    target: settings.manual_charge.target,
-    current_ma: compatManualChargeCurrentMa(settings.manual_charge.speed),
-    timer_minutes: settings.manual_charge.timer_h * 60,
-    power_path: settings.manual_charge.power_path ?? "auto",
   };
 }
 
@@ -1692,10 +1676,11 @@ function mockRatedVoutMv(baseUrl: string): number {
 }
 
 function mockSettingsForBaseUrl(baseUrl: string): DeviceSettings {
-  if (!mockSettingsByBaseUrl.has(baseUrl)) {
-    mockSettingsByBaseUrl.set(baseUrl, defaultMockSettings(mockRatedVoutMv(baseUrl)));
-  }
-  return mockSettingsByBaseUrl.get(baseUrl)!;
+  const existing = mockSettingsByBaseUrl.get(baseUrl);
+  if (existing) return existing;
+  const settings = defaultMockSettings(mockRatedVoutMv(baseUrl));
+  mockSettingsByBaseUrl.set(baseUrl, settings);
+  return settings;
 }
 
 function defaultMockChargeCapabilities(): ChargeCapabilities {
@@ -1732,14 +1717,15 @@ function defaultMockChargeControl(): ChargeControlSummary {
 }
 
 function mockStatusForBaseUrl(baseUrl: string): UpsStatus {
-  if (!mockStatusByBaseUrl.has(baseUrl)) {
-    const baseStatus = getMockStatus(baseUrl);
-    mockStatusByBaseUrl.set(baseUrl, {
-      ...baseStatus,
-      charge_control: baseStatus.charge_control ?? defaultMockChargeControl(),
-    });
-  }
-  return mockStatusByBaseUrl.get(baseUrl)!;
+  const existing = mockStatusByBaseUrl.get(baseUrl);
+  if (existing) return existing;
+  const baseStatus = getMockStatus(baseUrl);
+  const status = {
+    ...baseStatus,
+    charge_control: baseStatus.charge_control ?? defaultMockChargeControl(),
+  };
+  mockStatusByBaseUrl.set(baseUrl, status);
+  return status;
 }
 
 function manualChargeCurrentMa(speed: DeviceSettings["manual_charge"]["speed"]): number {
@@ -1776,21 +1762,6 @@ function mockChargeTelemetry(
         ? `${settings.charge_capabilities?.dcin_input_limit_ma ?? 1_000} mA DCIN`
         : "PD-qualified USB-C input",
     output_limit_summary: `${settings.charge_capabilities?.max_output_current_ma ?? 3_500} mA max output`,
-  };
-}
-
-function mockChargeControlSummaryFromDetail(detail: ChargeControlDetail): ChargeControlSummary {
-  return {
-    mode: detail.summary.mode,
-    manual_active: detail.summary.manual_active,
-    takeover: detail.summary.takeover,
-    stop_inhibit: detail.summary.stop_inhibit,
-    last_stop_reason: detail.summary.last_stop_reason,
-    requested_power_path: detail.readiness.planned_path.requested,
-    bound_power_path: detail.readiness.planned_path.bound,
-    start_state: detail.readiness.state,
-    output_power_w10: detail.telemetry.output_power_w10,
-    power_telemetry_fresh: detail.telemetry.power_telemetry_fresh,
   };
 }
 

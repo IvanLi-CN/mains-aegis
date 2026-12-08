@@ -632,8 +632,7 @@ function findFrameStart(buffer: number[]): number {
 function findFrameEnd(buffer: number[]): number {
   const start = buffer.findIndex((byte) => byte !== 0);
   if (start === -1) return -1;
-  const end = buffer.slice(start).findIndex((byte) => byte === 0);
-  return end === -1 ? -1 : start + end;
+  return buffer.indexOf(0, start);
 }
 
 function traceFromFrame(

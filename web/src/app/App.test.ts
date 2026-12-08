@@ -542,6 +542,7 @@ describe("relativize-docs-html", () => {
       );
       writeFileSync(
         join(dir, "static/js/app.js"),
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the fixture writes a docs-site bundle whose own template literals are literal text
         'var n={};n.p="/docs/";var site={base:"/",logo:"/brand/mark.svg",themeConfig:{nav:[{link:"/design/system-overview"}]},pages:[{path:"/docs/design/system-overview",routePath:"/docs/design/system-overview"}]};var search={link:`${item.domain}${(0,n.AP)(item.routePath)}`};var mdx={href:"/design/front-panel-ui-design",src:"/ui/self-check.png",external:"https://reactjs.org/docs/error-decoder.html"};',
       );
       writeFileSync(
@@ -580,6 +581,7 @@ describe("relativize-docs-html", () => {
       expect(js).toContain(
         'src:new URL("ui/self-check.png",globalThis.__mainsAegisDocsBase).pathname',
       );
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the assertion matches the literal template text in the generated bundle
       expect(js).toContain("link:`${item.domain}${(0,n.pJ)((0,n.AP)(item.routePath))}`");
       expect(js).toContain('external:"https://reactjs.org/docs/error-decoder.html"');
       expect(readFileSync(join(dir, "static/search_index.json"), "utf8")).toContain(

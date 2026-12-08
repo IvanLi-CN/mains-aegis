@@ -5,19 +5,16 @@ import {
   AlertTriangle,
   BatteryCharging,
   BellRing,
-  BookOpen,
   Cable,
   ChevronDown,
   ChevronRight,
   CircleHelp,
   Cpu,
-  Download,
   FileDown,
   Gauge,
   Globe2,
   GripHorizontal,
   KeyRound,
-  LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
@@ -103,7 +100,6 @@ import { isDemoQueryEnabled } from "../demo/query";
 import {
   type AddDeviceInput,
   type DeviceChannelTransport,
-  type ManualChargeControlInput,
   useDeviceRegistry,
   type WifiProvisioningProgress,
 } from "../device-registry/context";
@@ -361,9 +357,6 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
   }, [demoTheme]);
   const queryDevdTarget = resolveStartupDevdTarget(searchParams, demoMode);
   const queryHostedHttpServiceApp = demoMode && searchParams.get("mock_hosted") === "1";
-  const queryBindLogicalDeviceId = demoMode
-    ? searchParams.get("mock_bind_logical_device_id")?.trim() || ""
-    : "";
   const brandLogoSrc = `${appBasePath}brand/mains-aegis/${resolveBrandLogoAsset(
     searchParams,
     demoMode,
@@ -531,7 +524,11 @@ function renderRoute(
   let content: ReactNode;
   switch (route.section) {
     case "alerts":
-      content = <AlertsPage record={selected} state={activeAlerts!} />;
+      content = activeAlerts ? (
+        <AlertsPage record={selected} state={activeAlerts} />
+      ) : (
+        <DeviceRoutePlaceholder title={pagePresentation.title} state="loading" />
+      );
       break;
     case "power":
       content = <PowerPage record={selected} />;
@@ -1851,26 +1848,28 @@ function buildFleetEntryRecord(
     network: identity?.network ?? existingRecord?.network ?? null,
     settings: existingRecord?.settings ?? null,
     status: currentStatus ?? (recoveredTransportFailure ? null : (existingRecord?.status ?? null)),
-    connectionState: preserveTransportFailure
-      ? existingRecord!.connectionState
-      : connected
-        ? "online"
-        : connecting
-          ? "connecting"
-          : errored
-            ? "error"
-            : (existingRecord?.connectionState ?? "offline"),
-    streamState: preserveTransportFailure
-      ? existingRecord!.streamState
-      : recoveredTransportFailure
-        ? currentStatus
-          ? "polling"
-          : "idle"
-        : recoveredActionError
+    connectionState:
+      preserveTransportFailure && existingRecord
+        ? existingRecord.connectionState
+        : connected
+          ? "online"
+          : connecting
+            ? "connecting"
+            : errored
+              ? "error"
+              : (existingRecord?.connectionState ?? "offline"),
+    streamState:
+      preserveTransportFailure && existingRecord
+        ? existingRecord.streamState
+        : recoveredTransportFailure
           ? currentStatus
             ? "polling"
             : "idle"
-          : (existingRecord?.streamState ?? "idle"),
+          : recoveredActionError
+            ? currentStatus
+              ? "polling"
+              : "idle"
+            : (existingRecord?.streamState ?? "idle"),
     error: recoveredTransportFailure ? null : (existingRecord?.error ?? null),
     errorSource: recoveredTransportFailure ? undefined : existingRecord?.errorSource,
     commandError: existingRecord?.commandError,
@@ -1911,12 +1910,6 @@ function devdLanBaseUrl(
   return candidate ? normalizeBaseUrl(candidate) : null;
 }
 
-function devdDeviceTransportLabel(device: DevdDevice): string {
-  if (device.transport === "lan") return "LAN";
-  if (device.transport === "mock") return "Mock";
-  return "USB CDC";
-}
-
 function isConnectableDevdDevice(device: DevdDevice): boolean {
   if (device.transport === "mock") return true;
   if (device.transport === "native_serial") return Boolean(device.port_path);
@@ -1955,7 +1948,6 @@ export function ConnectPage({
     dismissDevdCompanionLan,
     connectUsbSerialDevice,
     connectKnownDeviceChannel,
-    rememberDiscoveredChannels,
     attachMockUsbSerialDevice,
     disconnectUsbSerialDevice,
     removeDevice,
@@ -2968,45 +2960,57 @@ export function ConnectPage({
                     <span>Try a different subnet or use a direct target.</span>
                   </div>
                 ) : null}
-                {scanState.candidates.map((candidate) => (
-                  <article className="devd-device-card scan-candidate-card" key={candidate.key}>
-                    <div className="devd-device-main">
-                      <span className="transport-badge http">LAN</span>
-                      <div>
-                        <h3>{candidate.alias}</h3>
-                        <div className="devd-device-endpoints">
-                          {candidate.endpoints.map((endpoint) => (
-                            <p key={endpoint} title={endpoint}>
-                              {endpoint}
-                            </p>
-                          ))}
+                {scanState.candidates.map((candidate) => {
+                  const existingRecord = candidate.existingRecord;
+                  return (
+                    <article className="devd-device-card scan-candidate-card" key={candidate.key}>
+                      <div className="devd-device-main">
+                        <span className="transport-badge http">LAN</span>
+                        <div>
+                          <h3>{candidate.alias}</h3>
+                          <div className="devd-device-endpoints">
+                            {candidate.endpoints.map((endpoint) => (
+                              <p key={endpoint} title={endpoint}>
+                                {endpoint}
+                              </p>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <dl className="devd-device-meta scan-candidate-meta">
-                      <div>
-                        <dt>Device ID</dt>
-                        <dd>{candidate.deviceId}</dd>
-                      </div>
-                      <div>
-                        <dt>Status</dt>
-                        <dd>{candidate.existingRecord ? "saved" : "new"}</dd>
-                      </div>
-                    </dl>
-                    <div className="scan-candidate-footer">
-                      <p className="scan-candidate-hint">
-                        Select Add WiFi to save this LAN device.
-                      </p>
-                      <div className="devd-device-actions scan-candidate-actions">
-                        {candidate.existingRecord ? (
-                          <>
-                            <button
-                              className="primary-button small"
-                              type="button"
-                              onClick={() => navigate(deviceDefaultHref(candidate.existingRecord!))}
-                            >
-                              Open
-                            </button>
+                      <dl className="devd-device-meta scan-candidate-meta">
+                        <div>
+                          <dt>Device ID</dt>
+                          <dd>{candidate.deviceId}</dd>
+                        </div>
+                        <div>
+                          <dt>Status</dt>
+                          <dd>{existingRecord ? "saved" : "new"}</dd>
+                        </div>
+                      </dl>
+                      <div className="scan-candidate-footer">
+                        <p className="scan-candidate-hint">
+                          Select Add WiFi to save this LAN device.
+                        </p>
+                        <div className="devd-device-actions scan-candidate-actions">
+                          {existingRecord ? (
+                            <>
+                              <button
+                                className="primary-button small"
+                                type="button"
+                                onClick={() => navigate(deviceDefaultHref(existingRecord))}
+                              >
+                                Open
+                              </button>
+                              <button
+                                className="secondary-button small"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void onScanCandidateAdd(candidate)}
+                              >
+                                Add WiFi
+                              </button>
+                            </>
+                          ) : (
                             <button
                               className="secondary-button small"
                               type="button"
@@ -3015,21 +3019,12 @@ export function ConnectPage({
                             >
                               Add WiFi
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            className="secondary-button small"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void onScanCandidateAdd(candidate)}
-                          >
-                            Add WiFi
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             </section>
           ) : null}
@@ -3362,24 +3357,20 @@ export function ScanActionRow({
   errorMessage: string | null;
 }) {
   return (
-    <>
-      <div className="form-actions with-callout scan-inline-actions">
-        <button className="primary-button" type="submit" disabled={disabled}>
-          <ButtonLabel busy={busy} busyText={busyText} text={buttonText} />
-        </button>
-        <span
-          className="scan-inline-status"
-          data-slot="scan-inline-status"
-          role="status"
-          aria-live="polite"
-        >
-          {successFeedback?.message ?? ""}
-        </span>
-        {errorMessage ? (
-          <ConnectionCallout id="scan-connect-message" message={errorMessage} />
-        ) : null}
-      </div>
-    </>
+    <div className="form-actions with-callout scan-inline-actions">
+      <button className="primary-button" type="submit" disabled={disabled}>
+        <ButtonLabel busy={busy} busyText={busyText} text={buttonText} />
+      </button>
+      <span
+        className="scan-inline-status"
+        data-slot="scan-inline-status"
+        role="status"
+        aria-live="polite"
+      >
+        {successFeedback?.message ?? ""}
+      </span>
+      {errorMessage ? <ConnectionCallout id="scan-connect-message" message={errorMessage} /> : null}
+    </div>
   );
 }
 
@@ -3664,14 +3655,6 @@ function overviewReadoutGroups(
   const thermalHot = status?.thermal.tmp_a_state === "hot" || status?.thermal.tmp_b_state === "hot";
   const thermalWarm =
     status?.thermal.tmp_a_state === "warm" || status?.thermal.tmp_b_state === "warm";
-  const powerTone: OverviewTone =
-    record.connectionState === "offline"
-      ? "offline"
-      : status?.output.active === "none"
-        ? "warning"
-        : status?.mode === "backup"
-          ? "info"
-          : "ok";
   const batteryTone: OverviewTone =
     status?.battery.no_battery || status?.battery.discharge_ready === false
       ? "critical"
@@ -5070,7 +5053,6 @@ function PowerPage({ record }: { record: DeviceRecord }) {
     tpsLimitThresholdMa,
   );
   const chargeControlTone = chargeControlSeverity(liveDetail);
-  const chargeControlLoading = liveDetail == null;
   const requestDetail = previewDetail ?? liveDetail;
   const directEvidence = chargeControlEvidenceText(liveDetail);
   const directEvidenceEntries = chargeControlEvidenceEntries(liveDetail);
@@ -7106,10 +7088,6 @@ function InfoPanel({
   );
 }
 
-function wait(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
 type StreamPresentation = {
   label: string;
   detail: string;
@@ -8121,53 +8099,6 @@ function inputSourceSummary(status: UpsStatus | null | undefined): {
     };
   }
   return { title: source, detail: "No usable input voltage is reported." };
-}
-
-function manualChargeBmsBlockCause(status: UpsStatus | null | undefined): string | null {
-  if (!status) return null;
-  if (status.battery.no_battery) {
-    return "the battery pack is not detected";
-  }
-  switch (status.battery.issue_detail) {
-    case "xchg_blocked":
-      return "the battery management system is blocking the charge path (XCHG)";
-    case "chg_fet_off":
-      return "the battery charge FET is off";
-    case "xdsg_blocked":
-      return "the battery discharge path is blocked by BMS";
-    case "dsg_fet_off":
-      return "the battery discharge FET is off";
-    case "cell_undervoltage":
-      return "the battery is below the cell-undervoltage recovery gate";
-    case "remaining_capacity_alarm":
-      return "the battery raised a remaining-capacity alarm";
-    case "permanent_failure":
-      return "the battery reports a permanent failure";
-    case "sleep_mode":
-      return "the battery is in sleep mode";
-    case "pack_output_path_open":
-      return "the pack output path is open";
-    case "physical_vbat_absent":
-      return "the charger does not see pack voltage on VBAT";
-    case "op_status_unavailable":
-      return "the BMS operation-status word is unavailable";
-    case "sbs_error_code":
-      return "the battery reported an SBS error";
-    case "no_battery":
-      return "the battery pack is not detected";
-    default:
-      break;
-  }
-  if (status.battery.charge_fet_on === false) {
-    return "the battery charge FET is off";
-  }
-  if (status.charger.vbat_present === false) {
-    return "the charger does not detect battery voltage";
-  }
-  if (status.battery.discharge_ready === false) {
-    return "battery authorization telemetry is not ready";
-  }
-  return null;
 }
 
 function powerThresholdSummary(

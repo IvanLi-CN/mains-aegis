@@ -118,20 +118,21 @@ describe("active alerts", () => {
     const before = await getDeviceAlerts(baseUrl);
     const alert = before.alerts.find((item) => item.alert_id === "mains_absent_dc");
     expect(alert?.sound_state).toBe("audible");
-    const result = await muteDeviceAlert(baseUrl, alert!.alert_id, alert!.instance_id);
+    if (!alert) throw new Error("missing mains_absent_dc fixture alert");
+    const result = await muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id);
     expect(result).toMatchObject({
-      alert_id: alert!.alert_id,
-      instance_id: alert!.instance_id,
+      alert_id: alert.alert_id,
+      instance_id: alert.instance_id,
       severity: "warning",
       sound_state: "muted",
       result: "muted",
     });
 
     await expect(
-      muteDeviceAlert(baseUrl, alert!.alert_id, alert!.instance_id),
+      muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id),
     ).resolves.toMatchObject({ result: "already_muted" });
     const after = await getDeviceAlerts(baseUrl);
-    expect(after.alerts.find((item) => item.alert_id === alert!.alert_id)?.sound_state).toBe(
+    expect(after.alerts.find((item) => item.alert_id === alert.alert_id)?.sound_state).toBe(
       "muted",
     );
     expect(after.alerts.find((item) => item.alert_id === "module_fault")?.sound_state).toBe(

@@ -1,6 +1,6 @@
 export function resolveSpaFallbackInitialPath(searchParams: URLSearchParams): string | undefined {
   const path = searchParams.get("spa_path")?.trim();
-  if (!path || !path.startsWith("/")) return undefined;
+  if (!path?.startsWith("/")) return undefined;
   if (path.startsWith("/docs/") && path.endsWith(".html")) return path.slice(0, -".html".length);
   return path;
 }

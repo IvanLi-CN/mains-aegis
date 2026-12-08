@@ -19,6 +19,7 @@
     "lint:fix": "biome check --write",
     "format": "biome format --write",
     "check:length": "bun scripts/check_file_length.mjs",
+    "check:complexity": "bun scripts/check_complexity.mjs",
     "firmware:embed-web": "python3 tools/firmware-artifact/embed-web-assets.py --catalog firmware/target/mains-aegis-artifacts/firmware-catalog.json --out web/public/firmware --clean",
     "web:dev": "cd web && bun run dev",
     "web:preview": "cd web && bun run preview",

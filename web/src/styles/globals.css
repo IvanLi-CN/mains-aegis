@@ -5924,19 +5924,25 @@ textarea::placeholder {
   *,
   *::before,
   *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion overrides must beat component transitions */
     scroll-behavior: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion overrides must beat component transitions */
     transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion overrides must beat component animations */
     animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion overrides must beat component animations */
     animation-iteration-count: 1 !important;
   }
 
   /* Loading spinners carry state, so they keep moving under reduced motion. */
   .spin-icon {
+    /* biome-ignore lint/complexity/noImportantStyles: spinners carry state and must keep moving */
     animation-duration: 0.9s !important;
   }
 
   .power-path-node,
   .overview-group-title a {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion overrides must beat component transitions */
     transition: none !important;
   }
 }

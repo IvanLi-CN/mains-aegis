@@ -6,7 +6,6 @@ import {
   clearDevdCompanionLan,
   clearDevdWifiConfig,
   clearDeviceWifiConfig,
-  connectDevdDevice,
   createDevdWebLease,
   type DevdSerialEventStream,
   type DevdSerialSession,
@@ -53,7 +52,6 @@ import {
 import { type StatusStream, subscribeStatusStream } from "../api/statusStream";
 import type {
   ActiveAlertsSnapshot,
-  AdvancedPowerSettings,
   ChargeControlDetail,
   DevdDevice,
   DevdWebLease,
@@ -1519,8 +1517,7 @@ export function DeviceRegistryProvider({
             lease = await createDevdWebLease(baseUrl, selectedDevice.id);
           } catch (error) {
             if (
-              !existingOperationRecord ||
-              existingOperationRecord.serial?.source !== "devd" ||
+              existingOperationRecord?.serial?.source !== "devd" ||
               toErrorEnvelope(error).code !== "device_lease_conflict"
             )
               throw error;
@@ -4668,10 +4665,6 @@ export function isDevdWriteAvailable(record: DeviceRecord): boolean {
   return Boolean(
     record.serial?.source === "devd" && record.serial.connected && record.serial.leaseId,
   );
-}
-
-function isDirectLanRecord(record: DeviceRecord): boolean {
-  return (record.target.transport ?? "http") === "http";
 }
 
 function rememberedHttpBaseUrl(record: DeviceRecord): string | null {

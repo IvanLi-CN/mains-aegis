@@ -492,15 +492,21 @@ async function safeStat(path: string) {
   }
 }
 
-async function readJson(path: string): Promise<any | null> {
+async function readJson(path: string): Promise<Record<string, unknown> | null> {
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<any | null> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown> | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -509,7 +515,10 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<any
       headers: { Accept: "application/json" },
     });
     if (!response.ok) return null;
-    return await response.json();
+    const payload: unknown = await response.json();
+    return typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   } finally {

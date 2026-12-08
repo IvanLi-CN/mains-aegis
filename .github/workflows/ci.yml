@@ -60,6 +60,8 @@ jobs:
         run: bun run lint
       - name: Check file length
         run: bun run check:length
+      - name: Check complexity budget
+        run: bun run check:complexity
       - name: Check Web types
         run: bun run web:check
       - name: Test Web app

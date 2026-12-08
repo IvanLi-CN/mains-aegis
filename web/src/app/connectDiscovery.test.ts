@@ -15,6 +15,11 @@ import {
   ScanActionRow,
 } from "./App";
 
+function defined<T>(value: T | null | undefined, what: string): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 function savedRecord(deviceId: string): DeviceRecord {
   return {
     target: {
@@ -79,7 +84,7 @@ function usbConfirmedCompanionDevice(
     ...device,
     lan_address: lanAddress,
     binding: {
-      ...device.binding!,
+      ...defined(device.binding, "usb binding"),
       lan_companion: {
         mdns_host: "mains-aegis-a1b2c3.local",
         ip: "192.168.31.42",
@@ -431,7 +436,7 @@ describe("resolveSelectedRecord", () => {
       resolveSelectedRecord(
         "mains-aegis-a1b2c3",
         [registryFailure],
-        [{ key: "mains-aegis-a1b2c3", record: fleetRecord!, saved: false }],
+        [{ key: "mains-aegis-a1b2c3", record: defined(fleetRecord, "fleet record"), saved: false }],
       ),
     ).toBe(fleetRecord);
   });
@@ -464,7 +469,7 @@ describe("resolveSelectedRecord", () => {
       resolveSelectedRecord(
         "mains-aegis-a1b2c3",
         [registryActionFailure],
-        [{ key: "mains-aegis-a1b2c3", record: fleetRecord!, saved: false }],
+        [{ key: "mains-aegis-a1b2c3", record: defined(fleetRecord, "fleet record"), saved: false }],
       ),
     ).toBe(fleetRecord);
   });
@@ -495,7 +500,7 @@ describe("resolveSelectedRecord", () => {
       resolveSelectedRecord(
         "mains-aegis-a1b2c3",
         [registryFailure],
-        [{ key: "mains-aegis-a1b2c3", record: fleetRecord!, saved: true }],
+        [{ key: "mains-aegis-a1b2c3", record: defined(fleetRecord, "fleet record"), saved: true }],
       ),
     ).toBe(fleetRecord);
   });
@@ -550,7 +555,7 @@ describe("resolveSelectedRecord", () => {
       resolveSelectedRecord(
         "mains-aegis-a1b2c3",
         [registryActionFailure],
-        [{ key: "mains-aegis-a1b2c3", record: fleetRecord!, saved: true }],
+        [{ key: "mains-aegis-a1b2c3", record: defined(fleetRecord, "fleet record"), saved: true }],
       ),
     ).toBe(fleetRecord);
   });
@@ -571,7 +576,7 @@ describe("resolveUpsHardwareCapability", () => {
   test("prefers hardware identity capabilities over settings fallback", () => {
     const capability = resolveUpsHardwareCapability({
       identity: {
-        ...lanDevice("mains-aegis-a1b2c3").identity!,
+        ...defined(lanDevice("mains-aegis-a1b2c3").identity, "device identity"),
         hardware_capabilities: {
           output_profile: "19v",
           rated_vout_mv: 19000,
@@ -647,12 +652,13 @@ describe("resolveUpsHardwareCapability", () => {
   });
 
   test("prefers active firmware output profile over settings fallback when capability fields are missing", () => {
+    const identity = defined(lanDevice("mains-aegis-a1b2c3").identity, "device identity");
     const capability = resolveUpsHardwareCapability({
       identity: {
-        ...lanDevice("mains-aegis-a1b2c3").identity!,
+        ...identity,
         hardware_capabilities: undefined,
         firmware: {
-          ...lanDevice("mains-aegis-a1b2c3").identity!.firmware,
+          ...identity.firmware,
           features: ["net_http", "web_serial", "main-vout-19v"],
         },
       },

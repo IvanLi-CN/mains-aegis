@@ -44,8 +44,14 @@ The Web UI is formatted and linted by Biome, and its source files have a line bu
 - `bun run lint` — Biome format + lint check (`biome.json`)
 - `bun run lint:fix` — apply formatting and safe fixes
 - `bun run check:length` — per-file line budget (default 1200 lines; files above it are baselined in `scripts/file-length-baseline.json` and may shrink but never grow)
+- `bun run check:complexity` — per-function complexity budget; the baseline in `scripts/complexity-baseline.json` fails on any new violation and may be tightened, never raised
 
 `just check` runs both, the `host-tools` CI job runs them before typechecking, and the pre-commit hook formats staged Web files with Biome.
+
+Two rules are deliberately configured in `biome.json` rather than followed blindly:
+
+- `noDescendingSpecificity` is off: it flags every later rule that is less specific than any earlier rule matching the same element, so `:focus-visible` states before base rules and unrelated parent contexts all report. The single stylesheet is ordered by component, not by specificity.
+- `useExhaustiveDependencies` is off for `App.tsx`, `firmware-page.tsx` and `DeviceRegistry.tsx`: those effects key on derived identity strings so they do not re-run on every registry object identity, which the rule cannot model.
 
 ## Commit / PR title rules
 

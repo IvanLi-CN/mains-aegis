@@ -1,7 +1,7 @@
 {
-  "web/src/app/App.tsx": 8511,
-  "web/src/styles/globals.css": 6374,
-  "web/src/device-registry/DeviceRegistry.tsx": 5413,
-  "web/src/api/client.ts": 2082,
+  "web/src/app/App.tsx": 8442,
+  "web/src/styles/globals.css": 6380,
+  "web/src/device-registry/DeviceRegistry.tsx": 5406,
+  "web/src/api/client.ts": 2053,
   "web/src/fixtures/mockDevices.ts": 1363
 }

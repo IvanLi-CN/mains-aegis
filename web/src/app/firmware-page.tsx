@@ -812,15 +812,6 @@ function formatSourceLabel(source: "bundled" | "github_release" | "bundled_overr
       : "Bundled";
 }
 
-function CodeValue({ children, truncate = false }: { children: ReactNode; truncate?: boolean }) {
-  const title = typeof children === "string" ? children : undefined;
-  return (
-    <code className={`firmware-code-value ${truncate ? "is-truncated" : ""}`} title={title}>
-      {children}
-    </code>
-  );
-}
-
 function StatusTile({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="firmware-status-tile">

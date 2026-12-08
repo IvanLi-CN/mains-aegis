@@ -23,6 +23,10 @@ web-lint:
 web-length:
     bun run check:length
 
+# Enforce the complexity budget for the Web UI.
+web-complexity:
+    bun run check:complexity
+
 # Sync the generated firmware catalog into Web assets when one exists.
 firmware-sync-web:
     if [[ -f {{ artifact_out }}/firmware-catalog.json ]]; then bun run firmware:embed-web; else echo "No generated firmware catalog at {{ artifact_out }}/firmware-catalog.json; skipping Web firmware sync."; fi
@@ -207,5 +211,5 @@ flash-current-real-hil-19v device confirm: host-tools-build
     cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} flash --real
 
 # Run the standard local validation set.
-check: web-check web-lint web-length host-test firmware-host-test bq40-charge-profile-test hil-diag-snapshot-test spec-contract-check firmware-check
+check: web-check web-lint web-length web-complexity host-test firmware-host-test bq40-charge-profile-test hil-diag-snapshot-test spec-contract-check firmware-check
     git diff --check
