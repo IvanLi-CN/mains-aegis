@@ -141,41 +141,70 @@ describe("rememberedHttpBaseUrls", () => {
   });
 });
 
+function devdRecoveryTarget(): DeviceRecord["target"] {
+  return {
+    deviceId: "mains-aegis-a1b2c3",
+    baseUrl: "http://127.0.0.1:8765",
+    alias: "Bench A",
+    location: "Lab",
+    addedAt: "2026-06-07T00:00:00.000Z",
+    transport: "devd",
+    preferredTransport: "devd",
+  };
+}
+
+function httpRecoveryTarget(): DeviceRecord["target"] {
+  return {
+    deviceId: "mains-aegis-a1b2c3",
+    baseUrl: "http://mains-aegis-a1b2c3.local",
+    alias: "Bench A",
+    location: "Lab",
+    addedAt: "2026-06-07T00:00:00.000Z",
+    transport: "http",
+  };
+}
+
+function devdSerialState(
+  overrides: Partial<NonNullable<DeviceRecord["serial"]>> = {},
+): NonNullable<DeviceRecord["serial"]> {
+  return {
+    connected: false,
+    source: "devd",
+    baseUrl: "http://127.0.0.1:8765",
+    protocol: "mains-aegis.cdc.v1",
+    logs: [],
+    trace: [],
+    ...overrides,
+  };
+}
+
+function readFailure(
+  code: string,
+  message: string,
+  retryable: boolean,
+): NonNullable<DeviceRecord["error"]> {
+  return { code, message, retryable, details: null };
+}
+
+function recoveryRecord(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
+  return {
+    target: devdRecoveryTarget(),
+    identity: null,
+    network: null,
+    settings: null,
+    status: null,
+    connectionState: "error",
+    streamState: "error",
+    error: readFailure("http_503", "charge control unavailable", true),
+    errorSource: "read",
+    lastUpdated: "2026-06-07T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
 describe("recoverReadRecord", () => {
   test("restores a devd record after a transient read failure", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge control unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+    const record = recoveryRecord({ serial: devdSerialState() });
 
     const recovered = recoverReadRecord(record, "devd");
 
@@ -186,40 +215,9 @@ describe("recoverReadRecord", () => {
   });
 
   test("restores devd ownership when a live web lease remains attached", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge control unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        leaseId: "lease-1",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+    const record = recoveryRecord({
+      serial: devdSerialState({ leaseId: "lease-1" }),
+    });
 
     const recovered = recoverReadRecord(record, "devd");
 
@@ -227,68 +225,20 @@ describe("recoverReadRecord", () => {
   });
 
   test("does not resurrect a devd record after its lease is invalidated", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "web_session_expired",
-        message: "lease expired",
-        retryable: false,
-        details: null,
-      },
+    const record = recoveryRecord({
+      error: readFailure("web_session_expired", "lease expired", false),
       errorSource: "transport",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+      serial: devdSerialState(),
+    });
 
     expect(recoverReadRecord(record, "devd")).toBe(record);
   });
 
   test("keeps an active HTTP stream streaming after a read succeeds", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_400",
-        message: "invalid preview",
-        retryable: false,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
+      error: readFailure("http_400", "invalid preview", false),
+    });
 
     const recovered = recoverReadRecord(record, "http", true);
 
@@ -298,30 +248,13 @@ describe("recoverReadRecord", () => {
   });
 
   test("preserves an online command error while recovering transport state", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
       connectionState: "online",
       streamState: "polling",
-      error: {
-        code: "manual_charge_failed",
-        message: "charge command rejected",
-        retryable: false,
-        details: null,
-      },
+      error: readFailure("manual_charge_failed", "charge command rejected", false),
       errorSource: "command",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    });
 
     const recovered = recoverReadRecord(record, "http");
 
@@ -332,36 +265,11 @@ describe("recoverReadRecord", () => {
   });
 
   test("restores a preserved command error after a read error recovers", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge read unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      commandError: {
-        code: "manual_charge_failed",
-        message: "charge command rejected",
-        retryable: false,
-        details: null,
-      },
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
+      error: readFailure("http_503", "charge read unavailable", true),
+      commandError: readFailure("manual_charge_failed", "charge command rejected", false),
+    });
 
     const recovered = recoverReadRecord(record, "http");
 

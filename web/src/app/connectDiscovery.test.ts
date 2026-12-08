@@ -298,6 +298,108 @@ describe("buildFleetEntries", () => {
   });
 });
 
+function temporaryRegistryRecord(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
+  const base = savedRecord("mains-aegis-a1b2c3");
+  return {
+    ...base,
+    target: { ...base.target, temporary: true },
+    ...overrides,
+  };
+}
+
+function lanFleetRecord(registryRecord: DeviceRecord): DeviceRecord | undefined {
+  return buildFleetEntries([registryRecord], [lanDevice("mains-aegis-a1b2c3")], "same-origin")[0]
+    ?.record;
+}
+
+function savedRegistryRecord(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
+  return { ...savedRecord("mains-aegis-a1b2c3"), ...overrides };
+}
+
+function registryError(
+  code: string,
+  message: string,
+  retryable: boolean,
+): NonNullable<DeviceRecord["error"]> {
+  return { code, message, retryable, details: null };
+}
+
+function fullDeviceStatus(): NonNullable<DeviceRecord["status"]> {
+  return {
+    mode: "backup",
+    input: {
+      source: "usbc",
+      mains_present: false,
+      input_vbus_mv: 5100,
+      input_ibus_ma: 10,
+      vin_vbus_mv: 1600,
+      vin_iin_ma: 5,
+      tps_total_iout_ma: 40,
+      tps_limit_threshold_ma: 100,
+      pressure_state: "inactive",
+      pressure_score_pct: 0,
+      pressure_reason: "none",
+      vin_baseline_mv: null,
+      vin_drop_mv: null,
+      assist_power_stage: "backup",
+      assist_target_vout_mv: 12000,
+    },
+    output: {
+      requested: "both",
+      active: "both",
+      recoverable: "both",
+      gate_reason: "none",
+      out_a: { state: "ok", enabled: true, vbus_mv: 12064, iout_ma: 20 },
+      out_b: { state: "ok", enabled: true, vbus_mv: 12072, iout_ma: 20 },
+    },
+    charger: {
+      state: "ok",
+      allow_charge: false,
+      ichg_ma: null,
+      ibat_ma: 0,
+      vbat_present: true,
+      policy_target_ichg_ma: null,
+      limit_active: false,
+      limit_reason: "none",
+      limit_detail: "none",
+      limit_threshold_ma: null,
+      detail_status: "NOAC",
+    },
+    battery: {
+      state: "ok",
+      pack_mv: 15669,
+      current_ma: -38,
+      soc_pct: 89,
+      cell_mv: [3924, 3925, 3905, 3914],
+      cell_delta_mv: 20,
+      balance_enabled: true,
+      balance_cfg_match: true,
+      balance_active: false,
+      balance_mask: 0,
+      balance_cell: null,
+      balance_min_start_delta_mv: 3,
+      no_battery: false,
+      discharge_ready: true,
+      charge_fet_on: true,
+      discharge_fet_on: true,
+      precharge_fet_on: false,
+      issue_detail: null,
+      recovery_pending: false,
+    },
+    thermal: {
+      tmp_a_state: "ok",
+      tmp_a_c: 37,
+      tmp_b_state: "ok",
+      tmp_b_c: 38,
+    },
+    network: {
+      state: "connected",
+      ipv4: "192.168.31.42",
+      last_error: null,
+    },
+  };
+}
+
 describe("resolveSelectedRecord", () => {
   test("falls back to fleet entries when the device is not saved in the local registry", () => {
     const fleetEntries = buildFleetEntries([], [lanDevice("mains-aegis-a1b2c3")], "same-origin");
@@ -309,89 +411,10 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("prefers a hydrated fleet record over a temporary registry shell without status", () => {
-    const registryShell: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
-      target: {
-        ...savedRecord("mains-aegis-a1b2c3").target,
-        temporary: true,
-      },
-      status: null,
-    };
+    const registryShell = temporaryRegistryRecord({ status: null });
     const fleetRecord: DeviceRecord = {
       ...registryShell,
-      status: {
-        mode: "backup",
-        input: {
-          source: "usbc",
-          mains_present: false,
-          input_vbus_mv: 5100,
-          input_ibus_ma: 10,
-          vin_vbus_mv: 1600,
-          vin_iin_ma: 5,
-          tps_total_iout_ma: 40,
-          tps_limit_threshold_ma: 100,
-          pressure_state: "inactive",
-          pressure_score_pct: 0,
-          pressure_reason: "none",
-          vin_baseline_mv: null,
-          vin_drop_mv: null,
-          assist_power_stage: "backup",
-          assist_target_vout_mv: 12000,
-        },
-        output: {
-          requested: "both",
-          active: "both",
-          recoverable: "both",
-          gate_reason: "none",
-          out_a: { state: "ok", enabled: true, vbus_mv: 12064, iout_ma: 20 },
-          out_b: { state: "ok", enabled: true, vbus_mv: 12072, iout_ma: 20 },
-        },
-        charger: {
-          state: "ok",
-          allow_charge: false,
-          ichg_ma: null,
-          ibat_ma: 0,
-          vbat_present: true,
-          policy_target_ichg_ma: null,
-          limit_active: false,
-          limit_reason: "none",
-          limit_detail: "none",
-          limit_threshold_ma: null,
-          detail_status: "NOAC",
-        },
-        battery: {
-          state: "ok",
-          pack_mv: 15669,
-          current_ma: -38,
-          soc_pct: 89,
-          cell_mv: [3924, 3925, 3905, 3914],
-          cell_delta_mv: 20,
-          balance_enabled: true,
-          balance_cfg_match: true,
-          balance_active: false,
-          balance_mask: 0,
-          balance_cell: null,
-          balance_min_start_delta_mv: 3,
-          no_battery: false,
-          discharge_ready: true,
-          charge_fet_on: true,
-          discharge_fet_on: true,
-          precharge_fet_on: false,
-          issue_detail: null,
-          recovery_pending: false,
-        },
-        thermal: {
-          tmp_a_state: "ok",
-          tmp_a_c: 37,
-          tmp_b_state: "ok",
-          tmp_b_c: 38,
-        },
-        network: {
-          state: "connected",
-          ipv4: "192.168.31.42",
-          last_error: null,
-        },
-      },
+      status: fullDeviceStatus(),
     };
     const fleetEntries = [{ key: "mains-aegis-a1b2c3", record: fleetRecord, saved: false }];
 
@@ -409,26 +432,12 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("preserves a temporary registry transport failure over an online discovery snapshot", () => {
-    const registryFailure: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
-      target: {
-        ...savedRecord("mains-aegis-a1b2c3").target,
-        temporary: true,
-      },
+    const registryFailure = temporaryRegistryRecord({
       connectionState: "offline",
       streamState: "polling",
-      error: {
-        code: "transport_error",
-        message: "Failed to fetch",
-        retryable: true,
-        details: null,
-      },
-    };
-    const fleetRecord = buildFleetEntries(
-      [registryFailure],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    )[0]?.record;
+      error: registryError("transport_error", "Failed to fetch", true),
+    });
+    const fleetRecord = lanFleetRecord(registryFailure);
 
     expect(fleetRecord?.connectionState).toBe("offline");
     expect(fleetRecord?.error).toBe(registryFailure.error);
@@ -442,26 +451,12 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("keeps an online temporary action failure attached to the current discovery record", () => {
-    const registryActionFailure: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
-      target: {
-        ...savedRecord("mains-aegis-a1b2c3").target,
-        temporary: true,
-      },
+    const registryActionFailure = temporaryRegistryRecord({
       connectionState: "online",
       streamState: "polling",
-      error: {
-        code: "command_failed",
-        message: "Power command rejected",
-        retryable: false,
-        details: null,
-      },
-    };
-    const fleetRecord = buildFleetEntries(
-      [registryActionFailure],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    )[0]?.record;
+      error: registryError("command_failed", "Power command rejected", false),
+    });
+    const fleetRecord = lanFleetRecord(registryActionFailure);
 
     expect(fleetRecord?.connectionState).toBe("online");
     expect(fleetRecord?.error).toBe(registryActionFailure.error);
@@ -475,22 +470,12 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("clears saved transport failures after connected discovery recovery", () => {
-    const registryFailure: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
+    const registryFailure = savedRegistryRecord({
       connectionState: "offline",
       streamState: "error",
-      error: {
-        code: "transport_error",
-        message: "Failed to fetch",
-        retryable: true,
-        details: null,
-      },
-    };
-    const fleetRecord = buildFleetEntries(
-      [registryFailure],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    )[0]?.record;
+      error: registryError("transport_error", "Failed to fetch", true),
+    });
+    const fleetRecord = lanFleetRecord(registryFailure);
 
     expect(fleetRecord?.connectionState).toBe("online");
     expect(fleetRecord?.streamState).toBe("idle");
@@ -506,23 +491,13 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("preserves saved read failures during connected discovery recovery", () => {
-    const registryFailure: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
+    const registryFailure = savedRegistryRecord({
       connectionState: "online",
       streamState: "error",
-      error: {
-        code: "http_400",
-        message: "Charge control read failed",
-        retryable: false,
-        details: null,
-      },
+      error: registryError("http_400", "Charge control read failed", false),
       errorSource: "read",
-    };
-    const fleetRecord = buildFleetEntries(
-      [registryFailure],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    )[0]?.record;
+    });
+    const fleetRecord = lanFleetRecord(registryFailure);
 
     expect(fleetRecord?.connectionState).toBe("online");
     expect(fleetRecord?.streamState).toBe("error");
@@ -531,22 +506,12 @@ describe("resolveSelectedRecord", () => {
   });
 
   test("keeps saved HTTP action failures on the recovered discovery entry", () => {
-    const registryActionFailure: DeviceRecord = {
-      ...savedRecord("mains-aegis-a1b2c3"),
+    const registryActionFailure = savedRegistryRecord({
       connectionState: "online",
       streamState: "polling",
-      error: {
-        code: "unsupported_operation",
-        message: "Command is not supported",
-        retryable: false,
-        details: null,
-      },
-    };
-    const fleetRecord = buildFleetEntries(
-      [registryActionFailure],
-      [lanDevice("mains-aegis-a1b2c3")],
-      "same-origin",
-    )[0]?.record;
+      error: registryError("unsupported_operation", "Command is not supported", false),
+    });
+    const fleetRecord = lanFleetRecord(registryActionFailure);
 
     expect(fleetRecord?.connectionState).toBe("online");
     expect(fleetRecord?.streamState).toBe("idle");

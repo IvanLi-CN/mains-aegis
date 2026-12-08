@@ -143,6 +143,43 @@ describe("active alert presentation", () => {
   });
 });
 
+const deviceRouteSections = [
+  "overview",
+  "alerts",
+  "power",
+  "battery",
+  "thermal",
+  "device",
+  "firmware",
+  "settings",
+  "api",
+] as const;
+
+function renderDeviceRoute(
+  record: DeviceRecord,
+  section: (typeof deviceRouteSections)[number],
+): string {
+  return renderToStaticMarkup(
+    createElement(
+      DevicePageFrame,
+      { presentation: resolvePagePresentation(section), record },
+      createElement("div", { "data-evidence-target": "ability-content" }),
+    ),
+  );
+}
+
+function renderDeviceDataContextMarkup(record: DeviceRecord): string {
+  return renderToStaticMarkup(createElement(DeviceDataContext, { record }));
+}
+
+function deviceError(
+  code: string,
+  message: string,
+  retryable: boolean,
+): NonNullable<DeviceRecord["error"]> {
+  return { code, message, retryable, details: null };
+}
+
 describe("page presentation ownership", () => {
   test("renders route-owned headings and summaries at runtime", () => {
     const record = makeRecord({ status: null });
@@ -160,32 +197,13 @@ describe("page presentation ownership", () => {
     );
     expect(connectMarkup).toContain("<h1>Add device</h1>");
 
-    const deviceRouteSections = [
-      "overview",
-      "alerts",
-      "power",
-      "battery",
-      "thermal",
-      "device",
-      "firmware",
-      "settings",
-      "api",
-    ] as const;
-    const renderDeviceRoute = (section: (typeof deviceRouteSections)[number]) =>
-      renderToStaticMarkup(
-        createElement(
-          DevicePageFrame,
-          { presentation: resolvePagePresentation(section), record },
-          createElement("div", { "data-evidence-target": "ability-content" }),
-        ),
-      );
-    const overviewMarkup = renderDeviceRoute("overview");
+    const overviewMarkup = renderDeviceRoute(record, "overview");
     expect(overviewMarkup).toContain("<h1>Overview</h1>");
     expect(overviewMarkup).toContain("device-verdict");
     expect(overviewMarkup).not.toContain('data-evidence-target="fleet-summary"');
 
     for (const section of deviceRouteSections.slice(1)) {
-      const markup = renderDeviceRoute(section);
+      const markup = renderDeviceRoute(record, section);
       expect(markup).toContain(`<h1>${resolvePagePresentation(section).title}</h1>`);
       expect(markup).toContain('data-evidence-target="ability-content"');
       expect(markup).not.toContain("device-verdict");
@@ -264,62 +282,39 @@ describe("page presentation ownership", () => {
   });
 
   test("labels connecting and error context ahead of retained telemetry", () => {
-    const connectingMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({ connectionState: "connecting" }),
-      }),
+    const connectingMarkup = renderDeviceDataContextMarkup(
+      makeRecord({ connectionState: "connecting" }),
     );
     expect(connectingMarkup).toContain("Connecting");
     expect(connectingMarkup).toContain("Waiting for the first device response");
 
-    const errorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "error",
-          streamState: "polling",
-          error: {
-            code: "transport_error",
-            message: "Device refresh failed",
-            retryable: true,
-            details: null,
-          },
-        }),
+    const errorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "error",
+        streamState: "polling",
+        error: deviceError("transport_error", "Device refresh failed", true),
       }),
     );
     expect(errorMarkup).toContain("Connection error");
     expect(errorMarkup).toContain("Device refresh failed");
     expect(errorMarkup).not.toContain("Live data");
 
-    const commandErrorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          error: {
-            code: "command_failed",
-            message: "Command failed",
-            retryable: true,
-            details: null,
-          },
-        }),
+    const commandErrorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        error: deviceError("command_failed", "Command failed", true),
       }),
     );
     expect(commandErrorMarkup).toContain("Action failed");
     expect(commandErrorMarkup).not.toContain("Connection error");
 
-    const readErrorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          errorSource: "read",
-          error: {
-            code: "http_400",
-            message: "Charge control read failed",
-            retryable: false,
-            details: null,
-          },
-        }),
+    const readErrorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        errorSource: "read",
+        error: deviceError("http_400", "Charge control read failed", false),
       }),
     );
     expect(readErrorMarkup).toContain("Data error");
@@ -331,23 +326,16 @@ describe("page presentation ownership", () => {
         makeRecord({
           connectionState: "online",
           streamState: "streaming",
-          error: {
-            code: "command_failed",
-            message: "Command failed",
-            retryable: true,
-            details: null,
-          },
+          error: deviceError("command_failed", "Command failed", true),
         }),
       ),
     ).toBe(true);
 
-    const waitingMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          status: null,
-        }),
+    const waitingMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        status: null,
       }),
     );
     expect(waitingMarkup).toContain("Waiting");

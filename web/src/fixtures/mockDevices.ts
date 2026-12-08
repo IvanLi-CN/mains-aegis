@@ -12,6 +12,17 @@ import type {
   SerialTraceEntry,
   UpsStatus,
 } from "../api/types";
+import {
+  type MockSerialTraceContext,
+  usbSerialIgnoredConsoleTrace,
+  usbSerialRawTelemetryTrace,
+  usbSerialSettingsRequestTrace,
+  usbSerialSettingsResponseTrace,
+  usbSerialStatusPollRequestTrace,
+  usbSerialStatusPollResponseTrace,
+  usbSerialStatusSampleTrace,
+  usbSerialTelemetryLogTrace,
+} from "./mockUsbTraceSamples";
 
 type MockDefinition = {
   target: DeviceTarget;
@@ -104,87 +115,11 @@ function status(
 ): UpsStatus {
   return {
     mode,
-    input: {
-      source: "dcin",
-      mains_present: mode !== "backup",
-      input_vbus_mv: mode === "backup" ? 0 : 19240,
-      input_ibus_ma: mode === "backup" ? 0 : 1180,
-      pre_tps_vin_mv: mode === "backup" ? 0 : 19240,
-      vin_vbus_mv: mode === "backup" ? 0 : 19240,
-      vin_iin_ma: mode === "backup" ? 0 : 1180,
-      tps_total_iout_ma: mode === "backup" ? 0 : 42,
-      tps_limit_threshold_ma: 100,
-      pressure_state: "headroom",
-      pressure_score_pct: 8,
-      pressure_reason: "none",
-      vin_baseline_mv: mode === "backup" ? 0 : 19400,
-      vin_drop_mv: mode === "backup" ? 0 : 120,
-    },
-    output: {
-      requested: "both",
-      active: mode === "fault" ? "none" : "both",
-      recoverable: mode === "fault" ? "none" : "both",
-      gate_reason: mode === "fault" ? "battery_protection" : "none",
-      out_a: {
-        state: mode === "fault" ? "fault" : "ok",
-        enabled: mode !== "fault",
-        vbus_mv: mode === "fault" ? 0 : 19020,
-        iout_ma: mode === "fault" ? 0 : 430,
-      },
-      out_b: {
-        state: mode === "fault" ? "hold" : "ok",
-        enabled: mode !== "fault",
-        vbus_mv: mode === "fault" ? 0 : 19010,
-        iout_ma: mode === "fault" ? 0 : 220,
-      },
-    },
-    charger: {
-      state: mode === "backup" ? "idle" : "ok",
-      allow_charge: mode !== "backup" && mode !== "fault",
-      ichg_ma: mode === "backup" ? 0 : 520,
-      ibat_ma: mode === "backup" ? -260 : 510,
-      vbat_present: true,
-      policy_target_ichg_ma: mode === "backup" ? 0 : 500,
-      limit_active: false,
-      limit_reason: "none",
-      limit_detail: "none",
-      limit_threshold_ma: 100,
-      detail_status: mode === "backup" ? "WAIT" : "CHG500",
-    },
-    charge_control: {
-      mode: "auto",
-      manual_active: false,
-      takeover: false,
-      stop_inhibit: false,
-      last_stop_reason: null,
-      requested_power_path: "auto",
-      bound_power_path: mode === "backup" ? null : "dcin",
-      start_state: "idle",
-      output_power_w10: mode === "backup" ? 0 : 4,
-      power_telemetry_fresh: true,
-    },
-    battery: {
-      state: soc !== null && soc < 25 ? "warning" : "ok",
-      pack_mv: soc === null ? null : 15260,
-      current_ma: mode === "backup" ? -380 : 180,
-      soc_pct: soc,
-      cell_mv: soc === null ? [null, null, null, null] : [3812, 3817, 3809, 3822],
-      cell_delta_mv: soc === null ? null : 13,
-      balance_enabled: soc !== null,
-      balance_cfg_match: true,
-      balance_active: soc !== null,
-      balance_mask: soc === null ? null : 0b1010,
-      balance_cell: null,
-      balance_min_start_delta_mv: 3,
-      no_battery: false,
-      discharge_ready: mode !== "fault",
-      charge_fet_on: mode !== "backup" && mode !== "fault",
-      discharge_fet_on: mode !== "fault",
-      precharge_fet_on: false,
-      issue_detail: null,
-      recovery_pending: false,
-      last_result: null,
-    },
+    input: inputFixture(mode === "backup"),
+    output: outputFixture(mode === "fault"),
+    charger: chargerFixture(mode === "backup", mode === "fault"),
+    charge_control: chargeControlFixture(mode === "backup"),
+    battery: batteryFixture(mode === "backup", mode === "fault", soc),
     thermal: {
       tmp_a_state: "ok",
       tmp_a_c: 39,
@@ -197,6 +132,105 @@ function status(
       last_error: null,
     },
     ...overrides,
+  };
+}
+
+function inputFixture(backup: boolean): UpsStatus["input"] {
+  const vbusMv = backup ? 0 : 19240;
+  const ibusMa = backup ? 0 : 1180;
+  return {
+    source: "dcin",
+    mains_present: !backup,
+    input_vbus_mv: vbusMv,
+    input_ibus_ma: ibusMa,
+    pre_tps_vin_mv: vbusMv,
+    vin_vbus_mv: vbusMv,
+    vin_iin_ma: ibusMa,
+    tps_total_iout_ma: backup ? 0 : 42,
+    tps_limit_threshold_ma: 100,
+    pressure_state: "headroom",
+    pressure_score_pct: 8,
+    pressure_reason: "none",
+    vin_baseline_mv: backup ? 0 : 19400,
+    vin_drop_mv: backup ? 0 : 120,
+  };
+}
+
+function outputFixture(fault: boolean): UpsStatus["output"] {
+  return {
+    requested: "both",
+    active: fault ? "none" : "both",
+    recoverable: fault ? "none" : "both",
+    gate_reason: fault ? "battery_protection" : "none",
+    out_a: {
+      state: fault ? "fault" : "ok",
+      enabled: !fault,
+      vbus_mv: fault ? 0 : 19020,
+      iout_ma: fault ? 0 : 430,
+    },
+    out_b: {
+      state: fault ? "hold" : "ok",
+      enabled: !fault,
+      vbus_mv: fault ? 0 : 19010,
+      iout_ma: fault ? 0 : 220,
+    },
+  };
+}
+
+function chargerFixture(backup: boolean, fault: boolean): UpsStatus["charger"] {
+  return {
+    state: backup ? "idle" : "ok",
+    allow_charge: !backup && !fault,
+    ichg_ma: backup ? 0 : 520,
+    ibat_ma: backup ? -260 : 510,
+    vbat_present: true,
+    policy_target_ichg_ma: backup ? 0 : 500,
+    limit_active: false,
+    limit_reason: "none",
+    limit_detail: "none",
+    limit_threshold_ma: 100,
+    detail_status: backup ? "WAIT" : "CHG500",
+  };
+}
+
+function chargeControlFixture(backup: boolean): UpsStatus["charge_control"] {
+  return {
+    mode: "auto",
+    manual_active: false,
+    takeover: false,
+    stop_inhibit: false,
+    last_stop_reason: null,
+    requested_power_path: "auto",
+    bound_power_path: backup ? null : "dcin",
+    start_state: "idle",
+    output_power_w10: backup ? 0 : 4,
+    power_telemetry_fresh: true,
+  };
+}
+
+function batteryFixture(backup: boolean, fault: boolean, soc: number | null): UpsStatus["battery"] {
+  const hasBattery = soc !== null;
+  return {
+    state: hasBattery && soc < 25 ? "warning" : "ok",
+    pack_mv: hasBattery ? 15260 : null,
+    current_ma: backup ? -380 : 180,
+    soc_pct: soc,
+    cell_mv: hasBattery ? [3812, 3817, 3809, 3822] : [null, null, null, null],
+    cell_delta_mv: hasBattery ? 13 : null,
+    balance_enabled: hasBattery,
+    balance_cfg_match: true,
+    balance_active: hasBattery,
+    balance_mask: hasBattery ? 0b1010 : null,
+    balance_cell: null,
+    balance_min_start_delta_mv: 3,
+    no_battery: false,
+    discharge_ready: !fault,
+    charge_fet_on: !backup && !fault,
+    discharge_fet_on: !fault,
+    precharge_fet_on: false,
+    issue_detail: null,
+    recovery_pending: false,
+    last_result: null,
   };
 }
 
@@ -214,16 +248,16 @@ function powerStatusVariant(
 ): UpsStatus {
   const vinDropMv = Math.max(0, vinBaselineMv - vinVbusMv);
   const limitActive = limitReason !== "none";
+  const inputMa = pressureInputCurrentMa(pressureState);
   return status("standby", 67, {
     input: {
       source: "dcin",
       mains_present: true,
       input_vbus_mv: vinVbusMv,
-      input_ibus_ma:
-        pressureState === "limited" ? 3280 : pressureState === "cooldown" ? 3020 : 1260,
+      input_ibus_ma: inputMa,
       pre_tps_vin_mv: vinVbusMv,
       vin_vbus_mv: vinVbusMv,
-      vin_iin_ma: pressureState === "limited" ? 3280 : pressureState === "cooldown" ? 3020 : 1260,
+      vin_iin_ma: inputMa,
       tps_total_iout_ma: tpsTotalIoutMa,
       tps_limit_threshold_ma: 100,
       pressure_state: pressureState,
@@ -241,16 +275,29 @@ function powerStatusVariant(
       policy_target_ichg_ma: policyTargetIchgMa,
       limit_active: limitActive,
       limit_reason: limitReason,
-      limit_detail:
-        limitReason === "pressure_tps_output_current"
-          ? "tps_output_current_over_limit"
-          : limitReason === "cooldown_retry_wait" && pressureReason === "tps_output_current"
-            ? "tps_output_current_cooldown"
-            : "none",
+      limit_detail: limitDetailFor(limitReason, pressureReason),
       limit_threshold_ma: 100,
       detail_status: detailStatus,
     },
   });
+}
+
+function pressureInputCurrentMa(
+  pressureState: NonNullable<UpsStatus["input"]["pressure_state"]>,
+): number {
+  if (pressureState === "limited") return 3280;
+  if (pressureState === "cooldown") return 3020;
+  return 1260;
+}
+
+function limitDetailFor(
+  limitReason: NonNullable<UpsStatus["charger"]["limit_reason"]>,
+  pressureReason: NonNullable<UpsStatus["input"]["pressure_reason"]>,
+): string {
+  if (limitReason === "pressure_tps_output_current") return "tps_output_current_over_limit";
+  if (limitReason === "cooldown_retry_wait" && pressureReason === "tps_output_current")
+    return "tps_output_current_cooldown";
+  return "none";
 }
 
 export const mockDefinitions: MockDefinition[] = [
@@ -481,7 +528,9 @@ const largeModes: Array<UpsStatus["mode"]> = [
   "off",
 ];
 
-const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) => {
+const largeMockDefinitions: MockDefinition[] = largeAliases.map(largeMockDefinition);
+
+function largeMockDefinition(alias: string, index: number): MockDefinition {
   const n = index + 1;
   const shortId = `l${String(n).padStart(5, "0")}`;
   const deviceId = `mains-aegis-${shortId}`;
@@ -518,13 +567,7 @@ const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) =
         last_error: isOffline ? "link_lost" : null,
       },
       battery: {
-        state: isFault
-          ? "fault"
-          : soc !== null && soc < 25
-            ? "warning"
-            : isOffline
-              ? "missing"
-              : "ok",
+        state: largeBatteryState(isFault, isOffline, soc),
         pack_mv: soc === null ? null : 15100 - index * 32,
         current_ma: mode === "backup" ? -320 : isOffline ? null : 160,
         soc_pct: soc,
@@ -537,7 +580,18 @@ const largeMockDefinitions: MockDefinition[] = largeAliases.map((alias, index) =
     }),
     connectionState: isOffline ? "offline" : isFault ? "error" : "online",
   };
-});
+}
+
+function largeBatteryState(
+  isFault: boolean,
+  isOffline: boolean,
+  soc: number | null,
+): UpsStatus["battery"]["state"] {
+  if (isFault) return "fault";
+  if (soc !== null && soc < 25) return "warning";
+  if (isOffline) return "missing";
+  return "ok";
+}
 
 export const mockTargets = mockDefinitions.map((definition) => definition.target);
 
@@ -690,11 +744,12 @@ export function makeMockRecord(target: DeviceTarget): DeviceRecord {
   return recordFromDefinition({ ...mock, target });
 }
 
-export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>): DeviceRecord {
-  const base = mockDefinitions[0];
+type MockSerialTimestamp = (seconds: number) => string;
+
+function usbSerialIdentity(base: MockDefinition, targetOverride?: Partial<DeviceTarget>): Identity {
   const deviceId = targetOverride?.deviceId ?? base.identity.device_id;
   const hostname = targetOverride?.deviceId ?? base.identity.hostname;
-  const identity: Identity = {
+  return {
     ...base.identity,
     device_id: deviceId,
     hostname,
@@ -718,7 +773,10 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       write_controls: true,
     },
   };
-  const target: DeviceTarget = {
+}
+
+function usbSerialTarget(identity: Identity, targetOverride?: Partial<DeviceTarget>): DeviceTarget {
+  return {
     deviceId: identity.device_id,
     baseUrl: "serial:mock-usb-cdc",
     alias: "USB demo CDC",
@@ -729,9 +787,10 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
     mock: true,
     ...targetOverride,
   };
-  const serialBase = Date.now() - 240_000;
-  const serialTimestamp = (seconds: number) => new Date(serialBase + seconds * 1000).toISOString();
-  const serialLogs: SerialLogEntry[] = [
+}
+
+function usbSerialLogs(serialTimestamp: MockSerialTimestamp): SerialLogEntry[] {
+  const logs: SerialLogEntry[] = [
     {
       id: "mock-usb-log-1",
       timestamp: serialTimestamp(3),
@@ -803,7 +862,7 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       message: "ignored legacy console line",
     },
   ];
-  serialLogs.push(
+  logs.push(
     ...Array.from({ length: 72 }, (_, index): SerialLogEntry => {
       const level = (["trace", "debug", "info", "debug", "warn", "trace"] as const)[index % 6];
       const target = (["status", "telemetry", "charger", "network", "wifi", "serial_rx"] as const)[
@@ -826,7 +885,11 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       };
     }),
   );
-  const serialTrace: SerialTraceEntry[] = [
+  return logs;
+}
+
+function usbSerialHandshakeTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEntry[] {
+  return [
     {
       id: "mock-usb-trace-1",
       timestamp: serialTimestamp(1),
@@ -885,6 +948,11 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       payload:
         '{"type":"status","request_id":"web-status-001","mode":"standby","battery":{"soc_pct":67},"output":{"active":"both"}}',
     },
+  ];
+}
+
+function usbSerialControlTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEntry[] {
+  return [
     {
       id: "mock-usb-trace-6",
       timestamp: serialTimestamp(22),
@@ -946,6 +1014,11 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       payload:
         '{"type":"response","request_id":"web-wifi-003","ok":true,"target":"wifi_config","ssid":"Lab-UPS"}',
     },
+  ];
+}
+
+function usbSerialTailTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEntry[] {
+  return [
     {
       id: "mock-usb-trace-11",
       timestamp: serialTimestamp(45),
@@ -1042,158 +1115,50 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       }),
     },
   ];
-  serialTrace.push(
-    ...Array.from({ length: 120 }, (_, index): SerialTraceEntry => {
-      const sample = index + 1;
-      const sequence = sample + 16;
-      const timestamp = serialTimestamp(90 + index);
-      const requestId = `web-stream-${String(sample).padStart(3, "0")}`;
-      switch (index % 8) {
-        case 0:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "frame",
-            frameType: "status",
-            requestId,
-            target: null,
-            summary: `status stream sample ${sample}`,
-            payload: JSON.stringify({
-              type: "status",
-              request_id: requestId,
-              mode: "standby",
-              battery: { soc_pct: 67 - (index % 4) },
-              output: {
-                active: "both",
-                out_a_mv: 12040 + (index % 18),
-                out_a_ma: 18 + (index % 9),
-              },
-            }),
-          };
-        case 1:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "frame",
-            frameType: "log",
-            requestId: null,
-            target: "telemetry",
-            summary: `telemetry log sample ${sample}`,
-            payload: JSON.stringify({
-              type: "log",
-              level: index % 16 === 1 ? "warn" : "debug",
-              target: "telemetry",
-              message: `out_a=${12040 + (index % 18)}mV current=${18 + (index % 9)}mA`,
-            }),
-          };
-        case 2:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "raw",
-            frameType: null,
-            requestId: null,
-            target: null,
-            summary: "raw CDC telemetry line",
-            payload: `[INFO ] telemetry sample=${sample} ch=out_a vbus_mv=${12040 + (index % 18)} current_ma=${18 + (index % 9)}`,
-          };
-        case 3:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "tx",
-            kind: "frame",
-            frameType: "request",
-            requestId,
-            target: "status",
-            summary: `poll status request ${sample}`,
-            payload: JSON.stringify({
-              type: "request",
-              request_id: requestId,
-              target: "status.get",
-            }),
-          };
-        case 4:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "frame",
-            frameType: "response",
-            requestId,
-            target: "status",
-            summary: `poll status response ${sample}`,
-            payload: JSON.stringify({
-              type: "response",
-              request_id: requestId,
-              ok: true,
-              target: "status.get",
-            }),
-          };
-        case 5:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "ignored",
-            frameType: null,
-            requestId: null,
-            target: null,
-            summary: "ignored legacy console line",
-            payload: `rst:0x1 boot:0x13 legacy diagnostic sample=${sample}`,
-          };
-        case 6:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "tx",
-            kind: "frame",
-            frameType: "request",
-            requestId,
-            target: "settings",
-            summary: `settings update request ${sample}`,
-            payload: JSON.stringify({
-              type: "request",
-              request_id: requestId,
-              op: "set_log_level",
-              display: { log_level: sample % 3 === 0 ? "trace" : "debug" },
-            }),
-          };
-        default:
-          return {
-            id: `mock-usb-trace-generated-${sequence}`,
-            timestamp,
-            direction: "rx",
-            kind: "frame",
-            frameType: index % 24 === 7 ? "error" : "response",
-            requestId,
-            target: "settings",
-            summary:
-              index % 24 === 7
-                ? `settings validation warning ${sample}`
-                : `settings update accepted ${sample}`,
-            payload: JSON.stringify(
-              index % 24 === 7
-                ? {
-                    type: "error",
-                    request_id: requestId,
-                    code: "demo_validation",
-                    message: "demo warning sample",
-                  }
-                : {
-                    type: "response",
-                    request_id: requestId,
-                    ok: true,
-                    result: { log_level: sample % 3 === 0 ? "trace" : "debug" },
-                  },
-            ),
-          };
-      }
-    }),
+}
+
+function usbSerialGeneratedTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEntry[] {
+  return Array.from(
+    { length: 120 },
+    (_, index): SerialTraceEntry =>
+      usbSerialGeneratedTraceEntry({
+        index,
+        sample: index + 1,
+        sequence: index + 17,
+        timestamp: serialTimestamp(90 + index),
+        requestId: `web-stream-${String(index + 1).padStart(3, "0")}`,
+      }),
   );
+}
+
+function usbSerialGeneratedTraceEntry(context: MockSerialTraceContext): SerialTraceEntry {
+  switch (context.index % 8) {
+    case 0:
+      return usbSerialStatusSampleTrace(context);
+    case 1:
+      return usbSerialTelemetryLogTrace(context);
+    case 2:
+      return usbSerialRawTelemetryTrace(context);
+    case 3:
+      return usbSerialStatusPollRequestTrace(context);
+    case 4:
+      return usbSerialStatusPollResponseTrace(context);
+    case 5:
+      return usbSerialIgnoredConsoleTrace(context);
+    case 6:
+      return usbSerialSettingsRequestTrace(context);
+    default:
+      return usbSerialSettingsResponseTrace(context);
+  }
+}
+
+export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>): DeviceRecord {
+  const base = mockDefinitions[0];
+  const identity = usbSerialIdentity(base, targetOverride);
+  const target = usbSerialTarget(identity, targetOverride);
+  const serialBase = Date.now() - 240_000;
+  const serialTimestamp: MockSerialTimestamp = (seconds) =>
+    new Date(serialBase + seconds * 1000).toISOString();
   return {
     target,
     identity,
@@ -1215,8 +1180,13 @@ export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>):
       connected: true,
       source: "mock",
       protocol: "mains-aegis.cdc.v1",
-      logs: serialLogs,
-      trace: serialTrace,
+      logs: usbSerialLogs(serialTimestamp),
+      trace: [
+        ...usbSerialHandshakeTrace(serialTimestamp),
+        ...usbSerialControlTrace(serialTimestamp),
+        ...usbSerialTailTrace(serialTimestamp),
+        ...usbSerialGeneratedTrace(serialTimestamp),
+      ],
     },
   };
 }

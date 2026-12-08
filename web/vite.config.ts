@@ -305,49 +305,58 @@ async function makeFirmwareRecord(
       if (strictFiles) return null;
       continue;
     }
-    const source = await resolveArtifactFile(sourceRoot, file);
-    const stats = source ? await safeStat(source) : null;
-    if (!source || !stats?.isFile()) {
+    const entry = await resolveFirmwareFileEntry(artifactId, file, sourceRoot);
+    if (!entry) {
       if (strictFiles) return null;
       continue;
     }
-    const resolvedSource = source;
-    if (stats.size !== file.size || (await sha256File(resolvedSource)) !== file.sha256) {
-      if (strictFiles) return null;
-      continue;
-    }
-
-    const browserPath = `${artifactId}/${basename(resolvedSource)}`;
-    const browserFile: FirmwareArtifactFile = {
-      kind: file.kind,
-      path: browserPath,
-      sha256: file.sha256,
-      size: file.size,
-    };
-    if (typeof file.flash_address === "number") browserFile.flash_address = file.flash_address;
-    files.push(browserFile);
-    fileRoutes.set(browserPath, resolvedSource);
-
-    const devdFile: FirmwareArtifactFile = { ...browserFile, path: resolvedSource };
-    devdFiles.push(devdFile);
+    files.push(entry.browserFile);
+    fileRoutes.set(entry.browserFile.path, entry.source);
+    devdFiles.push({ ...entry.browserFile, path: entry.source });
   }
 
   const artifact: FirmwareArtifact = {
     ...raw,
-    defmt: {
-      ...raw.defmt,
-      elf_sha256: files.find((file) => file.kind === "elf")?.sha256 ?? raw.defmt.elf_sha256 ?? null,
-      metadata_sha256:
-        files.find((file) => file.kind === "defmt_metadata")?.sha256 ??
-        raw.defmt.metadata_sha256 ??
-        null,
-    },
+    defmt: resolveDefmtHashes(raw, files),
     files,
   };
   if (devdFiles.length > 0) {
     artifact.devd_manifest_path = await writeDevdManifest({ ...artifact, files: devdFiles });
   }
   return { artifact, fileRoutes, priority };
+}
+
+async function resolveFirmwareFileEntry(
+  artifactId: string,
+  file: FirmwareArtifactFile,
+  sourceRoot: string | null,
+): Promise<{ browserFile: FirmwareArtifactFile; source: string } | null> {
+  const source = await resolveArtifactFile(sourceRoot, file);
+  const stats = source ? await safeStat(source) : null;
+  if (!source || !stats?.isFile()) return null;
+  if (stats.size !== file.size || (await sha256File(source)) !== file.sha256) return null;
+  const browserFile: FirmwareArtifactFile = {
+    kind: file.kind,
+    path: `${artifactId}/${basename(source)}`,
+    sha256: file.sha256,
+    size: file.size,
+  };
+  if (typeof file.flash_address === "number") browserFile.flash_address = file.flash_address;
+  return { browserFile, source };
+}
+
+function resolveDefmtHashes(raw: FirmwareArtifact, files: FirmwareArtifactFile[]) {
+  const elfSha256 =
+    files.find((file) => file.kind === "elf")?.sha256 ?? raw.defmt.elf_sha256 ?? null;
+  const metadataSha256 =
+    files.find((file) => file.kind === "defmt_metadata")?.sha256 ??
+    raw.defmt.metadata_sha256 ??
+    null;
+  return {
+    ...raw.defmt,
+    elf_sha256: elfSha256,
+    metadata_sha256: metadataSha256,
+  };
 }
 
 function makeObservedFirmwareRecord(identity: {

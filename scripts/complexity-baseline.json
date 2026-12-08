@@ -1,21 +1,10 @@
 {
   "noExcessiveCognitiveComplexity": {
-    "web/src/api/client.ts": 3,
     "web/src/app/App.tsx": 10,
-    "web/src/app/firmware-page.tsx": 1,
-    "web/src/device-registry/DeviceRegistry.tsx": 20,
-    "web/src/fixtures/mockDevices.ts": 2,
-    "web/src/pwa/PwaUpdatePrompt.tsx": 1,
-    "web/vite.config.ts": 1
+    "web/src/device-registry/DeviceRegistry.tsx": 20
   },
   "noExcessiveLinesPerFunction": {
-    "web/src/api/client.ts": 1,
-    "web/src/app/App.test.ts": 1,
     "web/src/app/App.tsx": 4,
-    "web/src/app/connectDiscovery.test.ts": 1,
-    "web/src/app/firmware-page.tsx": 1,
-    "web/src/device-registry/DeviceRegistry.test.ts": 1,
-    "web/src/device-registry/DeviceRegistry.tsx": 7,
-    "web/src/fixtures/mockDevices.ts": 1
+    "web/src/device-registry/DeviceRegistry.tsx": 7
   }
 }

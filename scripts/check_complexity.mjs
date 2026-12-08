@@ -22,8 +22,8 @@ const report = JSON.parse(raw);
 
 const counts = new Map();
 for (const diagnostic of report.diagnostics ?? []) {
-  if (diagnostic.severity !== "warning") continue;
   const rule = diagnostic.category.split("/").pop();
+  if (!RULES.some((enabled) => enabled.endsWith(rule))) continue;
   const key = `${rule}\u0000${diagnostic.location.path}`;
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
