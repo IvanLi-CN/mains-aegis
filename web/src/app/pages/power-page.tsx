@@ -106,8 +106,10 @@ function PowerFlow({
           <Fragment key={stage.label}>
             {index > 0 ? (
               <div className={`power-flow-edge${edges[index - 1]?.broken ? " is-broken" : ""}`}>
-                <ChevronRight size={16} aria-hidden="true" />
-                <span className="power-flow-sub">{edges[index - 1]?.value}</span>
+                <div className="power-flow-edge-body">
+                  <ChevronRight size={16} aria-hidden="true" />
+                  <span className="power-flow-sub">{edges[index - 1]?.value}</span>
+                </div>
               </div>
             ) : null}
             <PowerFlowCell stage={stage} />

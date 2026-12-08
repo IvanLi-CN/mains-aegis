@@ -2535,6 +2535,10 @@ textarea::placeholder {
   display: grid;
   align-items: stretch;
   border-block-start: 1px solid var(--color-hairline);
+  --power-flow-reading-size: clamp(26px, 2.4vw, 36px);
+  --power-flow-pad-block: 22px;
+  --power-flow-label-line: 13px;
+  --power-flow-row-gap: 6px;
 }
 
 .power-flow.is-serial {
@@ -2550,7 +2554,7 @@ textarea::placeholder {
 .power-flow-stage {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: var(--power-flow-row-gap);
   min-width: 0;
   padding: 22px 24px;
 }
@@ -2559,6 +2563,7 @@ textarea::placeholder {
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: var(--power-flow-label-line);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -2568,7 +2573,7 @@ textarea::placeholder {
   align-items: baseline;
   gap: 6px;
   font-family: var(--font-display);
-  font-size: clamp(26px, 2.4vw, 36px);
+  font-size: var(--power-flow-reading-size);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -2628,16 +2633,33 @@ textarea::placeholder {
   background: color-mix(in oklch, var(--color-ink) 9%, var(--color-canvas));
 }
 
-/* The boundary between stages: the quantity crossing it, on a divider. */
+/* The boundary between stages: the quantity crossing it, on a divider.
+ * The connector reads with the value row, not with the whole cell, so it is
+ * pinned to the reading line rather than centred in the stage height. */
 .power-flow-edge {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 6px;
+  position: relative;
+  display: block;
   width: 150px;
   border-inline: 1px solid var(--color-hairline);
   color: var(--color-muted);
   text-align: center;
+}
+
+.power-flow-edge-body {
+  position: absolute;
+  top: calc(
+    var(--power-flow-pad-block) +
+    var(--power-flow-label-line) +
+    var(--power-flow-row-gap) +
+    var(--power-flow-reading-size) /
+    2
+  );
+  left: 50%;
+  width: max-content;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  transform: translate(-50%, -50%);
 }
 
 /* The connector carries a primary reading, so its arrow and crossing
@@ -2663,6 +2685,7 @@ textarea::placeholder {
 
 /* One input feeding parallel outputs. */
 .power-flow-branches {
+  --power-flow-reading-size: clamp(26px, 2.4vw, 36px);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border-bottom: 1px solid var(--color-hairline);
@@ -2724,6 +2747,8 @@ textarea::placeholder {
   }
 
   .power-flow-edge {
+    position: static;
+    display: grid;
     grid-auto-flow: column;
     align-items: center;
     justify-content: space-between;
@@ -2732,6 +2757,10 @@ textarea::placeholder {
     padding: 10px 24px;
     border-inline: 0;
     border-block: 1px solid var(--color-hairline);
+  }
+
+  .power-flow-edge-body {
+    display: contents;
   }
 
   .power-flow-edge svg {
