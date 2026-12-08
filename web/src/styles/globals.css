@@ -112,7 +112,7 @@ a {
 }
 
 .demo-control-drag-handle:hover {
-  border-color: color-mix(in oklch, var(--color-primary) 28%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-primary) 28%, var(--color-hairline));
   color: var(--color-primary-strong);
 }
 
@@ -175,7 +175,7 @@ a {
   justify-content: space-between;
   gap: 20px;
   border-bottom: 1px solid var(--color-hairline);
-  background: color-mix(in oklch, var(--color-canvas) 92%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-canvas) 92%, var(--color-panel));
   padding: 12px 28px;
 }
 
@@ -317,12 +317,12 @@ a {
 }
 
 .device-data-context.tone-warning {
-  border-color: color-mix(in oklch, var(--color-warning) 38%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-warning) 38%, var(--color-hairline));
 }
 
 .device-data-context.tone-critical,
 .device-data-context.tone-offline {
-  border-color: color-mix(in oklch, var(--color-status-critical) 42%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-status-critical) 42%, var(--color-hairline));
 }
 
 .tone-critical strong {
@@ -495,7 +495,7 @@ a {
   gap: 12px;
   flex: 1 1 auto;
   min-width: 0;
-  border: 1px solid color-mix(in oklch, var(--color-ink) 12%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-ink) 12%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   padding: 16px;
@@ -503,7 +503,7 @@ a {
 }
 
 .fleet-card-body:hover {
-  border-color: color-mix(in oklch, var(--color-ink) 26%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-ink) 26%, var(--color-hairline));
 }
 
 .fleet-card-head {
@@ -715,7 +715,7 @@ textarea::placeholder {
 }
 
 .severity-badge.severity-source {
-  background: color-mix(in oklch, var(--color-primary-strong) 16%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary-strong) 16%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
@@ -792,8 +792,8 @@ textarea::placeholder {
 }
 
 .secondary-button.danger-action {
-  border-color: color-mix(in oklch, var(--color-warning) 56%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-warning) 56%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-warning) 11%, var(--color-panel));
   color: var(--color-severity-warning-text);
   font-weight: 650;
 }
@@ -825,7 +825,7 @@ textarea::placeholder {
   align-items: center;
   gap: 10px;
   width: min(560px, calc(100vw - 32px));
-  border: 1px solid color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 30%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   color: var(--color-ink);
@@ -841,8 +841,8 @@ textarea::placeholder {
 }
 
 .pwa-update-prompt.is-error {
-  border-color: color-mix(in oklch, var(--color-critical) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 7%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-critical) 42%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-critical) 7%, var(--color-panel));
 }
 
 .pwa-update-icon {
@@ -851,12 +851,12 @@ textarea::placeholder {
   height: 34px;
   place-items: center;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-primary) 10%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
 .pwa-update-prompt.is-error .pwa-update-icon {
-  background: color-mix(in oklch, var(--color-critical) 11%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-critical) 11%, var(--color-panel));
   color: var(--color-critical);
 }
 
@@ -957,7 +957,7 @@ textarea::placeholder {
   align-items: center;
   gap: 10px;
   width: min(560px, calc(100vw - 32px));
-  border: 1px solid color-mix(in oklch, var(--color-primary) 30%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 30%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   color: var(--color-ink);
@@ -978,7 +978,7 @@ textarea::placeholder {
   height: 34px;
   place-items: center;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-primary) 10%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary) 10%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
@@ -1538,12 +1538,12 @@ textarea::placeholder {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: 14px;
-  border: 1px solid color-mix(in oklch, var(--color-primary) 28%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 28%, var(--color-hairline));
   border-radius: var(--radius-popover);
   background: linear-gradient(
     90deg,
-    color-mix(in oklch, var(--color-severity-ok-surface) 72%, var(--color-panel)) 0%,
-    color-mix(in oklch, var(--color-panel) 96%, var(--color-primary) 4%) 100%
+    color-mix(in oklab, var(--color-severity-ok-surface) 72%, var(--color-panel)) 0%,
+    color-mix(in oklab, var(--color-panel) 96%, var(--color-primary) 4%) 100%
   );
   box-shadow: 0 12px 28px oklch(22% 0.012 250 / 0.08);
   padding: 14px 16px;
@@ -1556,7 +1556,7 @@ textarea::placeholder {
   height: 38px;
   margin-top: 1px;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-primary) 14%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary) 14%, var(--color-panel));
   color: var(--color-primary);
 }
 
@@ -1619,7 +1619,7 @@ textarea::placeholder {
   display: grid;
   width: min(320px, calc(100vw - 48px));
   gap: 5px;
-  border: 1px solid color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 24%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-popover);
@@ -1640,9 +1640,9 @@ textarea::placeholder {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  border: 1px solid color-mix(in oklch, var(--color-primary) 16%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 16%, var(--color-hairline));
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-panel) 90%, var(--color-primary) 5%);
+  background: color-mix(in oklab, var(--color-panel) 90%, var(--color-primary) 5%);
   padding: 6px 10px;
 }
 
@@ -1885,7 +1885,7 @@ textarea::placeholder {
   gap: 10px;
   width: min(340px, 42vw);
   transform: translateY(-50%);
-  border: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-severity-warning-surface);
   color: var(--color-ink);
@@ -1905,7 +1905,7 @@ textarea::placeholder {
   gap: 10px;
   width: min(340px, 42vw);
   transform: translateY(-50%);
-  border: 1px solid color-mix(in oklch, var(--color-success) 38%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-success) 38%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: oklch(98.5% 0.017 154);
   color: var(--color-ink);
@@ -1916,16 +1916,16 @@ textarea::placeholder {
 }
 
 .wifi-progress-callout.is-error {
-  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
   background: var(--color-severity-warning-surface);
 }
 
 .wifi-progress-callout .connection-callout-anchor {
-  border-color: color-mix(in oklch, var(--color-success) 38%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-success) 38%, var(--color-hairline));
 }
 
 .wifi-progress-callout.is-error .connection-callout-anchor {
-  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-color: color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
 }
 
 .wifi-progress-callout svg {
@@ -1962,7 +1962,7 @@ textarea::placeholder {
   margin-top: 8px;
   overflow-wrap: anywhere;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 10%, var(--color-panel));
   color: var(--color-severity-warning-text);
   padding: 4px 7px;
   font-family: var(--font-mono);
@@ -1997,7 +1997,7 @@ textarea::placeholder {
   width: fit-content;
   margin-top: 8px;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-warning) 16%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 16%, var(--color-panel));
   color: var(--color-severity-warning-text);
   padding: 3px 6px;
   font-family: var(--font-mono);
@@ -2011,8 +2011,8 @@ textarea::placeholder {
   width: 10px;
   height: 10px;
   transform: translateY(-50%) rotate(45deg);
-  border-bottom: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
-  border-left: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border-bottom: 1px solid color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
+  border-left: 1px solid color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
   background: inherit;
 }
 
@@ -2338,7 +2338,7 @@ textarea::placeholder {
 }
 
 .transport-badge.adapter {
-  background: color-mix(in oklch, var(--color-warning) 18%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 18%, var(--color-panel));
   color: color-mix(in oklch, var(--color-warning) 78%, var(--color-ink));
 }
 
@@ -2549,7 +2549,7 @@ textarea::placeholder {
   display: block;
   width: min(220px, 100%);
   margin: 4px 0 0;
-  background: color-mix(in oklch, var(--color-ink) 9%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 9%, var(--color-canvas));
 }
 
 /* The boundary between stages: the quantity crossing it, on a divider.
@@ -3012,7 +3012,7 @@ textarea::placeholder {
   position: relative;
   height: 8px;
   border-radius: var(--radius-pill);
-  background: color-mix(in oklch, var(--color-ink) 9%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 9%, var(--color-canvas));
 }
 
 .power-meter-fill {
@@ -3062,7 +3062,7 @@ textarea::placeholder {
   position: relative;
   height: 10px;
   border-radius: var(--radius-pill);
-  background: color-mix(in oklch, var(--color-ink) 9%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 9%, var(--color-canvas));
 }
 
 .power-scale-fill {
@@ -3070,7 +3070,7 @@ textarea::placeholder {
   inset-block: 0;
   inset-inline-start: 0;
   border-radius: var(--radius-pill);
-  background: color-mix(in oklch, var(--color-primary) 55%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary) 55%, var(--color-panel));
 }
 
 .power-scale-marker {
@@ -3271,7 +3271,7 @@ textarea::placeholder {
   overflow: hidden;
   height: 10px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-canvas) 68%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-canvas) 68%, var(--color-panel));
   margin-bottom: 8px;
 }
 
@@ -3284,19 +3284,19 @@ textarea::placeholder {
 }
 
 .power-pressure-fill-ok {
-  background: color-mix(in oklch, var(--color-ok) 72%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-ok) 72%, var(--color-panel));
 }
 
 .power-pressure-fill-warning {
-  background: color-mix(in oklch, var(--color-warning) 78%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 78%, var(--color-panel));
 }
 
 .power-pressure-fill-critical {
-  background: color-mix(in oklch, var(--color-critical) 84%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-critical) 84%, var(--color-panel));
 }
 
 .power-pressure-fill-info {
-  background: color-mix(in oklch, var(--color-blue) 74%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-blue) 74%, var(--color-panel));
 }
 
 .metric-line {
@@ -3583,7 +3583,7 @@ textarea::placeholder {
   grid-template-columns: 74px 52px minmax(72px, 0.35fr) minmax(0, 1fr);
   gap: 10px;
   align-items: baseline;
-  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--color-code-text) 12%, transparent);
   padding: 8px 10px;
   color: var(--color-code-text);
   font-family: var(--font-mono);
@@ -3680,7 +3680,7 @@ textarea::placeholder {
 .trace-help-trigger:hover,
 .trace-help-trigger:focus-visible {
   color: var(--color-primary-strong);
-  background: color-mix(in oklch, var(--color-panel) 84%, var(--color-green) 16%);
+  background: color-mix(in oklab, var(--color-panel) 84%, var(--color-green) 16%);
 }
 
 .trace-help-popover {
@@ -3691,7 +3691,7 @@ textarea::placeholder {
   display: grid;
   width: min(340px, calc(100vw - 48px));
   gap: 5px;
-  border: 1px solid color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-primary) 24%, var(--color-hairline));
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-popover);
@@ -3745,7 +3745,7 @@ textarea::placeholder {
   min-height: var(--control-height);
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-pill);
-  background: color-mix(in oklch, var(--color-panel) 88%, var(--color-green) 12%);
+  background: color-mix(in oklab, var(--color-panel) 88%, var(--color-green) 12%);
   color: var(--color-primary-strong);
   padding: 0 14px;
   font-size: 12px;
@@ -3758,8 +3758,8 @@ textarea::placeholder {
 }
 
 .trace-live-button:hover {
-  border-color: color-mix(in oklch, var(--color-primary) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-panel) 80%, var(--color-green) 20%);
+  border-color: color-mix(in oklab, var(--color-primary) 42%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-panel) 80%, var(--color-green) 20%);
 }
 
 .trace-live-button.is-following {
@@ -4010,7 +4010,7 @@ textarea::placeholder {
   outline: 0;
   box-shadow:
     0 0 0 2px var(--color-panel),
-    0 0 0 4px color-mix(in oklch, var(--color-primary) 42%, transparent);
+    0 0 0 4px color-mix(in oklab, var(--color-primary) 42%, transparent);
 }
 
 .ui-button-default {
@@ -4031,7 +4031,7 @@ textarea::placeholder {
 .ui-button-secondary:hover,
 .ui-button-outline:hover,
 .ui-button-ghost:hover {
-  background: color-mix(in oklch, var(--color-panel) 88%, var(--color-primary));
+  background: color-mix(in oklab, var(--color-panel) 88%, var(--color-primary));
 }
 
 .ui-button-ghost {
@@ -4085,26 +4085,26 @@ textarea::placeholder {
 }
 
 .ui-badge-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 22%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 16%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-ok) 22%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-ok) 16%, var(--color-panel));
   color: color-mix(in oklch, var(--color-ok) 78%, var(--color-ink));
 }
 
 .ui-badge-info {
-  border-color: color-mix(in oklch, var(--color-blue) 22%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-blue) 14%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-blue) 22%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-blue) 14%, var(--color-panel));
   color: color-mix(in oklch, var(--color-blue) 78%, var(--color-ink));
 }
 
 .ui-badge-warning {
-  border-color: color-mix(in oklch, var(--color-warning) 24%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 15%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-warning) 24%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-warning) 15%, var(--color-panel));
   color: color-mix(in oklch, var(--color-warning) 78%, var(--color-ink));
 }
 
 .ui-badge-current {
-  border-color: color-mix(in oklch, var(--color-primary) 24%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-primary) 12%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-primary) 24%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
@@ -4163,7 +4163,7 @@ textarea::placeholder {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-muted) 18%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-muted) 18%, var(--color-panel));
 }
 
 .ui-progress-indicator {
@@ -4194,7 +4194,7 @@ textarea::placeholder {
   outline: 0;
   box-shadow:
     0 0 0 2px var(--color-panel),
-    0 0 0 4px color-mix(in oklch, var(--color-primary) 42%, transparent);
+    0 0 0 4px color-mix(in oklab, var(--color-primary) 42%, transparent);
 }
 
 .ui-checkbox[data-state="checked"] {
@@ -4360,7 +4360,7 @@ textarea::placeholder {
 }
 
 .trace-mode-tabs .is-active {
-  background: color-mix(in oklch, var(--color-primary) 12%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-panel));
   color: var(--color-primary-strong);
 }
 
@@ -4400,7 +4400,7 @@ textarea::placeholder {
   column-gap: 8px;
   row-gap: 6px;
   align-items: baseline;
-  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--color-code-text) 12%, transparent);
   padding: 7px 10px 8px;
   color: var(--color-code-text);
   font-family: var(--font-mono);
@@ -4414,7 +4414,7 @@ textarea::placeholder {
 
 .trace-compare-group {
   display: grid;
-  border-bottom: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--color-code-text) 12%, transparent);
 }
 
 .trace-compare-group:last-child {
@@ -4474,7 +4474,7 @@ textarea::placeholder {
 
 .trace-row mark {
   border-radius: 4px;
-  background: color-mix(in oklch, var(--color-warning) 72%, transparent);
+  background: color-mix(in oklab, var(--color-warning) 72%, transparent);
   color: var(--color-code-surface);
   padding: 0 2px;
 }
@@ -4485,7 +4485,7 @@ textarea::placeholder {
   overflow: auto;
   max-height: 180px;
   margin: 0;
-  border-top: 1px solid color-mix(in oklch, var(--color-code-text) 10%, transparent);
+  border-top: 1px solid color-mix(in oklab, var(--color-code-text) 10%, transparent);
   padding-top: 7px;
 }
 
@@ -4517,7 +4517,7 @@ textarea::placeholder {
   gap: 6px;
   align-items: baseline;
   min-width: 0;
-  border: 1px solid color-mix(in oklch, var(--color-code-text) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--color-code-text) 12%, transparent);
   border-radius: 4px;
   background: color-mix(in oklch, var(--color-code-surface) 86%, var(--color-green) 14%);
   padding: 4px 6px;
@@ -4666,8 +4666,8 @@ textarea::placeholder {
 }
 
 .firmware-version-card.is-current {
-  border-color: color-mix(in oklch, var(--color-primary) 28%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-panel) 88%, var(--color-primary));
+  border-color: color-mix(in oklab, var(--color-primary) 28%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-panel) 88%, var(--color-primary));
 }
 
 .firmware-version-card-content {
@@ -4821,7 +4821,7 @@ textarea::placeholder {
   min-width: 0;
   border: 1px solid var(--color-hairline);
   border-radius: 8px;
-  background: color-mix(in oklch, var(--color-panel) 92%, var(--color-primary));
+  background: color-mix(in oklab, var(--color-panel) 92%, var(--color-primary));
   padding: 8px 10px;
 }
 
@@ -5025,7 +5025,7 @@ textarea::placeholder {
   gap: 10px;
   border: 1px dashed var(--color-hairline);
   border-radius: var(--radius-popover);
-  background: color-mix(in oklch, var(--color-panel) 88%, var(--color-primary));
+  background: color-mix(in oklab, var(--color-panel) 88%, var(--color-primary));
   padding: 10px;
   color: var(--color-muted);
   font-size: 13px;
@@ -5137,12 +5137,12 @@ textarea::placeholder {
 
 .firmware-log-actions .ui-button {
   min-height: 28px;
-  border-color: color-mix(in oklch, var(--color-code-text) 18%, transparent);
+  border-color: color-mix(in oklab, var(--color-code-text) 18%, transparent);
   color: var(--color-code-text);
 }
 
 .firmware-log-actions .ui-button:hover {
-  background: color-mix(in oklch, var(--color-code-text) 10%, transparent);
+  background: color-mix(in oklab, var(--color-code-text) 10%, transparent);
 }
 
 .firmware-log-lines {
@@ -5640,7 +5640,7 @@ textarea::placeholder {
     z-index: 16;
     grid-template-columns: 1fr;
     gap: 8px;
-    border: 1px solid color-mix(in oklch, var(--color-primary) 42%, var(--color-hairline));
+    border: 1px solid color-mix(in oklab, var(--color-primary) 42%, var(--color-hairline));
     border-radius: var(--radius-card);
     padding: 10px;
     background: var(--color-panel);
@@ -5909,10 +5909,10 @@ textarea::placeholder {
 }
 
 .severity-chip {
-  border: 1px solid color-mix(in oklch, currentColor 42%, transparent);
+  border: 1px solid color-mix(in oklab, currentColor 42%, transparent);
   border-radius: var(--radius-pill);
   padding: 2px 9px;
-  background: color-mix(in oklch, currentColor 10%, transparent);
+  background: color-mix(in oklab, currentColor 10%, transparent);
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -6188,7 +6188,7 @@ textarea::placeholder {
   color: var(--color-ink);
   font-size: 13px;
   text-decoration: underline;
-  text-decoration-color: color-mix(in oklch, var(--color-ink) 26%, transparent);
+  text-decoration-color: color-mix(in oklab, var(--color-ink) 26%, transparent);
   text-underline-offset: 3px;
 }
 
@@ -6273,9 +6273,9 @@ textarea::placeholder {
   display: flex;
   gap: 14px;
   padding: 16px 18px;
-  border: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
+  border: 1px solid color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-warning) 8%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 8%, var(--color-panel));
 }
 
 .battery-issue-banner > svg {
@@ -6303,7 +6303,7 @@ textarea::placeholder {
 
 .battery-issue-banner-head code {
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-warning) 14%, var(--color-panel));
+  background: color-mix(in oklab, var(--color-warning) 14%, var(--color-panel));
   color: var(--color-severity-warning-text);
   padding: 2px 8px;
   font-family: var(--font-mono);
@@ -6374,20 +6374,20 @@ textarea::placeholder {
 }
 
 .battery-state-chip.tone-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 12%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-ok) 42%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-ok) 12%, var(--color-panel));
   color: var(--color-ok);
 }
 
 .battery-state-chip.tone-warning {
-  border-color: color-mix(in oklch, var(--color-warning) 46%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 11%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-warning) 46%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-warning) 11%, var(--color-panel));
   color: var(--color-severity-warning-text);
 }
 
 .battery-state-chip.tone-critical {
-  border-color: color-mix(in oklch, var(--color-critical) 46%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-critical) 46%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-critical) 10%, var(--color-panel));
   color: var(--color-critical);
 }
 
@@ -6399,7 +6399,7 @@ textarea::placeholder {
 .battery-soc-track {
   height: 10px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-ink) 8%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 8%, var(--color-canvas));
   overflow: hidden;
 }
 
@@ -6462,7 +6462,7 @@ textarea::placeholder {
 .battery-chip {
   border: 1px solid var(--color-hairline);
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-panel) 92%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-panel) 92%, var(--color-canvas));
   padding: 4px 10px;
   color: var(--color-muted);
   font-size: 12px;
@@ -6470,20 +6470,20 @@ textarea::placeholder {
 }
 
 .battery-chip.tone-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 38%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-ok) 38%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-ok) 10%, var(--color-panel));
   color: var(--color-ok);
 }
 
 .battery-chip.tone-warning {
-  border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-warning) 42%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-warning) 10%, var(--color-panel));
   color: var(--color-severity-warning-text);
 }
 
 .battery-chip.tone-critical {
-  border-color: color-mix(in oklch, var(--color-critical) 42%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 9%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-critical) 42%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-critical) 9%, var(--color-panel));
   color: var(--color-critical);
 }
 
@@ -6546,21 +6546,21 @@ textarea::placeholder {
 }
 
 .battery-delta.tone-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 40%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-ok) 40%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-ok) 10%, var(--color-panel));
   color: var(--color-ok);
 }
 
 .battery-delta.tone-watch,
 .battery-delta.tone-warning {
-  border-color: color-mix(in oklch, var(--color-warning) 44%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-warning) 44%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-warning) 10%, var(--color-panel));
   color: var(--color-severity-warning-text);
 }
 
 .battery-delta.tone-critical {
-  border-color: color-mix(in oklch, var(--color-critical) 44%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-critical) 9%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-critical) 44%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-critical) 9%, var(--color-panel));
   color: var(--color-critical);
 }
 
@@ -6587,8 +6587,8 @@ textarea::placeholder {
 
 .battery-cell-name em {
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-status-info) 16%, var(--color-panel));
-  color: var(--color-status-info);
+  background: color-mix(in oklab, var(--color-warning) 16%, var(--color-panel));
+  color: var(--color-severity-warning-text);
   padding: 1px 5px;
   font-size: 10px;
   font-style: normal;
@@ -6599,7 +6599,7 @@ textarea::placeholder {
   display: flex;
   height: 8px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--color-ink) 7%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 7%, var(--color-canvas));
   box-shadow: inset 0 0 0 1px var(--color-hairline);
   overflow: hidden;
 }
@@ -6613,16 +6613,16 @@ textarea::placeholder {
 .battery-cell-over {
   display: block;
   height: 100%;
-  background: var(--color-offline);
+  background: var(--color-cell-idle);
   box-shadow: -1px 0 0 var(--color-ink);
 }
 
 .battery-cell-over.tone-steady {
-  background: var(--color-ok);
+  background: var(--color-cell-steady);
 }
 
 .battery-cell-over.tone-balancing {
-  background: var(--color-status-info);
+  background: var(--color-cell-balancing);
 }
 
 .battery-cell-value {
@@ -6658,7 +6658,7 @@ textarea::placeholder {
   gap: 12px;
   padding: 14px;
   border-radius: var(--radius-card);
-  background: color-mix(in oklch, var(--color-ink) 3%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-ink) 3%, var(--color-canvas));
   color: var(--color-muted);
 }
 
@@ -6703,7 +6703,7 @@ textarea::placeholder {
 .battery-path-node {
   border: 1px solid var(--color-hairline);
   border-radius: 8px;
-  background: color-mix(in oklch, var(--color-panel) 90%, var(--color-canvas));
+  background: color-mix(in oklab, var(--color-panel) 90%, var(--color-canvas));
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -6732,8 +6732,8 @@ textarea::placeholder {
 }
 
 .battery-gate.tone-ok {
-  border-color: color-mix(in oklch, var(--color-ok) 40%, var(--color-hairline));
-  background: color-mix(in oklch, var(--color-ok) 10%, var(--color-panel));
+  border-color: color-mix(in oklab, var(--color-ok) 40%, var(--color-hairline));
+  background: color-mix(in oklab, var(--color-ok) 10%, var(--color-panel));
 }
 
 .battery-gate.tone-ok b {
