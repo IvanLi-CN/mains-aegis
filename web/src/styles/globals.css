@@ -6606,13 +6606,13 @@ textarea::placeholder {
 .battery-cell-base {
   display: block;
   height: 100%;
-  background: color-mix(in oklch, var(--color-ok) 30%, var(--color-canvas));
+  background: var(--color-severity-ok-surface);
 }
 
 .battery-cell-over {
   display: block;
   height: 100%;
-  background: color-mix(in oklch, var(--color-muted) 55%, var(--color-canvas));
+  background: var(--color-severity-offline-surface);
 }
 
 .battery-cell-over.tone-steady {
