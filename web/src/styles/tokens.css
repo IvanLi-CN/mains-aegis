@@ -64,6 +64,7 @@
   --color-severity-critical-surface: oklch(94.5% 0.035 27);
   --color-severity-info-surface: oklch(94% 0.025 255);
   --color-severity-offline-surface: oklch(93.5% 0.006 250);
+  --color-cell-base: color-mix(in srgb, var(--color-ink) 40%, var(--color-panel));
   --color-critical-border: oklch(80% 0.09 27);
   --color-warning-border: oklch(84% 0.08 75);
   --color-mode-standby-surface: oklch(93.5% 0.02 155);
@@ -149,6 +150,7 @@
   --color-severity-critical-surface: oklch(31% 0.06 27);
   --color-severity-info-surface: oklch(30% 0.04 255);
   --color-severity-offline-surface: oklch(29% 0.01 250);
+  --color-cell-base: color-mix(in srgb, var(--color-ink) 27%, var(--color-panel));
   --color-critical-border: oklch(48% 0.1 27);
   --color-warning-border: oklch(50% 0.09 76);
   --color-mode-standby-surface: oklch(30% 0.03 160);
