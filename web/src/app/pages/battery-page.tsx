@@ -13,7 +13,7 @@ import type {
   UvPrechargeActionResponse,
   UvPrechargePolicy,
 } from "../../api/types";
-import { formatCurrent, formatPercent, formatVoltage } from "../../utils/format";
+import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
 import { ButtonLabel } from "../shared/feedback";
 
@@ -92,6 +92,10 @@ function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined })
           <span>
             <b>{formatCurrent(battery?.current_ma)}</b>
             <small>Pack current</small>
+          </span>
+          <span>
+            <b>{formatTemp(battery?.temp_c)}</b>
+            <small>Battery temp</small>
           </span>
           <span>
             <b>

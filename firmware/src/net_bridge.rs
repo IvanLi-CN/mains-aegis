@@ -113,6 +113,7 @@ pub fn build_status_snapshot(snapshot: SelfCheckUiSnapshot) -> UpsStatusSnapshot
         battery_pack_mv: snapshot.bq40z50_pack_mv,
         battery_current_ma: snapshot.bq40z50_current_ma,
         battery_soc_pct: snapshot.bq40z50_soc_pct,
+        battery_temp_c: snapshot.dashboard_detail.battery_temp_c,
         battery_remaining_capacity_mah: snapshot.dashboard_detail.remcap_mah,
         battery_full_charge_capacity_mah: snapshot.dashboard_detail.fcc_mah,
         battery_energy_mwh: snapshot.dashboard_detail.battery_energy_mwh,

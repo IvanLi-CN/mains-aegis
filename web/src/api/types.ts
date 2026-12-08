@@ -227,6 +227,7 @@ export type UpsStatus = {
     pack_mv: number | null;
     current_ma: number | null;
     soc_pct: number | null;
+    temp_c?: number | null;
     remaining_capacity_mah?: number | null;
     full_charge_capacity_mah?: number | null;
     energy_mwh?: number | null;

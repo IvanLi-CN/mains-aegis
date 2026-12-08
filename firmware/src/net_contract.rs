@@ -376,6 +376,7 @@ pub fn render_status_json_with_device_id<const N: usize>(
     json_field_opt_u16(buf, "pack_mv", status.battery_pack_mv, true);
     json_field_opt_i16(buf, "current_ma", status.battery_current_ma, true);
     json_field_opt_u16(buf, "soc_pct", status.battery_soc_pct, true);
+    json_field_opt_i16(buf, "temp_c", status.battery_temp_c, true);
     json_field_opt_u16(
         buf,
         "remaining_capacity_mah",
