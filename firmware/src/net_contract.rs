@@ -376,6 +376,25 @@ pub fn render_status_json_with_device_id<const N: usize>(
     json_field_opt_u16(buf, "pack_mv", status.battery_pack_mv, true);
     json_field_opt_i16(buf, "current_ma", status.battery_current_ma, true);
     json_field_opt_u16(buf, "soc_pct", status.battery_soc_pct, true);
+    json_field_opt_u16(
+        buf,
+        "remaining_capacity_mah",
+        status.battery_remaining_capacity_mah,
+        true,
+    );
+    json_field_opt_u16(
+        buf,
+        "full_charge_capacity_mah",
+        status.battery_full_charge_capacity_mah,
+        true,
+    );
+    json_field_opt_u32(buf, "energy_mwh", status.battery_energy_mwh, true);
+    json_field_opt_u32(
+        buf,
+        "full_capacity_mwh",
+        status.battery_full_capacity_mwh,
+        true,
+    );
     json_field_opt_u16_array(buf, "cell_mv", status.battery_cell_mv, true);
     json_field_opt_u16(buf, "cell_delta_mv", status.battery_cell_delta_mv, true);
     json_field_opt_bool(buf, "balance_enabled", status.battery_balance_enabled, true);
@@ -2866,7 +2885,8 @@ mod tests {
 
     #[test]
     fn status_json_keeps_network_summary() {
-        let mut body = String::<2048>::new();
+        // Matches HTTP_RESPONSE_BODY_CAP; the full status must fit with the network tail.
+        let mut body = String::<3072>::new();
         let mut status = UpsStatusSnapshot::empty();
         status.mode = "backup";
         status.host_power_profile = Some("power_saver");

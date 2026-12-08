@@ -65,9 +65,11 @@
   --color-severity-info-surface: oklch(94% 0.025 255);
   --color-severity-offline-surface: oklch(93.5% 0.006 250);
   --color-cell-base: oklch(42% 0.06 205);
-  --color-cell-steady: oklch(68% 0.08 205);
-  --color-cell-balancing: oklch(72% 0.12 72);
+  --color-cell-steady: oklch(74% 0.13 95);
+  --color-cell-balancing: oklch(66% 0.14 250);
   --color-cell-idle: oklch(64% 0.012 250);
+  --color-cell-spark-core: oklch(93% 0.05 250);
+  --color-cell-spark-particle: oklch(80% 0.12 250);
   --color-critical-border: oklch(80% 0.09 27);
   --color-warning-border: oklch(84% 0.08 75);
   --color-mode-standby-surface: oklch(93.5% 0.02 155);
@@ -154,9 +156,11 @@
   --color-severity-info-surface: oklch(30% 0.04 255);
   --color-severity-offline-surface: oklch(29% 0.01 250);
   --color-cell-base: oklch(38% 0.03 200);
-  --color-cell-steady: oklch(72% 0.09 200);
-  --color-cell-balancing: oklch(80% 0.1 78);
+  --color-cell-steady: oklch(80% 0.13 95);
+  --color-cell-balancing: oklch(70% 0.14 250);
   --color-cell-idle: oklch(60% 0.012 250);
+  --color-cell-spark-core: oklch(92% 0.06 250);
+  --color-cell-spark-particle: oklch(78% 0.13 250);
   --color-critical-border: oklch(48% 0.1 27);
   --color-warning-border: oklch(50% 0.09 76);
   --color-mode-standby-surface: oklch(30% 0.03 160);

@@ -93,6 +93,16 @@ function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined })
             <b>{formatCurrent(battery?.current_ma)}</b>
             <small>Pack current</small>
           </span>
+          <span>
+            <b>
+              {formatCapacity(battery?.remaining_capacity_mah, battery?.full_charge_capacity_mah)}
+            </b>
+            <small>Capacity left / full</small>
+          </span>
+          <span>
+            <b>{formatEnergy(battery?.energy_mwh, battery?.full_capacity_mwh)}</b>
+            <small>Energy left / full</small>
+          </span>
         </div>
       </div>
       <div className="battery-readiness">
@@ -163,18 +173,49 @@ function CellBalancePanel({
                   C{index + 1}
                   {cell.isBalancing ? <em>BAL</em> : null}
                 </span>
-                <span className="battery-cell-track">
-                  <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
-                  <span
-                    className={`battery-cell-over tone-${cellOverTone(cell.isBalancing, balancingActive)}`}
-                    style={{ width: `${overPctFor(cell.value)}%` }}
-                  />
+                <span className="battery-cell-track-wrap">
+                  <span className="battery-cell-track">
+                    <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
+                    <span
+                      className={`battery-cell-over tone-${cellOverTone(cell.isBalancing, balancingActive)}`}
+                      style={{ width: `${overPctFor(cell.value)}%` }}
+                    />
+                  </span>
+                  {cell.isBalancing && balancingActive ? (
+                    <span
+                      className="battery-cell-spark"
+                      style={{ left: `${baselinePct + overPctFor(cell.value)}%` }}
+                      aria-hidden="true"
+                    >
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map((spark) => (
+                        <i key={spark} className={`spark-${spark}`} />
+                      ))}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="battery-cell-value">{formatVoltage(cell.value)}</span>
                 <span className="battery-cell-offset">{formatCellOffset(cell.offsetMv)}</span>
               </div>
             ))}
           </div>
+          <ul className="battery-cell-legend" aria-label="Cell bar legend">
+            <li>
+              <i className="battery-cell-swatch" aria-hidden="true" />
+              Baseline
+            </li>
+            <li>
+              <i className="battery-cell-swatch tone-steady" aria-hidden="true" />
+              Steady
+            </li>
+            <li>
+              <i className="battery-cell-swatch tone-balancing" aria-hidden="true" />
+              Balancing
+            </li>
+            <li>
+              <i className="battery-cell-swatch tone-idle" aria-hidden="true" />
+              Idle
+            </li>
+          </ul>
           <footer className="battery-cell-facts">
             <span>{model.balanceLabel}</span>
             <span>Start Δ {formatMillivolts(model.startDeltaMv)}</span>
@@ -606,6 +647,28 @@ function cellOverTone(isBalancing: boolean, balancingActive: boolean): string {
   if (isBalancing) return "balancing";
   if (balancingActive) return "steady";
   return "idle";
+}
+
+function formatCapacity(
+  remainingMah: number | null | undefined,
+  fullMah: number | null | undefined,
+): string {
+  if (typeof remainingMah === "number" && typeof fullMah === "number") {
+    return `${remainingMah} / ${fullMah} mAh`;
+  }
+  const single = remainingMah ?? fullMah;
+  return typeof single === "number" ? `${single} mAh` : "--";
+}
+
+function formatEnergy(
+  remainingMwh: number | null | undefined,
+  fullMwh: number | null | undefined,
+): string {
+  if (typeof remainingMwh === "number" && typeof fullMwh === "number") {
+    return `${remainingMwh} / ${fullMwh} mWh`;
+  }
+  const single = remainingMwh ?? fullMwh;
+  return typeof single === "number" ? `${single} mWh` : "--";
 }
 
 function batteryStateTone(state: string | undefined): string {

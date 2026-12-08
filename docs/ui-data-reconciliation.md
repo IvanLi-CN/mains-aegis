@@ -60,6 +60,8 @@
 
 电池与 BMS [ST]
   battery.state, battery.pack_mv, battery.current_ma, battery.soc_pct
+  battery.remaining_capacity_mah, battery.full_charge_capacity_mah
+  battery.energy_mwh, battery.full_capacity_mwh
   battery.cell_mv[4], battery.cell_delta_mv, battery.balance_enabled
   battery.balance_cfg_match, battery.balance_active, battery.balance_mask
   battery.balance_cell, battery.balance_min_start_delta_mv, battery.no_battery
@@ -113,10 +115,9 @@
 仅屏幕（HTTP 无对应字段） [SCR]
   board_temp_c, battery_temp_c, cell_temp_c[4]
   fan_rpm, fan_pwm_pct, fan_status
-  remcap_mah, fcc_mah, learn_qen, learn_vok, learn_rest
+  learn_qen, learn_vok, learn_rest
   fc, fd, pf, rca_alarm, xchg, xdsg, charge_ready
   out_a_temp_c, out_b_temp_c
-  battery_energy_mwh, battery_full_capacity_mwh
   wifi.mac, 自检模块状态矩阵
 ```
 
@@ -249,7 +250,7 @@
 
 ### 3.5 Battery（`/devices/:id/battery`）
 
-`battery.{state,soc_pct,pack_mv,current_ma,cell_mv[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
+`battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah,full_charge_capacity_mah,energy_mwh,full_capacity_mwh,cell_mv[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；容量与能量在 hero 事实行以 `remaining / full` 呈现（`mAh` 与 `mWh`）。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
 
 ### 3.6 Thermal（`/devices/:id/thermal`）
 
@@ -311,9 +312,8 @@
 - `board_temp_c`、`battery_temp_c`：热分区只有 `tmp_a/tmp_b` 上线。
 - `cell_temp_c[4]`：HTTP 只在 `diag-snapshot` 的 `bq40.manufacturing` 暴露电芯最高温 `cell_temperature_max_c_x10`，无逐节温度。
 - `fan_rpm`、`fan_pwm_pct`、`fan_status`：完全未上线。
-- `remcap_mah`、`fcc_mah`：只在 `bq40.core` package 以 `remaining_capacity_raw`/`full_charge_capacity_raw` 出现。
 - `learn_qen/vok/rest`、`fc`、`fd`、`pf`、`xchg`、`xdsg`、`charge_ready`：只在诊断 package 的原始位域里，无直接布尔字段。
-- `battery_energy_mwh`、`battery_full_capacity_mwh`、`out_a_temp_c`、`out_b_temp_c`。
+- `out_a_temp_c`、`out_b_temp_c`。
 - `wifi.mac`：`WifiSnapshot` 有值，`net_contract.rs` 的网络序列化不含 `mac`。
 - 自检模块状态矩阵与 `requested/active outputs` 一致性判定。
 

@@ -212,11 +212,26 @@ function chargeControlFixture(backup: boolean): UpsStatus["charge_control"] {
 
 function batteryFixture(backup: boolean, fault: boolean, soc: number | null): UpsStatus["battery"] {
   const hasBattery = soc !== null;
+  const packMv = hasBattery ? 15260 : null;
+  const fullCapacityMah = hasBattery ? 5000 : null;
+  const remainingCapacityMah = soc !== null ? Math.round((soc / 100) * 5000) : null;
+  const energyMwh =
+    remainingCapacityMah !== null && packMv !== null
+      ? Math.round((remainingCapacityMah * packMv) / 1000)
+      : null;
+  const fullCapacityMwh =
+    fullCapacityMah !== null && packMv !== null
+      ? Math.round((fullCapacityMah * packMv) / 1000)
+      : null;
   return {
     state: hasBattery && soc < 25 ? "warning" : "ok",
-    pack_mv: hasBattery ? 15260 : null,
+    pack_mv: packMv,
     current_ma: backup ? -380 : 180,
     soc_pct: soc,
+    remaining_capacity_mah: remainingCapacityMah,
+    full_charge_capacity_mah: fullCapacityMah,
+    energy_mwh: energyMwh,
+    full_capacity_mwh: fullCapacityMwh,
     cell_mv: hasBattery ? [3812, 3817, 3809, 3822] : [null, null, null, null],
     cell_delta_mv: hasBattery ? 13 : null,
     balance_enabled: hasBattery,
