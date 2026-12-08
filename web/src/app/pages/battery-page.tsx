@@ -150,11 +150,11 @@ function CellBalancePanel({
   const overPctFor = (value: number | null) =>
     value === null || min === null ? 0 : Math.max(0, ((value - min) / scaleSpan) * 100);
   return (
-    <section className="battery-panel battery-panel--cells" aria-label="Cell balance">
+    <section className="battery-panel battery-panel--cells" aria-label="Cell detail">
       <header className="battery-panel-head">
         <h2>
           <Activity size={18} aria-hidden="true" />
-          Cell balance
+          Cell detail
         </h2>
         <span className={`battery-delta tone-${model.severity}`}>
           Δ {formatMillivolts(model.deltaMv)}
