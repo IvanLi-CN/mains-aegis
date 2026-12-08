@@ -94,10 +94,6 @@ function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined })
             <small>Pack current</small>
           </span>
           <span>
-            <b>{formatTemp(battery?.temp_c)}</b>
-            <small>Battery temp</small>
-          </span>
-          <span>
             <b>
               {formatCapacity(battery?.remaining_capacity_mah, battery?.full_charge_capacity_mah)}
             </b>
@@ -198,6 +194,9 @@ function CellBalancePanel({
                   ) : null}
                 </span>
                 <span className="battery-cell-value">{formatVoltage(cell.value)}</span>
+                <span className="battery-cell-temp">
+                  {formatTemp(battery?.cell_temp_c?.[index])}
+                </span>
                 <span className="battery-cell-offset">{formatCellOffset(cell.offsetMv)}</span>
               </div>
             ))}

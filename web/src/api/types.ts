@@ -227,12 +227,12 @@ export type UpsStatus = {
     pack_mv: number | null;
     current_ma: number | null;
     soc_pct: number | null;
-    temp_c?: number | null;
     remaining_capacity_mah?: number | null;
     full_charge_capacity_mah?: number | null;
     energy_mwh?: number | null;
     full_capacity_mwh?: number | null;
     cell_mv?: Array<number | null>;
+    cell_temp_c?: Array<number | null>;
     cell_delta_mv?: number | null;
     balance_enabled?: boolean | null;
     balance_cfg_match?: boolean | null;

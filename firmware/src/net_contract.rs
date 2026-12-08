@@ -376,7 +376,6 @@ pub fn render_status_json_with_device_id<const N: usize>(
     json_field_opt_u16(buf, "pack_mv", status.battery_pack_mv, true);
     json_field_opt_i16(buf, "current_ma", status.battery_current_ma, true);
     json_field_opt_u16(buf, "soc_pct", status.battery_soc_pct, true);
-    json_field_opt_i16(buf, "temp_c", status.battery_temp_c, true);
     json_field_opt_u16(
         buf,
         "remaining_capacity_mah",
@@ -397,6 +396,7 @@ pub fn render_status_json_with_device_id<const N: usize>(
         true,
     );
     json_field_opt_u16_array(buf, "cell_mv", status.battery_cell_mv, true);
+    json_field_opt_i16_array(buf, "cell_temp_c", status.battery_cell_temp_c, true);
     json_field_opt_u16(buf, "cell_delta_mv", status.battery_cell_delta_mv, true);
     json_field_opt_bool(buf, "balance_enabled", status.battery_balance_enabled, true);
     json_field_opt_bool(
@@ -2691,6 +2691,29 @@ fn json_field_opt_u16_array<const N: usize>(
     buf: &mut String<N>,
     key: &str,
     value: [Option<u16>; 4],
+    trailing_comma: bool,
+) {
+    let _ = write!(buf, "\"{}\":[", key);
+    for (index, item) in value.iter().enumerate() {
+        if index != 0 {
+            let _ = buf.push(',');
+        }
+        if let Some(item) = item {
+            let _ = write!(buf, "{}", item);
+        } else {
+            let _ = buf.push_str("null");
+        }
+    }
+    let _ = buf.push(']');
+    if trailing_comma {
+        let _ = buf.push(',');
+    }
+}
+
+fn json_field_opt_i16_array<const N: usize>(
+    buf: &mut String<N>,
+    key: &str,
+    value: [Option<i16>; 4],
     trailing_comma: bool,
 ) {
     let _ = write!(buf, "\"{}\":[", key);

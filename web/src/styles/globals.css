@@ -6609,7 +6609,7 @@ textarea::placeholder {
 
 .battery-cell-row {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) 74px 72px;
+  grid-template-columns: 58px minmax(0, 1fr) 74px 60px 72px;
   align-items: center;
   gap: 10px;
 }
@@ -6819,6 +6819,13 @@ textarea::placeholder {
 }
 
 .battery-cell-offset {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.battery-cell-temp {
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 11px;

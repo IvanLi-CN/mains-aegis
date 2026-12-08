@@ -228,7 +228,11 @@ function batteryFixture(backup: boolean, fault: boolean, soc: number | null): Up
     pack_mv: packMv,
     current_ma: backup ? -380 : 180,
     soc_pct: soc,
-    temp_c: backup ? 34 : 32,
+    cell_temp_c: hasBattery
+      ? backup
+        ? [34, 35, 34, 36]
+        : [32, 33, 32, 34]
+      : [null, null, null, null],
     remaining_capacity_mah: remainingCapacityMah,
     full_charge_capacity_mah: fullCapacityMah,
     energy_mwh: energyMwh,
@@ -380,7 +384,7 @@ export const mockDefinitions: MockDefinition[] = [
         pack_mv: 13880,
         current_ma: 90,
         soc_pct: 18,
-        temp_c: 29,
+        cell_temp_c: [29, 30, 29, 31],
         no_battery: false,
         discharge_ready: true,
         issue_detail: "low_soc",
@@ -407,7 +411,7 @@ export const mockDefinitions: MockDefinition[] = [
         pack_mv: 14220,
         current_ma: 0,
         soc_pct: 33,
-        temp_c: 44,
+        cell_temp_c: [44, 45, 43, 46],
         no_battery: false,
         discharge_ready: false,
         issue_detail: "battery_protection",
@@ -591,7 +595,7 @@ function largeMockDefinition(alias: string, index: number): MockDefinition {
         pack_mv: soc === null ? null : 15100 - index * 32,
         current_ma: mode === "backup" ? -320 : isOffline ? null : 160,
         soc_pct: soc,
-        temp_c: 30,
+        cell_temp_c: [30, 31, 30, 32],
         no_battery: isOffline,
         discharge_ready: !isFault && !isOffline,
         issue_detail: isFault ? "battery_protection" : soc !== null && soc < 25 ? "low_soc" : null,
