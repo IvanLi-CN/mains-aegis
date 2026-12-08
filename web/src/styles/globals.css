@@ -103,7 +103,7 @@ a {
   min-height: 34px;
   place-items: center;
   border: 1px solid var(--color-hairline);
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-muted);
   cursor: grab;
@@ -247,7 +247,7 @@ a {
 .topbar h1 {
   margin: 4px 0 0;
   font-family: var(--font-display);
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 500;
   line-height: 1.1;
   letter-spacing: 0;
@@ -431,7 +431,7 @@ a {
 
 .fleet-verdict-word {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 500;
   letter-spacing: -0.015em;
 }
@@ -524,7 +524,7 @@ a {
 .fleet-card-alias {
   margin: 0;
   overflow: hidden;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -850,7 +850,7 @@ textarea::placeholder {
   width: 34px;
   height: 34px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: color-mix(in oklch, var(--color-primary) 10%, var(--color-panel));
   color: var(--color-primary-strong);
 }
@@ -977,7 +977,7 @@ textarea::placeholder {
   width: 34px;
   height: 34px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: color-mix(in oklch, var(--color-primary) 10%, var(--color-panel));
   color: var(--color-primary-strong);
 }
@@ -1233,7 +1233,7 @@ textarea::placeholder {
 .section-heading h1,
 .section-heading h2 {
   margin: 0;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 500;
 }
 
@@ -1539,7 +1539,7 @@ textarea::placeholder {
   align-items: start;
   gap: 14px;
   border: 1px solid color-mix(in oklch, var(--color-primary) 28%, var(--color-hairline));
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: linear-gradient(
     90deg,
     color-mix(in oklch, var(--color-severity-ok-surface) 72%, var(--color-panel)) 0%,
@@ -1555,7 +1555,7 @@ textarea::placeholder {
   width: 38px;
   height: 38px;
   margin-top: 1px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: color-mix(in oklch, var(--color-primary) 14%, var(--color-panel));
   color: var(--color-primary);
 }
@@ -1887,7 +1887,7 @@ textarea::placeholder {
   transform: translateY(-50%);
   border: 1px solid color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
   border-radius: var(--radius-card);
-  background: oklch(98.5% 0.018 78);
+  background: var(--color-severity-warning-surface);
   color: var(--color-ink);
   box-shadow: 0 16px 36px oklch(22% 0.012 250 / 0.16);
   padding: 12px 13px;
@@ -1917,7 +1917,7 @@ textarea::placeholder {
 
 .wifi-progress-callout.is-error {
   border-color: color-mix(in oklch, var(--color-warning) 42%, var(--color-hairline));
-  background: oklch(98.5% 0.018 78);
+  background: var(--color-severity-warning-surface);
 }
 
 .wifi-progress-callout .connection-callout-anchor {
@@ -1961,7 +1961,7 @@ textarea::placeholder {
   max-width: 100%;
   margin-top: 8px;
   overflow-wrap: anywhere;
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   background: color-mix(in oklch, var(--color-warning) 10%, var(--color-panel));
   color: var(--color-severity-warning-text);
   padding: 4px 7px;
@@ -1996,7 +1996,7 @@ textarea::placeholder {
 .connection-callout code {
   width: fit-content;
   margin-top: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   background: color-mix(in oklch, var(--color-warning) 16%, var(--color-panel));
   color: var(--color-severity-warning-text);
   padding: 3px 6px;
@@ -2138,7 +2138,7 @@ textarea::placeholder {
 .storybook-feedback-header h1 {
   margin: 0;
   color: var(--color-primary-strong);
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 620;
   line-height: 1.12;
 }
@@ -2823,7 +2823,7 @@ textarea::placeholder {
 .power-preset-fold > summary:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 4px;
-  border-radius: 6px;
+  border-radius: var(--radius-card);
 }
 
 .power-preset-headline {
@@ -3043,7 +3043,7 @@ textarea::placeholder {
   position: absolute;
   inset-block: -4px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--color-ink);
 }
 
@@ -3077,7 +3077,7 @@ textarea::placeholder {
   position: absolute;
   inset-block: -5px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--color-ink);
 }
 
@@ -3993,7 +3993,7 @@ textarea::placeholder {
   gap: 8px;
   min-height: 36px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   padding: 0 16px;
   color: var(--color-ink);
   font-size: 14px;
@@ -4110,7 +4110,7 @@ textarea::placeholder {
 
 .ui-card {
   border: 1px solid var(--color-hairline);
-  border-radius: 18px;
+  border-radius: var(--radius-popover);
   background: var(--color-panel);
   color: var(--color-ink);
 }
@@ -4305,14 +4305,14 @@ textarea::placeholder {
   align-items: center;
   gap: 4px;
   border: 1px solid var(--color-hairline);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: var(--color-panel);
   padding: 4px;
 }
 
 .ui-tabs-trigger {
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: transparent;
   padding: 8px 14px;
   color: var(--color-muted);
@@ -4473,7 +4473,7 @@ textarea::placeholder {
 }
 
 .trace-row mark {
-  border-radius: 3px;
+  border-radius: 4px;
   background: color-mix(in oklch, var(--color-warning) 72%, transparent);
   color: var(--color-code-surface);
   padding: 0 2px;
@@ -4616,7 +4616,7 @@ textarea::placeholder {
 
 .firmware-hero-copy h2 {
   margin: 0;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 650;
   line-height: 1.1;
 }
@@ -4637,7 +4637,7 @@ textarea::placeholder {
 .firmware-summary-card,
 .firmware-list-card,
 .firmware-detail-section {
-  border-radius: 18px;
+  border-radius: var(--radius-popover);
 }
 
 .firmware-summary-body,
@@ -5004,7 +5004,7 @@ textarea::placeholder {
   justify-content: space-between;
   gap: 12px;
   border: 1px solid var(--color-hairline);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   padding: 10px 12px;
 }
 
@@ -5024,7 +5024,7 @@ textarea::placeholder {
   display: flex;
   gap: 10px;
   border: 1px dashed var(--color-hairline);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: color-mix(in oklch, var(--color-panel) 88%, var(--color-primary));
   padding: 10px;
   color: var(--color-muted);
@@ -5047,7 +5047,7 @@ textarea::placeholder {
 }
 
 .firmware-flash-topline strong {
-  font-size: 28px;
+  font-size: 32px;
   line-height: 1;
 }
 
@@ -5621,7 +5621,7 @@ textarea::placeholder {
 
   .connect-adapt-command .section-heading h1,
   .connect-adapt-command .section-heading h2 {
-    font-size: 22px;
+    font-size: 24px;
   }
 
   .page-header h1 {
@@ -5897,7 +5897,7 @@ textarea::placeholder {
 
 .device-verdict-word {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 500;
   letter-spacing: -0.015em;
 }
@@ -6355,7 +6355,7 @@ textarea::placeholder {
 
 .battery-hero-number strong {
   font-family: var(--font-display);
-  font-size: clamp(44px, 5vw, 64px);
+  font-size: clamp(48px, 5vw, 60px);
   font-weight: 500;
   line-height: 0.95;
   letter-spacing: -0.03em;
@@ -6590,7 +6590,7 @@ textarea::placeholder {
   background: color-mix(in oklch, var(--color-status-info) 16%, var(--color-panel));
   color: var(--color-status-info);
   padding: 1px 5px;
-  font-size: 9px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 800;
 }
@@ -6600,6 +6600,7 @@ textarea::placeholder {
   height: 8px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-ink) 7%, var(--color-canvas));
+  box-shadow: inset 0 0 0 1px var(--color-hairline);
   overflow: hidden;
 }
 
@@ -6613,6 +6614,7 @@ textarea::placeholder {
   display: block;
   height: 100%;
   background: var(--color-offline);
+  box-shadow: -1px 0 0 var(--color-ink);
 }
 
 .battery-cell-over.tone-steady {

@@ -90,6 +90,7 @@ const demoSeedLabels: Record<DemoSeed, string> = {
   "power-watch": "Power watch",
   "power-limited": "Power limited",
   "power-cooldown": "Power cooldown",
+  "balance-idle": "Balance idle",
 };
 
 export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp }: AppProps = {}) {

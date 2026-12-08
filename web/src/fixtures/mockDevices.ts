@@ -42,7 +42,8 @@ export type DemoSeed =
   | "power-headroom"
   | "power-watch"
   | "power-limited"
-  | "power-cooldown";
+  | "power-cooldown"
+  | "balance-idle";
 export type StoredTargetPreset = "lan-companion-confirmed" | "lan-companion-bind-target";
 
 export const demoSeedIds: DemoSeed[] = [
@@ -56,6 +57,7 @@ export const demoSeedIds: DemoSeed[] = [
   "power-watch",
   "power-limited",
   "power-cooldown",
+  "balance-idle",
 ];
 const now = "2026-04-28T00:00:00.000Z";
 
@@ -664,6 +666,26 @@ export function makeMockRecords(seed: DemoSeed = "default"): DeviceRecord[] {
           }
         : null,
     }));
+  }
+  if (seed === "balance-idle") {
+    const [first, ...rest] = mockDefinitions.map(recordFromDefinition);
+    return [
+      {
+        ...first,
+        status: first.status
+          ? {
+              ...first.status,
+              battery: {
+                ...first.status.battery,
+                balance_active: false,
+                balance_mask: null,
+                balance_cell: null,
+              },
+            }
+          : first.status,
+      },
+      ...rest,
+    ];
   }
   return mockDefinitions.map((definition) => recordFromDefinition(definition));
 }

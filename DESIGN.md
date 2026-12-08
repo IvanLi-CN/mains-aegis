@@ -105,10 +105,41 @@ typography:
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: 0
+  ui-value:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 20px
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: 0
+  ui-body:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 1.45
+    letterSpacing: 0
+  ui-small:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.4
+    letterSpacing: 0
+  ui-mono:
+    fontFamily: CohereMono
+    fontSize: 11px
+    fontWeight: 400
+    lineHeight: 1.3
+    letterSpacing: 0.03em
+  ui-micro:
+    fontFamily: CohereMono
+    fontSize: 10px
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: 0.04em
 
 rounded:
   xs: 4px
   sm: 8px
+  control: 10px
   md: 16px
   lg: 22px
   xl: 30px

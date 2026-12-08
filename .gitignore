@@ -11,6 +11,7 @@ downloads/
 
 # Scratch / temp
 .tmp/
+tmp/
 
 # Firmware build / runtime artifacts
 firmware/target/
