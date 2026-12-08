@@ -183,7 +183,7 @@ function CellBalancePanel({
                   </span>
                   {cell.isBalancing && balancingActive ? (
                     <span
-                      className="battery-cell-spark"
+                      className={`battery-cell-spark phase-${index % 4}`}
                       style={{ left: `${baselinePct + overPctFor(cell.value)}%` }}
                       aria-hidden="true"
                     >
