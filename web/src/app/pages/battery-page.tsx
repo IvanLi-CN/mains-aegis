@@ -1,4 +1,11 @@
-import { Activity, AlertTriangle, BatteryCharging, ChevronRight, PlugZap } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  BatteryCharging,
+  ChevronRight,
+  PlugZap,
+  Thermometer,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -194,7 +201,10 @@ function CellBalancePanel({
                   ) : null}
                 </span>
                 <span className="battery-cell-value">{formatVoltage(cell.value)}</span>
-                <span className="battery-cell-temp">
+                <span
+                  className={`battery-cell-temp tone-${cellTempTone(battery?.cell_temp_c?.[index])}`}
+                >
+                  <Thermometer size={12} aria-hidden="true" />
                   {formatTemp(battery?.cell_temp_c?.[index])}
                 </span>
                 <span className="battery-cell-offset">{formatCellOffset(cell.offsetMv)}</span>
@@ -650,6 +660,13 @@ function cellOverTone(isBalancing: boolean, balancingActive: boolean): string {
   if (isBalancing) return "balancing";
   if (balancingActive) return "steady";
   return "idle";
+}
+
+function cellTempTone(c: number | null | undefined): string {
+  if (c === null || c === undefined) return "offline";
+  if (c >= 55) return "critical";
+  if (c >= 45 || c < 0) return "warning";
+  return "ok";
 }
 
 function formatCapacity(

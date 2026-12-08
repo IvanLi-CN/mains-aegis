@@ -3348,12 +3348,25 @@ pub(super) fn detail_da_status2_temp_c(temp_k_x10: u16) -> Option<i16> {
         .then_some((temp_c_x10 / 10) as i16)
 }
 
-pub(super) fn detail_bms_cell_sensor_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>; 4] {
-    snapshot
-        .da_status2
-        .map_or([None, None, None, None], |da_status2| {
-            da_status2.ts_temp_k_x10.map(detail_da_status2_temp_c)
-        })
+pub(super) fn detail_bms_cell_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>; 4] {
+    let Some(da_status2) = snapshot.da_status2 else {
+        return [None, None, None, None];
+    };
+    // TS1 is the board sensor next to the BQ40; TS2..TS4 sit between the cells.
+    // End cells take the adjacent sensor, middle cells average the two sensors.
+    let ts2 = detail_da_status2_temp_c(da_status2.ts_temp_k_x10[1]);
+    let ts3 = detail_da_status2_temp_c(da_status2.ts_temp_k_x10[2]);
+    let ts4 = detail_da_status2_temp_c(da_status2.ts_temp_k_x10[3]);
+    [ts2, average_temp(ts2, ts3), average_temp(ts3, ts4), ts4]
+}
+
+fn average_temp(a: Option<i16>, b: Option<i16>) -> Option<i16> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a + b) / 2),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 pub(super) fn detail_bms_board_temp_c(snapshot: &Bq40z50Snapshot) -> Option<i16> {
@@ -7506,7 +7519,7 @@ mod tests {
     }
 
     #[test]
-    fn detail_bms_temps_use_da_status2_sensor_mapping() {
+    fn detail_bms_cell_temps_derive_from_inter_cell_sensors() {
         let snapshot = Bq40z50Snapshot {
             battery_mode: 0,
             temp_k_x10: 3331,
@@ -7531,8 +7544,8 @@ mod tests {
         };
 
         assert_eq!(
-            detail_bms_cell_sensor_temps(&snapshot),
-            [Some(35), Some(36), Some(37), Some(38)]
+            detail_bms_cell_temps(&snapshot),
+            [Some(36), Some(36), Some(37), Some(38)]
         );
         assert_eq!(detail_bms_board_temp_c(&snapshot), Some(35));
         assert_eq!(detail_battery_temp_c(&snapshot), Some(39));

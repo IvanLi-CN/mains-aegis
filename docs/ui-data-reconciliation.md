@@ -251,7 +251,7 @@
 
 ### 3.5 Battery（`/devices/:id/battery`）
 
-`battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah,full_charge_capacity_mah,energy_mwh,full_capacity_mwh,cell_mv[],cell_temp_c[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；逐节温度在电芯行内以 `Temp` 列显示，容量与能量以 `remaining / full` 呈现（`mAh` 与 `mWh`）。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
+`battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah,full_charge_capacity_mah,energy_mwh,full_capacity_mwh,cell_mv[],cell_temp_c[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；逐节温度在电芯行内以带温度计图标的 `℃` 列显示，按 `≥45 ℃` 警告、`≥55 ℃` 严重着色，容量与能量以 `remaining / full` 呈现（`mAh` 与 `mWh`）。`cell_temp_c[4]` 由电芯间 NTC 推算：`C1=TS2`、`C2=(TS2+TS3)/2`、`C3=(TS3+TS4)/2`、`C4=TS4`；`TS1` 是板侧温度点，不参与电芯温度。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
 
 ### 3.6 Thermal（`/devices/:id/thermal`）
 

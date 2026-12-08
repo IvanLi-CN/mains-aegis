@@ -7350,7 +7350,7 @@ where
             discharge_reason,
         );
         detail.cell_mv = snapshot.cell_mv.map(Some);
-        detail.cell_temp_c = detail_bms_cell_sensor_temps(snapshot);
+        detail.cell_temp_c = detail_bms_cell_temps(snapshot);
         detail.remcap_mah = Some(snapshot.remcap);
         detail.fcc_mah = Some(snapshot.fcc);
         detail.balance_enabled = balance_config.map(|config| config.cb());

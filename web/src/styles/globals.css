@@ -6826,10 +6826,33 @@ textarea::placeholder {
 }
 
 .battery-cell-temp {
-  color: var(--color-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   font-family: var(--font-mono);
   font-size: 11px;
   text-align: right;
+}
+
+.battery-cell-temp svg {
+  flex: 0 0 auto;
+}
+
+.battery-cell-temp.tone-ok {
+  color: var(--color-status-ok);
+}
+
+.battery-cell-temp.tone-warning {
+  color: var(--color-status-warning);
+}
+
+.battery-cell-temp.tone-critical {
+  color: var(--color-status-critical);
+}
+
+.battery-cell-temp.tone-offline {
+  color: var(--color-muted);
 }
 
 .battery-cell-facts {
