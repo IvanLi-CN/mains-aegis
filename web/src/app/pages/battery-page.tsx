@@ -134,10 +134,11 @@ function CellBalancePanel({
   const max = numeric.length > 0 ? Math.max(...numeric) : null;
   const scaleLow = min !== null ? Math.max(0, min - 50) : 0;
   const scaleHigh = max !== null ? max + 50 : 1;
-  const widthFor = (value: number | null) =>
-    value === null
-      ? 0
-      : Math.max(6, Math.min(100, ((value - scaleLow) / (scaleHigh - scaleLow)) * 100));
+  const scaleSpan = scaleHigh - scaleLow;
+  const baselinePct = min !== null ? Math.max(4, ((min - scaleLow) / scaleSpan) * 100) : 0;
+  const balancingActive = battery?.balance_active === true;
+  const overPctFor = (value: number | null) =>
+    value === null || min === null ? 0 : Math.max(0, ((value - min) / scaleSpan) * 100);
   return (
     <section className="battery-panel battery-panel--cells" aria-label="Cell balance">
       <header className="battery-panel-head">
@@ -163,9 +164,10 @@ function CellBalancePanel({
                   {cell.isBalancing ? <em>BAL</em> : null}
                 </span>
                 <span className="battery-cell-track">
+                  <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
                   <span
-                    className="battery-cell-fill"
-                    style={{ width: `${widthFor(cell.value)}%` }}
+                    className={`battery-cell-over tone-${cellOverTone(cell.isBalancing, balancingActive)}`}
+                    style={{ width: `${overPctFor(cell.value)}%` }}
                   />
                 </span>
                 <span className="battery-cell-value">{formatVoltage(cell.value)}</span>
@@ -598,6 +600,12 @@ function fetLabel(value: boolean | null | undefined): string {
   if (value === true) return "closed";
   if (value === false) return "open";
   return "--";
+}
+
+function cellOverTone(isBalancing: boolean, balancingActive: boolean): string {
+  if (isBalancing) return "balancing";
+  if (balancingActive) return "steady";
+  return "idle";
 }
 
 function batteryStateTone(state: string | undefined): string {

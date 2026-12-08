@@ -6596,20 +6596,30 @@ textarea::placeholder {
 }
 
 .battery-cell-track {
+  display: flex;
   height: 8px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-ink) 7%, var(--color-canvas));
   overflow: hidden;
 }
 
-.battery-cell-fill {
+.battery-cell-base {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  background: color-mix(in oklch, var(--color-ok) 30%, var(--color-canvas));
+}
+
+.battery-cell-over {
+  display: block;
+  height: 100%;
+  background: color-mix(in oklch, var(--color-muted) 55%, var(--color-canvas));
+}
+
+.battery-cell-over.tone-steady {
   background: var(--color-ok);
 }
 
-.battery-cell-row.is-balancing .battery-cell-fill {
+.battery-cell-over.tone-balancing {
   background: var(--color-status-info);
 }
 
