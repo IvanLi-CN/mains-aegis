@@ -1,10 +1,8 @@
 {
   "noExcessiveCognitiveComplexity": {
-    "web/src/app/App.tsx": 10,
     "web/src/device-registry/DeviceRegistry.tsx": 20
   },
   "noExcessiveLinesPerFunction": {
-    "web/src/app/App.tsx": 4,
     "web/src/device-registry/DeviceRegistry.tsx": 7
   }
 }

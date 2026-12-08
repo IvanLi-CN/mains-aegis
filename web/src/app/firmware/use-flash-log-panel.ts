@@ -17,7 +17,6 @@ export function useFlashLogPanel(
   const [expandedLogMaxHeight, setExpandedLogMaxHeight] = useState<number | null>(null);
   const logPanelRef = useRef<HTMLDivElement | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selection collapses the log
   useEffect(() => {
     setLogExpanded(false);
   }, [selectedArtifactId, method]);

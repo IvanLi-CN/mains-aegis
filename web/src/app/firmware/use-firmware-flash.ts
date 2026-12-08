@@ -74,7 +74,6 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
     setFlashLog(initialFlashLog());
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selection restarts the flash run
   useEffect(() => {
     reset();
   }, [input.selectedArtifactId, input.method, reset]);

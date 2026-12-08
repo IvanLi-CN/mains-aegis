@@ -37,11 +37,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "web/src/app/App.tsx",
-        "web/src/app/firmware-page.tsx",
-        "web/src/device-registry/DeviceRegistry.tsx"
-      ],
+      "includes": ["web/src/app/**", "web/src/device-registry/**"],
       "linter": {
         "rules": { "correctness": { "useExhaustiveDependencies": "off" } }
       }
