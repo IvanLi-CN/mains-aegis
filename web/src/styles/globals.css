@@ -4875,44 +4875,58 @@ textarea::placeholder {
   gap: 20px;
 }
 
-.firmware-hero {
+.firmware-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px 32px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.firmware-status-main {
   display: grid;
-  gap: 18px;
+  gap: 6px;
+  min-width: 0;
 }
 
-.firmware-hero-copy {
+.firmware-status-catalog {
   display: grid;
-  gap: 10px;
-  max-width: 68ch;
+  gap: 4px;
+  min-width: 0;
+  max-width: 46ch;
 }
 
-.firmware-hero-copy h2 {
-  margin: 0;
-  font-size: 32px;
-  font-weight: 650;
-  line-height: 1.1;
-}
-
-.firmware-hero-copy p {
-  margin: 0;
+.firmware-status-label {
   color: var(--color-muted);
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.firmware-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.firmware-status-warning {
+  margin: 0;
+  color: var(--color-severity-warning-text);
+  font-size: 12px;
   line-height: 1.5;
 }
 
-.firmware-hero-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.firmware-summary-card,
 .firmware-list-card,
 .firmware-detail-section {
   border-radius: var(--radius-popover);
 }
 
-.firmware-summary-body,
 .firmware-section-content {
   display: grid;
   gap: 10px;
@@ -4947,25 +4961,26 @@ textarea::placeholder {
   gap: 14px;
 }
 
-.firmware-version-main {
-  display: grid;
-  gap: 14px;
-}
-
-.firmware-version-title-row,
-.firmware-version-footer {
+.firmware-version-title-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
 
-.firmware-version-title-row h3 {
-  font-size: 18px;
+.firmware-version-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
-.firmware-version-title-row p {
-  max-width: 62ch;
+.firmware-version-number {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .firmware-artifact-id,
@@ -4998,15 +5013,12 @@ textarea::placeholder {
   white-space: nowrap;
 }
 
-.firmware-version-meta {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 16px;
-}
-
 .firmware-version-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 10px;
 }
 
 .firmware-badge-row {

@@ -1,12 +1,6 @@
 import type { FirmwareArtifact } from "../../api/types";
 import { Badge } from "../../components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import {
   firmwareArtifactHasWebFlashImages,
   type ResolvedFirmwareArtifact,
@@ -26,13 +20,10 @@ export function FirmwareVersionList({
     <Card className="firmware-list-card">
       <CardHeader>
         <div className="firmware-list-header">
-          <div>
-            <CardTitle>Version list</CardTitle>
-            <CardDescription>
-              Each version can be opened in the drawer and flashed from there.
-            </CardDescription>
-          </div>
-          <Badge className="ui-badge-muted">{catalog.length} versions</Badge>
+          <CardTitle>Available builds</CardTitle>
+          <Badge className="ui-badge-muted">
+            {catalog.length} {catalog.length === 1 ? "version" : "versions"}
+          </Badge>
         </div>
       </CardHeader>
       <CardContent className="firmware-version-list">

@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
-import { loadResolvedFirmwareCatalog, type ResolvedFirmwareArtifact } from "../../firmware/catalog";
+import {
+  type FirmwareCatalogResolution,
+  loadResolvedFirmwareCatalog,
+  type ResolvedFirmwareArtifact,
+} from "../../firmware/catalog";
 
 export function useFirmwareCatalog() {
   const [catalog, setCatalog] = useState<ResolvedFirmwareArtifact[]>([]);
   const [catalogMessage, setCatalogMessage] = useState("Loading firmware catalog");
+  const [sourceStatus, setSourceStatus] = useState<
+    FirmwareCatalogResolution["source_status"] | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -11,6 +18,7 @@ export function useFirmwareCatalog() {
       .then((resolution) => {
         if (cancelled) return;
         setCatalog(resolution.artifacts);
+        setSourceStatus(resolution.source_status);
         const sourceParts = [
           `bundled ${resolution.source_status.bundled}`,
           `release ${resolution.source_status.github_release}`,
@@ -29,5 +37,5 @@ export function useFirmwareCatalog() {
     };
   }, []);
 
-  return { catalog, catalogMessage };
+  return { catalog, catalogMessage, sourceStatus };
 }

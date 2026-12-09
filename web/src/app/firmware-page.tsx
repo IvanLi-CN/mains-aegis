@@ -5,7 +5,7 @@ import {
   firmwareArtifactMatchesIdentity,
   type ResolvedFirmwareArtifact,
 } from "../firmware/catalog";
-import { FirmwareHero } from "./firmware/firmware-hero";
+import { FirmwareStatus } from "./firmware/firmware-status";
 import { FirmwareVersionList } from "./firmware/firmware-version-list";
 import { FlashDrawer } from "./firmware/flash-drawer";
 import { resolveFlashMethod } from "./firmware/flash-model";
@@ -17,7 +17,7 @@ import { useFlashLogPanel } from "./firmware/use-flash-log-panel";
 
 export function FirmwarePage({ record }: { record: DeviceRecord }) {
   const registry = useDeviceRegistry();
-  const { catalog, catalogMessage } = useFirmwareCatalog();
+  const { catalog, catalogMessage, sourceStatus } = useFirmwareCatalog();
   const identity = record.identity;
   const method = resolveFlashMethod(record);
   const matchingArtifacts = useMemo(
@@ -65,11 +65,12 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
 
   return (
     <section className="page-flow firmware-page" data-evidence-target="firmware-flash">
-      <FirmwareHero
+      <FirmwareStatus
         record={record}
         currentArtifact={currentArtifact}
         catalog={catalog}
         catalogMessage={catalogMessage}
+        sourceStatus={sourceStatus}
       />
       <FirmwareVersionList
         catalog={catalog}

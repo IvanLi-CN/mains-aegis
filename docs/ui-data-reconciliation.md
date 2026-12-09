@@ -290,7 +290,11 @@
 
 ### 3.9 Firmware（`/devices/:id/firmware`）
 
-`identity.firmware.*` 摘要、artifact catalog、Web Serial 与 devd 烧录状态、校验与进度。
+页面由 **运行固件状态条** 与 **可用构建列表** 组成：
+
+- **运行固件状态条**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` / `git_sha` 为等宽说明行；`In catalog` / `Not in catalog` 徽标表示当前构建是否能在 catalog 中匹配到；右侧为 catalog 摘要（artifact 数、Web Serial 就绪数）与 GitHub release catalog 不可用时的警告。
+- **可用构建列表**：每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override），`build_id` 等宽行、`artifact_id` 等宽行、文件数与 Web 镜像数说明行，右侧 `Web Serial ready/unavailable` 徽标与 `Flash` 按钮（打开烧录抽屉）。
+- **烧录抽屉**：沿用原有 Flash 工作流（方法由当前连接决定、校验与进度、日志面板）。
 
 ### 3.10 API 与 USB Console（`/devices/:id/api`）
 
