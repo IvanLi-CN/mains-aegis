@@ -24,6 +24,7 @@ import {
   hardwareCapabilityHeadline,
   resolveUpsHardwareCapability,
 } from "../shared/hardware";
+import { PageLayout } from "../shared/page-layout";
 import { navigate } from "../shared/route";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
 
@@ -187,7 +188,7 @@ export function SettingsPage({ record }: { record: DeviceRecord }) {
     return <SettingsUnavailableState />;
   }
   return (
-    <section className="page-flow narrow settings-page" data-evidence-target="wifi-settings">
+    <PageLayout width="form" className="settings-page" data-evidence-target="wifi-settings">
       <WifiProvisioningPanel model={model} />
       <AdvancedPowerPanel model={model} />
       {model.message ? (
@@ -199,13 +200,13 @@ export function SettingsPage({ record }: { record: DeviceRecord }) {
           )}
         </div>
       ) : null}
-    </section>
+    </PageLayout>
   );
 }
 
 function SettingsUnavailableState() {
   return (
-    <section className="page-flow">
+    <PageLayout>
       <section className="empty-state">
         <SlidersHorizontal size={28} />
         <h2>Settings unavailable</h2>
@@ -217,7 +218,7 @@ function SettingsUnavailableState() {
           Add device
         </button>
       </section>
-    </section>
+    </PageLayout>
   );
 }
 

@@ -6,6 +6,7 @@ import { useDeviceRegistry } from "../../device-registry/context";
 import { isWebSerialSupported } from "../../serial/transport";
 import { timeAgo } from "../../utils/format";
 import { errorFeedback } from "../shared/feedback";
+import { PageLayout } from "../shared/page-layout";
 import { envDevdTarget, envRuntimeMode } from "../shared/runtime";
 import type { FleetDiscoveryStatus, SharedDevdDiscovery, UiFeedback } from "../shared/types";
 import { ConnectPageHeading } from "./connect-bits";
@@ -45,7 +46,7 @@ export function ConnectPage({
   });
 
   return (
-    <section className="page-flow connect-wide">
+    <PageLayout className="connect-wide">
       <ConnectPageHeading
         description={[
           setup.devdTarget ? `devd ${setup.devdSummary}` : "no devd target",
@@ -100,7 +101,7 @@ export function ConnectPage({
           }
         }}
       />
-    </section>
+    </PageLayout>
   );
 }
 

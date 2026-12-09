@@ -4,6 +4,7 @@ import type { DeviceRecord, UpsStatus } from "../../api/types";
 import { formatTemp } from "../../utils/format";
 import { Chain } from "../shared/chain";
 import { InfoPanel } from "../shared/info-panel";
+import { PageLayout } from "../shared/page-layout";
 import { cellTempTone, overallThermalState, thermalStateTone } from "../shared/thermal";
 import type { ActiveAlertsViewState, OverviewTone } from "../shared/types";
 import { AlertsPanel } from "./alerts-page";
@@ -17,14 +18,14 @@ export function SafetyPage({
   alerts?: ActiveAlertsViewState;
 }) {
   return (
-    <section className="page-flow safety-page">
+    <PageLayout className="safety-page">
       {alerts ? <AlertsPanel record={record} state={alerts} /> : null}
       <div className="safety-grid">
         <ProtectionPanel record={record} />
         <ThermalPanel record={record} />
       </div>
       <TpsEnableInterlockPanel record={record} />
-    </section>
+    </PageLayout>
   );
 }
 

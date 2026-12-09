@@ -17,6 +17,7 @@ import {
   resolveUpsHardwareCapability,
 } from "../shared/hardware";
 import { InfoPanel } from "../shared/info-panel";
+import { PageLayout } from "../shared/page-layout";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
 
 export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
@@ -25,7 +26,7 @@ export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
   const hardware = resolveUpsHardwareCapability(record);
   const alias = record.target.alias?.trim() || identity?.device_id || record.target.deviceId;
   return (
-    <section className="page-flow device-info-page">
+    <PageLayout className="device-info-page">
       <section className="device-hero" aria-label="Device identity">
         <div className="device-hero-identity">
           <h2>{alias}</h2>
@@ -42,7 +43,7 @@ export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
         <FirmwareCard identity={identity} />
         <HardwareCard hardware={hardware} />
       </div>
-    </section>
+    </PageLayout>
   );
 }
 

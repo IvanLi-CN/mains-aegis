@@ -2,6 +2,7 @@ import { Cable } from "lucide-react";
 
 import type { DeviceRecord } from "../../api/types";
 import { InfoPanel, MetricLine } from "../shared/info-panel";
+import { PageLayout } from "../shared/page-layout";
 import { UsbDeveloperConsole } from "../shared/usb-console";
 
 export function ApiDebugPage({ record }: { record: DeviceRecord }) {
@@ -16,7 +17,7 @@ export function ApiDebugPage({ record }: { record: DeviceRecord }) {
       : null,
   };
   return (
-    <section className="page-flow">
+    <PageLayout>
       <div className="api-layout">
         <InfoPanel title="Endpoints" icon={Cable}>
           <MetricLine label="Ping" value="/api/v1/ping" />
@@ -34,6 +35,6 @@ export function ApiDebugPage({ record }: { record: DeviceRecord }) {
       {record.serial ? (
         <UsbDeveloperConsole logs={record.serial.logs} trace={record.serial.trace} />
       ) : null}
-    </section>
+    </PageLayout>
   );
 }

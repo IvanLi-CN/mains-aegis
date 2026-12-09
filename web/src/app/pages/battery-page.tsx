@@ -23,6 +23,7 @@ import type {
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
 import { ButtonLabel } from "../shared/feedback";
+import { PageLayout } from "../shared/page-layout";
 import { cellTempTone } from "../shared/thermal";
 
 export function BatteryPage({ record }: { record: DeviceRecord }) {
@@ -34,7 +35,7 @@ export function BatteryPage({ record }: { record: DeviceRecord }) {
   const cellModel = buildCellBalanceModel(cells, battery);
   const precharge = useUvPrecharge(record, battery);
   return (
-    <section className="page-flow battery-page">
+    <PageLayout className="battery-page">
       {guidance ? <BatteryIssueBanner guidance={guidance} code={battery?.issue_detail} /> : null}
       <BatteryHero battery={battery} />
       <div className="battery-panels">
@@ -42,7 +43,7 @@ export function BatteryPage({ record }: { record: DeviceRecord }) {
         <BatteryPathPanel battery={battery} />
       </div>
       <PrechargeSection precharge={precharge} />
-    </section>
+    </PageLayout>
   );
 }
 

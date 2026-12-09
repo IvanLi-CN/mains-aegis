@@ -8,6 +8,7 @@ import { batteryIssueGuidance } from "../shared/battery-issues";
 import { formatPowerWatts, formatRemainingMinutes } from "../shared/format";
 import { hardwareCapabilityHeadline, resolveUpsHardwareCapability } from "../shared/hardware";
 import { overviewInputSourceLabel } from "../shared/overview";
+import { PageLayout } from "../shared/page-layout";
 import { deviceSectionHref, navigate, withBasePath } from "../shared/route";
 import type { ActiveAlertsViewState, OverviewTone } from "../shared/types";
 
@@ -382,7 +383,7 @@ export function DeviceOverviewPage({
     { id: "api", label: "API & console" },
   ] as const;
   return (
-    <section className="page-flow device-overview" data-evidence-target="device-overview">
+    <PageLayout className="device-overview" data-evidence-target="device-overview">
       <section className="power-path" aria-label="Power path">
         {path.map((node, index) => (
           <Fragment key={node.key}>
@@ -474,7 +475,7 @@ export function DeviceOverviewPage({
           }`}
         </p>
       </footer>
-    </section>
+    </PageLayout>
   );
 }
 

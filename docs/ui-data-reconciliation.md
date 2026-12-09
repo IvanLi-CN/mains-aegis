@@ -124,6 +124,8 @@
 
 ## 3. Web App 呈现矩阵
 
+所有页面通过共享 `PageLayout`（`web/src/app/shared/page-layout.tsx`）统一管理内容宽度：`wide` ≤1600px（数据密集页面）、`form` ≤880px（Settings 表单）；页面内部间距仍由 `page-flow` 网格提供。
+
 ### 3.1 Fleet（`/`）
 
 页面结构为：app bar（`Fleet / Add device / Docs`）→ 结论行（`Fleet clear` / `Every device needs attention` 一类结论词 + 严重级徽标 + 可点击的 critical/warning 计数与总数）→ 工具行（搜索框 + 严重级过滤）→ 响应式设备卡片网格。网格规则以 [web-management-ui.md 网格规则](web-management-ui.md) 为准：手机 1 列、`≥640px` 2 列、`≥1024px` 3 列、`≥1440px` 4 列，卡片最小宽度约 280px，`8px` 圆角与轻边框，状态色只用于 badge、mode pill 与状态点，不整卡染色。
@@ -286,7 +288,7 @@
 
 ### 3.8 Settings（`/devices/:id/settings`）
 
-页面为窄版布局（`page-flow narrow`，≤880px），由两张卡片组成：
+页面使用 `PageLayout` 的 `form` 宽度（≤880px），由两张卡片组成：
 
 - **`WiFi provisioning`**：`wifi.ssid`（只读回填）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
 - **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。

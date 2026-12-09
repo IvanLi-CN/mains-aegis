@@ -14,6 +14,7 @@ import { useFirmwareCatalog } from "./firmware/use-firmware-catalog";
 import { useFirmwareFlash } from "./firmware/use-firmware-flash";
 import { useFirmwareSelection } from "./firmware/use-firmware-selection";
 import { useFlashLogPanel } from "./firmware/use-flash-log-panel";
+import { PageLayout } from "./shared/page-layout";
 
 export function FirmwarePage({ record }: { record: DeviceRecord }) {
   const registry = useDeviceRegistry();
@@ -61,7 +62,7 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
   }
 
   return (
-    <section className="page-flow firmware-page" data-evidence-target="firmware-flash">
+    <PageLayout className="firmware-page" data-evidence-target="firmware-flash">
       <FirmwareStatus
         record={record}
         currentArtifact={currentArtifact}
@@ -90,6 +91,6 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         selectedArtifactId={selection.selectedArtifactId}
         onSelect={selectArtifact}
       />
-    </section>
+    </PageLayout>
   );
 }

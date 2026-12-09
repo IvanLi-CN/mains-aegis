@@ -10,6 +10,7 @@ import { powerReasonLabel } from "../shared/battery-issues";
 import { Chain, StateChip } from "../shared/chain";
 import { errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import { boolLabel, formatPowerWatts, formatRemainingMinutes } from "../shared/format";
+import { PageLayout } from "../shared/page-layout";
 import {
   powerStopSummary,
   powerThresholdSummary,
@@ -801,7 +802,7 @@ export function PowerPage({ record }: { record: DeviceRecord }) {
   const discharging = buildDischargingModel(record.status, charging);
   const control = buildChargeControlModel(manual.liveDetail, record.status);
   return (
-    <section className="page-flow">
+    <PageLayout>
       <PowerChargingSection
         status={record.status}
         manual={manual}
@@ -811,7 +812,7 @@ export function PowerPage({ record }: { record: DeviceRecord }) {
       />
       <PowerDischargingSection status={record.status} discharging={discharging} />
       <ChargeRequestDialog manual={manual} dialog={dialog} />
-    </section>
+    </PageLayout>
   );
 }
 

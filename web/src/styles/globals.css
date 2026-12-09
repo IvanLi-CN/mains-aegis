@@ -342,7 +342,11 @@ a {
   gap: 20px;
 }
 
-.page-flow.narrow {
+.page-width-wide {
+  max-width: 1600px;
+}
+
+.page-width-form {
   max-width: 880px;
 }
 

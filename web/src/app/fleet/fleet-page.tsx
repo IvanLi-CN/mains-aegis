@@ -4,6 +4,7 @@ import { SegmentedControl } from "../../components/ui/segmented-control";
 import { formatPercent, timeAgo } from "../../utils/format";
 import { deviceSeverity, modeLabel, type Severity, severityRank } from "../../utils/severity";
 import { activeRecordTransport, channelBadgeLabel } from "../shared/channels";
+import { PageLayout } from "../shared/page-layout";
 import { deviceHref, navigate, withBasePath } from "../shared/route";
 import { streamPresentation } from "../shared/stream";
 import {
@@ -44,7 +45,7 @@ export function FleetPage({
     );
 
   return (
-    <section className="page-flow">
+    <PageLayout>
       <div className="toolbar">
         <label className="search-box">
           <Search size={16} />
@@ -88,7 +89,7 @@ export function FleetPage({
           <FleetEmptyState hasDevices={entries.length > 0} />
         )}
       </div>
-    </section>
+    </PageLayout>
   );
 }
 
