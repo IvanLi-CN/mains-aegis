@@ -5191,12 +5191,27 @@ textarea::placeholder {
   font-variant-numeric: tabular-nums;
 }
 
-.firmware-support-panel {
+.firmware-flash-body {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: hidden;
-  border-top: 1px solid var(--color-hairline);
-  background: transparent;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 16px;
+}
+
+.firmware-flash-context {
+  display: grid;
+  gap: 16px;
+}
+
+.firmware-flash-operation {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .firmware-flash-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .firmware-context-section {
@@ -5204,13 +5219,12 @@ textarea::placeholder {
   align-content: start;
   gap: 10px;
   min-width: 0;
-  padding: 12px 0 0;
+  padding: 0;
 }
 
 .firmware-context-section + .firmware-context-section {
-  border-left: 1px solid var(--color-hairline);
-  padding-left: 14px;
-  margin-left: 14px;
+  border-top: 1px solid var(--color-hairline);
+  padding-top: 12px;
 }
 
 .firmware-context-section header {
@@ -5262,27 +5276,14 @@ textarea::placeholder {
   gap: 12px;
 }
 
-.firmware-flash-layout {
-  display: grid;
-  min-height: 0;
-  height: 100%;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-}
-
 .firmware-flash-primary {
   display: grid;
   gap: 8px;
 }
 
 .firmware-flash-action-panel {
-  grid-column: 1 / -1;
-  grid-row: 2;
   display: grid;
   gap: 6px;
-  border-top: 1px solid var(--color-hairline);
-  padding-top: 10px;
 }
 
 .firmware-flash-action-body {
@@ -5290,10 +5291,6 @@ textarea::placeholder {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.firmware-flash-side {
-  display: contents;
 }
 
 .firmware-flash-metrics {
@@ -5369,7 +5366,7 @@ textarea::placeholder {
 
 .firmware-confirm-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, max-content);
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -5398,9 +5395,7 @@ textarea::placeholder {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .firmware-action-row {
@@ -5416,14 +5411,11 @@ textarea::placeholder {
 }
 
 .firmware-log-panel {
-  grid-column: 1 / -1;
-  grid-row: 3;
   display: grid;
-  min-height: 0;
   height: 100%;
+  min-height: 0;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 6px;
-  align-self: stretch;
   --firmware-log-line-height: 22px;
   --firmware-log-expanded-max-height: 320px;
   border-radius: 8px;
@@ -5458,8 +5450,7 @@ textarea::placeholder {
   display: grid;
   align-content: start;
   gap: 3px;
-  min-height: calc(var(--firmware-log-line-height) * 4);
-  max-height: 220px;
+  min-height: 0;
   overflow: auto;
   font-family: var(--font-mono);
 }

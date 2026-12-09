@@ -86,41 +86,45 @@ export function FirmwareFlash({
         </Button>
       </header>
       {selectedArtifact ? (
-        <>
-          <FlashInfoCard method={method} flash={flash} logPanel={logPanel} />
-          <div className="firmware-support-panel">
-            <FirmwareInfoSection
-              selectedArtifact={selectedArtifact}
-              selectedEntry={selectedEntry}
-              currentArtifact={currentArtifact}
-              selectedImages={selectedImages}
-            />
-            <HardwareInfoSection
-              record={record}
-              identity={identity}
-              method={method}
-              currentDevdDevice={currentDevdDevice}
-              devdMessage={devdMessage}
-              selectedImages={selectedImages}
-              webSerialAvailable={flash.webSerialAvailable}
-              devdArtifactLocal={flash.devdArtifactLocal}
-            />
+        <div className="firmware-flash-body">
+          <div className="firmware-flash-context">
+            <Card className="firmware-detail-section firmware-flash-context-card">
+              <CardContent className="firmware-section-content">
+                <FirmwareInfoSection
+                  selectedArtifact={selectedArtifact}
+                  selectedEntry={selectedEntry}
+                  currentArtifact={currentArtifact}
+                  selectedImages={selectedImages}
+                />
+                <HardwareInfoSection
+                  record={record}
+                  identity={identity}
+                  method={method}
+                  currentDevdDevice={currentDevdDevice}
+                  devdMessage={devdMessage}
+                  selectedImages={selectedImages}
+                  webSerialAvailable={flash.webSerialAvailable}
+                  devdArtifactLocal={flash.devdArtifactLocal}
+                />
+              </CardContent>
+            </Card>
+            <Card className="firmware-detail-section firmware-flash-action-card">
+              <CardContent className="firmware-section-content">
+                <FlashActionPanel flash={flash} />
+              </CardContent>
+            </Card>
           </div>
-        </>
+          <div className="firmware-flash-operation">
+            <FlashInfoCard method={method} flash={flash} />
+            <FlashLogPanel flashLog={flash.flashLog} {...logPanel} />
+          </div>
+        </div>
       ) : null}
     </section>
   );
 }
 
-function FlashInfoCard({
-  method,
-  flash,
-  logPanel,
-}: {
-  method: FlashMethod;
-  flash: FirmwareFlashController;
-  logPanel: FlashLogPanelController;
-}) {
+function FlashInfoCard({ method, flash }: { method: FlashMethod; flash: FirmwareFlashController }) {
   return (
     <Card className="firmware-detail-section firmware-flash-section">
       <CardHeader className="firmware-flash-header">
@@ -138,28 +142,22 @@ function FlashInfoCard({
         </Badge>
       </CardHeader>
       <CardContent className="firmware-section-content">
-        <div className="firmware-flash-layout">
-          <div className="firmware-flash-primary">
-            <div className="firmware-flash-topline">
-              <div>
-                <strong>{Math.round(flash.progress.percent)}%</strong>
-                <span>{flash.progress.message}</span>
-              </div>
-            </div>
-            <Progress value={flash.progress.percent} />
-            <div className="firmware-flash-metrics">
-              <MetricRow label="Stage" value={flash.progress.stage} />
-              <MetricRow label="Task" value={flash.flashState} />
-              <MetricRow label="Written" value={formatByteCount(flash.progress.written)} />
-              <MetricRow label="Total" value={formatByteCount(flash.progress.total)} />
-              <MetricRow label="Path" value={method === "devd" ? "devd adapter" : "Web Serial"} />
-              <MetricRow label="Outcome" value={flash.message ?? "No run"} />
+        <div className="firmware-flash-primary">
+          <div className="firmware-flash-topline">
+            <div>
+              <strong>{Math.round(flash.progress.percent)}%</strong>
+              <span>{flash.progress.message}</span>
             </div>
           </div>
-          <div className="firmware-flash-side">
-            <FlashActionPanel flash={flash} />
+          <Progress value={flash.progress.percent} />
+          <div className="firmware-flash-metrics">
+            <MetricRow label="Stage" value={flash.progress.stage} />
+            <MetricRow label="Task" value={flash.flashState} />
+            <MetricRow label="Written" value={formatByteCount(flash.progress.written)} />
+            <MetricRow label="Total" value={formatByteCount(flash.progress.total)} />
+            <MetricRow label="Path" value={method === "devd" ? "devd adapter" : "Web Serial"} />
+            <MetricRow label="Outcome" value={flash.message ?? "No run"} />
           </div>
-          <FlashLogPanel flashLog={flash.flashLog} {...logPanel} />
         </div>
       </CardContent>
     </Card>
@@ -224,7 +222,9 @@ function FlashLogPanel({
       <div className="firmware-log-header">
         <span className="eyebrow">Stage log</span>
         <div className="firmware-log-actions">
-          <Badge className="ui-badge-muted">{flashLog.length} entries</Badge>
+          <Badge className="ui-badge-muted">
+            {flashLog.length} {flashLog.length === 1 ? "entry" : "entries"}
+          </Badge>
           <Button type="button" variant="ghost" size="sm" onClick={toggleLogExpanded}>
             {logExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             {logExpanded ? "Collapse" : "Expand"}
