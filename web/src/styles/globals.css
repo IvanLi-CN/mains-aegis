@@ -7304,6 +7304,12 @@ textarea::placeholder {
   .device-page-frame {
     gap: 16px;
   }
+
+  /* The path label takes its own line so the node/gate chips get the
+   * full row width. */
+  .battery-path-label {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 520px) {
