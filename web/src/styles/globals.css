@@ -6460,7 +6460,8 @@ textarea::placeholder {
   }
 
   .power-path {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .power-path-link {
@@ -6468,11 +6469,17 @@ textarea::placeholder {
   }
 
   .power-path-node {
-    padding: 12px 0;
+    padding: 12px 14px;
   }
 
-  .power-path-node ~ .power-path-node {
+  /* Two nodes per row: the second column and the second row carry the
+   * hairline separators. */
+  .power-path-node:nth-of-type(n + 3) {
     border-top: 1px solid var(--color-hairline);
+  }
+
+  .power-path-node:nth-of-type(2n) {
+    border-inline-start: 1px solid var(--color-hairline);
   }
 
   .app-nav-link {
