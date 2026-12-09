@@ -6322,7 +6322,8 @@ textarea::placeholder {
   color: var(--color-ink);
 }
 
-.battery-hero {
+.battery-hero,
+.thermal-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
   gap: 24px;
@@ -6330,6 +6331,52 @@ textarea::placeholder {
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+}
+
+.thermal-hero-caption {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.thermal-sensor-value.tone-ok {
+  color: var(--color-status-ok);
+}
+
+.thermal-sensor-value.tone-warning {
+  color: var(--color-status-warning);
+}
+
+.thermal-sensor-value.tone-critical {
+  color: var(--color-status-critical);
+}
+
+.thermal-sensor-value.tone-offline {
+  color: var(--color-muted);
+}
+
+.thermal-cell-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+
+.thermal-threshold-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.thermal-threshold-dot.tone-ok {
+  background: var(--color-status-ok);
+}
+
+.thermal-threshold-dot.tone-warning {
+  background: var(--color-status-warning);
+}
+
+.thermal-threshold-dot.tone-critical {
+  background: var(--color-status-critical);
 }
 
 .battery-hero-soc {

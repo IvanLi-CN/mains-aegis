@@ -17,26 +17,108 @@ import {
   resolveUpsHardwareCapability,
 } from "../shared/hardware";
 import { InfoPanel, MetricLine } from "../shared/info-panel";
+import { cellTempTone, overallThermalState, thermalStateTone } from "../shared/thermal";
 import type { UiFeedback } from "../shared/types";
 
 export function ThermalPage({ record }: { record: DeviceRecord }) {
   const thermal = record.status?.thermal;
+  const battery = record.status?.battery;
+  const sensors = [
+    { key: "a", label: "TMP A", temp: thermal?.tmp_a_c, state: thermal?.tmp_a_state ?? "unknown" },
+    { key: "b", label: "TMP B", temp: thermal?.tmp_b_c, state: thermal?.tmp_b_state ?? "unknown" },
+  ];
+  const hottest = sensors.reduce<(typeof sensors)[number] | null>((best, sensor) => {
+    if (typeof sensor.temp !== "number") return best;
+    if (best === null || typeof best.temp !== "number" || sensor.temp > best.temp) return sensor;
+    return best;
+  }, null);
+  const overall = overallThermalState(sensors.map((sensor) => sensor.state));
+  const cells = battery?.cell_temp_c ?? [];
+  const gate = record.status?.output.gate_reason ?? "none";
+  const charger = record.status?.charger.state ?? "unknown";
   return (
-    <section className="page-flow">
-      <div className="detail-grid">
-        <InfoPanel title="TMP A" icon={Thermometer}>
-          <MetricLine label="State" value={thermal?.tmp_a_state ?? "--"} />
-          <MetricLine label="Temperature" value={formatTemp(thermal?.tmp_a_c)} />
-        </InfoPanel>
-        <InfoPanel title="TMP B" icon={Thermometer}>
-          <MetricLine label="State" value={thermal?.tmp_b_state ?? "--"} />
-          <MetricLine label="Temperature" value={formatTemp(thermal?.tmp_b_c)} />
-        </InfoPanel>
-        <InfoPanel title="Protection context" icon={AlertTriangle}>
-          <MetricLine label="Output gate" value={record.status?.output.gate_reason ?? "none"} />
-          <MetricLine label="Charger" value={record.status?.charger.state ?? "--"} />
-        </InfoPanel>
-      </div>
+    <section className="page-flow thermal-page">
+      <section className="battery-hero thermal-hero" aria-label="Thermal status">
+        <div className="battery-hero-soc">
+          <span className="battery-eyebrow">Thermal status</span>
+          <div className="battery-hero-number">
+            <strong>{formatTemp(hottest?.temp)}</strong>
+            <span className={`battery-state-chip tone-${thermalStateTone(overall)}`}>
+              {overall}
+            </span>
+          </div>
+          <p className="thermal-hero-caption">
+            {hottest ? `${hottest.label} · hottest sensor` : "No thermal telemetry"}
+          </p>
+          <div className="battery-hero-facts">
+            {sensors.map((sensor) => (
+              <span key={sensor.key}>
+                <b className={`thermal-sensor-value tone-${thermalStateTone(sensor.state)}`}>
+                  {formatTemp(sensor.temp)}
+                </b>
+                <small>{sensor.label}</small>
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="battery-readiness">
+          <span className="battery-eyebrow">Protection context</span>
+          <div className="battery-chip-row">
+            <span className={`battery-chip tone-${gate === "none" ? "ok" : "warning"}`}>
+              Output gate {gate}
+            </span>
+            <span
+              className={`battery-chip tone-${charger === "ok" ? "ok" : charger === "fault" ? "critical" : "neutral"}`}
+            >
+              Charger {charger}
+            </span>
+          </div>
+          <p className="battery-last-result">Thermal limits gate charging and output.</p>
+        </div>
+      </section>
+      <section className="battery-panel thermal-cells" aria-label="Cell temperatures">
+        <header className="battery-panel-head">
+          <h2>
+            <Thermometer size={18} aria-hidden="true" />
+            Cell temperatures
+          </h2>
+        </header>
+        {cells.length > 0 ? (
+          <>
+            <div className="thermal-cell-strip">
+              {cells.map((temp, index) => (
+                <span
+                  // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
+                  key={index}
+                  className={`battery-cell-temp tone-${cellTempTone(temp)}`}
+                >
+                  <Thermometer size={12} aria-hidden="true" />C{index + 1} {formatTemp(temp)}
+                </span>
+              ))}
+            </div>
+            <ul className="battery-cell-legend" aria-label="Cell temperature thresholds">
+              <li>
+                <i className="thermal-threshold-dot tone-ok" aria-hidden="true" />
+                Normal 0–45 ℃
+              </li>
+              <li>
+                <i className="thermal-threshold-dot tone-warning" aria-hidden="true" />
+                Warm 45–55 ℃
+              </li>
+              <li>
+                <i className="thermal-threshold-dot tone-critical" aria-hidden="true" />
+                Hot ≥ 55 ℃
+              </li>
+              <li>
+                <i className="thermal-threshold-dot tone-warning" aria-hidden="true" />
+                Cold &lt; 0 ℃
+              </li>
+            </ul>
+          </>
+        ) : (
+          <p className="battery-precharge-idle">No per-cell temperature telemetry.</p>
+        )}
+      </section>
     </section>
   );
 }

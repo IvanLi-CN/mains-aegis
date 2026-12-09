@@ -23,6 +23,7 @@ import type {
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
 import { ButtonLabel } from "../shared/feedback";
+import { cellTempTone } from "../shared/thermal";
 
 export function BatteryPage({ record }: { record: DeviceRecord }) {
   const battery = record.status?.battery;
@@ -657,13 +658,6 @@ function cellOverTone(isBalancing: boolean, balancingActive: boolean): string {
   if (isBalancing) return "balancing";
   if (balancingActive) return "steady";
   return "idle";
-}
-
-function cellTempTone(c: number | null | undefined): string {
-  if (c === null || c === undefined) return "offline";
-  if (c >= 55) return "critical";
-  if (c >= 45 || c < 0) return "warning";
-  return "ok";
 }
 
 function formatCapacity(

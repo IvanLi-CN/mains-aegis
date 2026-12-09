@@ -255,7 +255,7 @@
 
 ### 3.6 Thermal（`/devices/:id/thermal`）
 
-`thermal.tmp_a_state/tmp_a_c`、`tmp_b_state/tmp_b_c`，以及作为解释上下文的 `output.gate_reason`、`charger.state`。无趋势图（契约无历史采样）。
+`thermal.tmp_a_state/tmp_a_c`、`tmp_b_state/tmp_b_c`、`battery.cell_temp_c[]`，以及作为解释上下文的 `output.gate_reason`、`charger.state`。Hero 显示最高温、整体状态与两路传感器；逐节温度复用 Battery 页的阈值着色。无趋势图（契约无历史采样）。
 
 ### 3.7 Alerts（`/devices/:id/alerts`）
 
