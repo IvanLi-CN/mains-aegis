@@ -154,7 +154,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
   return { snapshot, loading, error, lastUpdated, refresh };
 }
 
-export function AlertsPage({
+export function AlertsPanel({
   record,
   state,
 }: {
@@ -242,85 +242,83 @@ export function AlertsPage({
 
   const alerts = snapshot?.alerts ?? [];
   return (
-    <section className="page-flow alerts-page" data-evidence-target="device-alerts">
-      <section className="info-panel alerts-panel">
-        <div className="alerts-heading">
-          <div>
-            <span className="eyebrow">Active alerts</span>
-            <h2>{alerts.length === 0 ? "No active alerts" : `${alerts.length} active`}</h2>
-            <span className="alerts-live-status">
-              Auto-updates every 2 seconds
-              {lastUpdated ? ` · updated ${timeAgo(lastUpdated)}` : ""}
-            </span>
-          </div>
-          <button
-            className="icon-button"
-            type="button"
-            onClick={() => void refresh()}
-            title="Refresh alerts"
-            aria-label="Refresh alerts"
-          >
-            <RefreshCw size={18} className={loading ? "spin-icon" : ""} />
-          </button>
+    <section className="info-panel alerts-panel" data-evidence-target="device-alerts">
+      <div className="alerts-heading">
+        <div>
+          <span className="eyebrow">Active alerts</span>
+          <h2>{alerts.length === 0 ? "No active alerts" : `${alerts.length} active`}</h2>
+          <span className="alerts-live-status">
+            Auto-updates every 2 seconds
+            {lastUpdated ? ` · updated ${timeAgo(lastUpdated)}` : ""}
+          </span>
         </div>
-        {error || actionError ? (
-          <p className="form-message is-error" role="alert">
-            {actionError ?? error}
-          </p>
-        ) : null}
-        {!loading && alerts.length === 0 && !error ? (
-          <div className="alerts-empty">
-            <BellRing size={24} />
-            <span>All monitored conditions are clear.</span>
-          </div>
-        ) : null}
-        <div className="alerts-list">
-          {alerts.map((alert) => {
-            const copy = alertCopy[alert.alert_id];
-            const busy = muting === alert.alert_id;
-            return (
-              <article
-                className={`alert-row is-${alert.severity}`}
-                key={`${alert.alert_id}:${alert.instance_id}`}
-              >
-                <AlertTriangle size={20} aria-hidden="true" />
-                <div className="alert-row-copy">
-                  <div>
-                    <strong>{copy.title}</strong>
-                    <span className="alert-severity">{alert.severity}</span>
-                  </div>
-                  <p>{alert.summary ?? copy.summary}</p>
-                </div>
-                <div className="alert-sound">
-                  <span>{alertSoundLabel(alert.sound_state)}</span>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    disabled={Boolean(error) || alert.sound_state === "muted" || busy}
-                    onClick={() => void mute(alert)}
-                    title={
-                      error
-                        ? "Refresh alerts before muting"
-                        : alert.sound_state === "audible"
-                          ? "Mute this alert"
-                          : alertSoundLabel(alert.sound_state)
-                    }
-                    aria-label={`Mute ${copy.title}`}
-                  >
-                    {busy ? (
-                      <Loader2 className="spin-icon" size={18} />
-                    ) : alert.sound_state === "audible" ? (
-                      <Volume2 size={18} />
-                    ) : (
-                      <VolumeX size={18} />
-                    )}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+        <button
+          className="icon-button"
+          type="button"
+          onClick={() => void refresh()}
+          title="Refresh alerts"
+          aria-label="Refresh alerts"
+        >
+          <RefreshCw size={18} className={loading ? "spin-icon" : ""} />
+        </button>
+      </div>
+      {error || actionError ? (
+        <p className="form-message is-error" role="alert">
+          {actionError ?? error}
+        </p>
+      ) : null}
+      {!loading && alerts.length === 0 && !error ? (
+        <div className="alerts-empty">
+          <BellRing size={24} />
+          <span>All monitored conditions are clear.</span>
         </div>
-      </section>
+      ) : null}
+      <div className="alerts-list">
+        {alerts.map((alert) => {
+          const copy = alertCopy[alert.alert_id];
+          const busy = muting === alert.alert_id;
+          return (
+            <article
+              className={`alert-row is-${alert.severity}`}
+              key={`${alert.alert_id}:${alert.instance_id}`}
+            >
+              <AlertTriangle size={20} aria-hidden="true" />
+              <div className="alert-row-copy">
+                <div>
+                  <strong>{copy.title}</strong>
+                  <span className="alert-severity">{alert.severity}</span>
+                </div>
+                <p>{alert.summary ?? copy.summary}</p>
+              </div>
+              <div className="alert-sound">
+                <span>{alertSoundLabel(alert.sound_state)}</span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  disabled={Boolean(error) || alert.sound_state === "muted" || busy}
+                  onClick={() => void mute(alert)}
+                  title={
+                    error
+                      ? "Refresh alerts before muting"
+                      : alert.sound_state === "audible"
+                        ? "Mute this alert"
+                        : alertSoundLabel(alert.sound_state)
+                  }
+                  aria-label={`Mute ${copy.title}`}
+                >
+                  {busy ? (
+                    <Loader2 className="spin-icon" size={18} />
+                  ) : alert.sound_state === "audible" ? (
+                    <Volume2 size={18} />
+                  ) : (
+                    <VolumeX size={18} />
+                  )}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
     </section>
   );
 }

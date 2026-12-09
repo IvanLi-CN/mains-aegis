@@ -35,7 +35,7 @@ export function overviewAttentionItems(
       key: `alert:${primary.alert_id}:${primary.instance_id}`,
       title: copy?.title ?? primary.alert_id,
       detail: primary.summary ?? copy?.summary ?? "",
-      href: deviceSectionHref(record, "alerts"),
+      href: deviceSectionHref(record, "safety"),
       tone: primary.severity,
     });
   }
@@ -253,7 +253,7 @@ function alertsReadoutGroup(
     key: "alerts",
     title: "Alerts",
     tone: alertTone,
-    href: deviceSectionHref(record, "alerts"),
+    href: deviceSectionHref(record, "safety"),
     rows: [
       {
         label: "Active",
@@ -278,7 +278,7 @@ function thermalReadoutGroup(
     key: "thermal",
     title: "Thermal",
     tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
-    href: deviceSectionHref(record, "power"),
+    href: deviceSectionHref(record, "safety"),
     rows: [
       {
         label: "TMP A",

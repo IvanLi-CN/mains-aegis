@@ -59,7 +59,6 @@ export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
             value={hardwareCapabilitySourceLabel(hardwareCapability.source)}
           />
         </InfoPanel>
-        <TpsEnableInterlockPanel record={record} />
       </div>
     </section>
   );

@@ -199,7 +199,6 @@
 6. **证据健康行**：作为 `Charging` 区块的**页脚**（`grid-column: 1 / -1`，顶部细线，内边距 8px），只呈现状态型证据（是/否/状态词），每项是「圆点 + 事实 + 值」（`Charger state ok · VBAT present yes · Charge FET yes`）。纯数字证据是原始寄存器码，不在界面呈现；其解码后的读数在手动充电弹窗中出现，避免原始码与带单位读数并置。
 7. **`Discharging` 流图**：`DC IN → Outputs` 两级，连接列写 `recoverable <…>`；下方两分支 `OUT A` / `OUT B` 各自带电压/电流/状态。
 8. **`Gate` 行**：作为分支区块的**页脚**（`grid-column: 1 / -1`，顶部细线，内边距 10px），gate reason 徽标 + 状态链 `requested → active → recoverable`，与上方两分支对应。
-9. **`Thermal` 区块**：区块头为 `Thermal` + 整体状态徽章 + `hottest <…> · TMP A/B`；主体左列是 TMP A / TMP B 的读数（按状态着色）与状态词，右列是 C1–C4 逐节温度（温度计图标 + `℃` + 阈值着色）。温度与保护同页，保护结论仍由流图状态词、`Gate` 行与健康行给出。
 
 页面无 KV 行、无卡片、无指标瓦片、无段落堆叠；唯一的折叠是 `Control` 簇的配置块（触发器常驻显示当前生效的限值，见步骤 5）。第一屏只回答「能量现在从哪来、到哪去、卡在哪里」。手动充电只在弹窗（浮层配方：`--radius-popover` + 胶囊控件）中发起。
 
@@ -226,7 +225,6 @@
 | `telemetry.{input_source,target_voltage_mv,input_limit_summary,output_limit_summary,vindpm_mv,iindpm_ma}` | `Control` 簇头 `current <…>`；配置折叠触发器（当前生效限值：`pressure_state=limited` 时 `input_limit_summary`，否则 `output_limit_summary`）；展开后为按域分组的配置栅格（`Voltage`: target / VINDPM；`Input`: limit / IINDPM；`Output`: limit）；同一批读数也在手动充电弹窗内呈现 |
 | `telemetry.power_telemetry_fresh`（缺省回退 `status.charge_control.power_telemetry_fresh`） | `Charger` 簇头的 `fresh` / `stale` 徽标 |
 | `evidence[].{label,value}` | 证据健康行（全部状态型条目，不截断：圆点 + 事实 + 值）；纯数字条目为原始寄存器码，不呈现 |
-| `thermal.{tmp_a_state,tmp_a_c,tmp_b_state,tmp_b_c}`、`battery.cell_temp_c[]` | `Thermal` 区块：TMP A/B 读数与状态、C1–C4 逐节温度（`≥45 ℃` 警告、`≥55 ℃` 严重） |
 | `output.requested`、`gate_reason` | `Gate` 簇的状态徽标与链首 `requested`；`gate` 同时作为 `Outputs` 阶段副读数 |
 | `output.active`、`recoverable` | `Outputs` 阶段状态词（`live` / `off`）、连接列 `recoverable <…>` 与 `Gate` 链 |
 | `out_a/out_b.{vbus_mv,iout_ma,state,enabled}` | `Discharging` 流图的两条分支（读数 + 电流 + 状态词）；`enabled` 由状态词体现 |
@@ -255,13 +253,29 @@
 
 `battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah,full_charge_capacity_mah,energy_mwh,full_capacity_mwh,cell_mv[],cell_temp_c[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；逐节温度在电芯行内以带温度计图标的 `℃` 列显示，按 `≥45 ℃` 警告、`≥55 ℃` 严重着色，容量与能量以 `remaining / full` 呈现（`mAh` 与 `mWh`）。`cell_temp_c[4]` 由电芯间 NTC 推算：`C1=TS2`、`C2=(TS2+TS3)/2`、`C3=(TS3+TS4)/2`、`C4=TS4`；`TS1` 是板侧温度点，不参与电芯温度。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
 
-### 3.6 Alerts（`/devices/:id/alerts`）
+### 3.6 Safety（`/devices/:id/safety`）
 
-`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{id}/{instance}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
+安全、保护与温度同页；`/alerts` 旧链接解析到本页。
+
+- **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{id}/{instance}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
+- **`Protection` 面板**：输出门控原因（`output.gate_reason`）、充电器状态（`charger.state`）、CHG/DSG/PCHG FET（`battery.charge_fet_on` / `discharge_fet_on` / `precharge_fet_on`）、电池包存在性（`no_battery`）、放电就绪（`discharge_ready`）、恢复中（`recovery_pending`）与 BMS 问题（`issue_detail`）；按 ok / warning / critical 着色。
+- **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
+- **`TPS enable interlock` 面板**：`diag-snapshot` 的 `mcu.runtime` 联锁状态（`tps_en_effective_inhibit`、来源、断言/释放时刻、失败通道）。
+
+| 数据 | 位置 |
+| --- | --- |
+| `alerts[].{alert_id,severity,sound_state,summary}` | `Alerts` 面板 |
+| `output.gate_reason` | `Protection` 面板「Output gate」 |
+| `charger.state` | `Protection` 面板「Charger」 |
+| `battery.{charge_fet_on,discharge_fet_on,precharge_fet_on}` | `Protection` 面板 FET 三行 |
+| `battery.{no_battery,discharge_ready,recovery_pending,issue_detail}` | `Protection` 面板「Pack」/「Discharge」/「Recovery」/「BMS issue」 |
+| `thermal.{tmp_a_state,tmp_a_c,tmp_b_state,tmp_b_c}` | `Thermal` 面板读数与状态、整体徽章、最高温 |
+| `battery.cell_temp_c[]` | `Thermal` 面板底部逐节温度行（附加信息） |
+| `mcu.runtime` 联锁字段 | `TPS enable interlock` 面板 |
 
 ### 3.7 Device（`/devices/:id/device`）
 
-`device_id`、`hostname`、`hostname_fqdn`、`api_version`、`network.{state,ipv4,gateway,rssi_dbm}`、`firmware.{package_version,build_profile,build_id,git_sha}`、`hardware_capabilities`、TPS_EN 联锁面板（经 `diag-snapshot` 的 `mcu.runtime`）。
+`device_id`、`hostname`、`hostname_fqdn`、`api_version`、`network.{state,ipv4,gateway,rssi_dbm}`、`firmware.{package_version,build_profile,build_id,git_sha}`、`hardware_capabilities`。
 
 未呈现：`short_id`、`role`、`network.dns`、`network.is_static`、`capabilities.*`、`firmware.src_hash`、`firmware.git_dirty`、`firmware.features`、`firmware.defmt`。
 

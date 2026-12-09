@@ -1,10 +1,10 @@
-import { ChevronRight, Thermometer } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { resolvePreTpsVinMv } from "../../api/runtimeModeProfiles";
 import type { ChargeControlDetail, DeviceRecord, DeviceSettings, UpsStatus } from "../../api/types";
 import { useDeviceRegistry } from "../../device-registry/context";
-import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
+import { formatCurrent, formatPercent, formatVoltage } from "../../utils/format";
 import type { Severity } from "../../utils/severity";
 import { powerReasonLabel } from "../shared/battery-issues";
 import { errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
@@ -14,7 +14,6 @@ import {
   powerThresholdSummary,
   pressureSeverityForState,
 } from "../shared/power-labels";
-import { cellTempTone, overallThermalState, thermalStateTone } from "../shared/thermal";
 import type { OverviewTone, UiFeedback } from "../shared/types";
 import { ChargeRequestDialog } from "./power-charge-dialog";
 import {
@@ -831,64 +830,7 @@ export function PowerPage({ record }: { record: DeviceRecord }) {
         control={control}
       />
       <PowerDischargingSection status={record.status} discharging={discharging} />
-      <PowerThermalSection status={record.status} />
       <ChargeRequestDialog manual={manual} dialog={dialog} />
-    </section>
-  );
-}
-
-function PowerThermalSection({ status }: { status: UpsStatus | null }) {
-  const thermal = status?.thermal;
-  const cells = status?.battery?.cell_temp_c ?? [];
-  const sensors = [
-    { key: "a", label: "TMP A", temp: thermal?.tmp_a_c, state: thermal?.tmp_a_state ?? "unknown" },
-    { key: "b", label: "TMP B", temp: thermal?.tmp_b_c, state: thermal?.tmp_b_state ?? "unknown" },
-  ];
-  const hottest = sensors.reduce<(typeof sensors)[number] | null>((best, sensor) => {
-    if (typeof sensor.temp !== "number") return best;
-    if (best === null || typeof best.temp !== "number" || sensor.temp > best.temp) return sensor;
-    return best;
-  }, null);
-  const overall = overallThermalState(sensors.map((sensor) => sensor.state));
-  return (
-    <section className="power-domain-section" data-evidence-target="power-thermal">
-      <header className="power-section-head">
-        <h2>Thermal</h2>
-        <span className={`battery-state-chip tone-${thermalStateTone(overall)}`}>{overall}</span>
-        <span className="power-thermal-caption">
-          {hottest
-            ? `hottest ${formatTemp(hottest.temp)} · ${hottest.label}`
-            : "no thermal telemetry"}
-        </span>
-      </header>
-      <div className="power-thermal-panel">
-        <div className="power-thermal-sensors">
-          {sensors.map((sensor) => (
-            <span className="power-thermal-sensor" key={sensor.key}>
-              <small>{sensor.label}</small>
-              <b className={`thermal-sensor-value tone-${thermalStateTone(sensor.state)}`}>
-                {formatTemp(sensor.temp)}
-              </b>
-              <span className="power-thermal-state">{sensor.state}</span>
-            </span>
-          ))}
-        </div>
-        <div className="power-thermal-cells">
-          {cells.length > 0 ? (
-            cells.map((temp, index) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
-                key={index}
-                className={`battery-cell-temp tone-${cellTempTone(temp)}`}
-              >
-                <Thermometer size={12} aria-hidden="true" />C{index + 1} {formatTemp(temp)}
-              </span>
-            ))
-          ) : (
-            <span className="power-thermal-state">No per-cell temperature telemetry.</span>
-          )}
-        </div>
-      </div>
     </section>
   );
 }

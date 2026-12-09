@@ -1,12 +1,12 @@
 import {
   BatteryCharging,
-  BellRing,
   Cable,
   Cpu,
   FileDown,
   Gauge,
   PlugZap,
   Settings,
+  ShieldCheck,
 } from "lucide-react";
 
 import type { DeviceRecord } from "../../api/types";
@@ -20,7 +20,7 @@ export type Route = {
     | "fleet"
     | "connect"
     | "overview"
-    | "alerts"
+    | "safety"
     | "power"
     | "battery"
     | "device"
@@ -34,7 +34,7 @@ export const docsHref = `${appBasePath}docs/`;
 
 export const deviceSections = [
   { id: "overview", label: "Overview", icon: Gauge },
-  { id: "alerts", label: "Alerts", icon: BellRing },
+  { id: "safety", label: "Safety", icon: ShieldCheck },
   { id: "power", label: "Power", icon: PlugZap },
   { id: "battery", label: "Battery", icon: BatteryCharging },
   { id: "device", label: "Device", icon: Cpu },
@@ -82,6 +82,7 @@ export function resolvePagePresentation(section: Route["section"]): PagePresenta
 export function resolveDeviceRouteSection(
   rawSection: string | undefined,
 ): Exclude<Route["section"], "fleet" | "connect"> {
+  if (rawSection === "alerts") return "safety";
   return deviceSections.find((item) => item.id === rawSection)?.id ?? "overview";
 }
 

@@ -2734,33 +2734,25 @@ textarea::placeholder {
   letter-spacing: -0.01em;
 }
 
-.power-thermal-caption {
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.power-thermal-panel {
+.safety-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 16px 24px;
-  padding: 16px 18px;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-card);
-  background: var(--color-panel);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
 
-.power-thermal-sensors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 28px;
+.safety-fact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px 18px;
 }
 
-.power-thermal-sensor {
+.safety-fact {
   display: grid;
   gap: 2px;
 }
 
-.power-thermal-sensor small {
+.safety-fact small {
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -2768,24 +2760,76 @@ textarea::placeholder {
   text-transform: uppercase;
 }
 
-.power-thermal-sensor b {
+.safety-fact b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.safety-fact b.tone-ok {
+  color: var(--color-status-ok);
+}
+
+.safety-fact b.tone-warning {
+  color: var(--color-status-warning);
+}
+
+.safety-fact b.tone-critical {
+  color: var(--color-status-critical);
+}
+
+.safety-thermal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.safety-thermal-caption {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.safety-thermal-sensors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+
+.safety-thermal-sensor {
+  display: grid;
+  gap: 2px;
+}
+
+.safety-thermal-sensor small {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.safety-thermal-sensor b {
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.power-thermal-state {
+.safety-thermal-state {
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 11px;
 }
 
-.power-thermal-cells {
+.safety-thermal-cells {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 18px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-hairline);
 }
 
 /* Every datum takes the form its meaning asks for — a reading, a meter with

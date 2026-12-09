@@ -37,7 +37,6 @@ import { buildFleetEntries, resolveSelectedRecord } from "./fleet/discovery";
 import { FleetPage } from "./fleet/fleet-page";
 import {
   ACTIVE_ALERT_REFRESH_MS,
-  AlertsPage,
   activeAlertSeverity,
   alertControlTargets,
   alertErrorClearsSnapshot,
@@ -52,6 +51,7 @@ import { BatteryPage } from "./pages/battery-page";
 import { DeviceInfoPage } from "./pages/device-info-page";
 import { DeviceOverviewPage } from "./pages/overview-page";
 import { PowerPage } from "./pages/power-page";
+import { SafetyPage } from "./pages/safety-page";
 import { SettingsPage } from "./pages/settings-page";
 import { DeviceVerdictLine } from "./shared/overview";
 import {
@@ -288,12 +288,8 @@ function renderRoute(
 
   let content: ReactNode;
   switch (route.section) {
-    case "alerts":
-      content = activeAlerts ? (
-        <AlertsPage record={selected} state={activeAlerts} />
-      ) : (
-        <DeviceRoutePlaceholder title={pagePresentation.title} state="loading" />
-      );
+    case "safety":
+      content = <SafetyPage record={selected} alerts={activeAlerts} />;
       break;
     case "power":
       content = <PowerPage record={selected} />;

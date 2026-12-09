@@ -145,7 +145,7 @@ describe("active alert presentation", () => {
 
 const deviceRouteSections = [
   "overview",
-  "alerts",
+  "safety",
   "power",
   "battery",
   "device",
@@ -226,7 +226,7 @@ describe("page presentation ownership", () => {
 
     for (const [section, title] of [
       ["overview", "Overview"],
-      ["alerts", "Alerts"],
+      ["safety", "Safety"],
       ["power", "Power"],
       ["battery", "Battery"],
       ["device", "Device"],
@@ -246,7 +246,7 @@ describe("page presentation ownership", () => {
     const online = makeRecord({ connectionState: "online" });
     const offline = makeRecord({ connectionState: "offline" });
     expect(resolveMobileNavContext("battery", online)).toBe("Legacy USB UPS / Online / Battery");
-    expect(resolveMobileNavContext("alerts", offline)).toBe("Legacy USB UPS / Offline / Alerts");
+    expect(resolveMobileNavContext("safety", offline)).toBe("Legacy USB UPS / Offline / Safety");
     expect(resolveMobileNavContext("fleet", online)).toBe("Fleet");
     expect(resolveMobileNavContext("connect", null)).toBe("Add device");
     expect(resolveMobileNavContext("battery", null)).toBe("Device / Battery");
@@ -258,6 +258,7 @@ describe("page presentation ownership", () => {
     expect(resolveDeviceRouteSection("fleet")).toBe("overview");
     expect(resolveDeviceRouteSection("unknown")).toBe("overview");
     expect(resolveDeviceRouteSection("battery")).toBe("battery");
+    expect(resolveDeviceRouteSection("alerts")).toBe("safety");
   });
 
   test("shows compact data context when device data is not current", () => {
