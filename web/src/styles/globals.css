@@ -7295,20 +7295,42 @@ textarea::placeholder {
     flex-basis: 100%;
   }
 
-  /* Saved device rows: the name gets the full width and the actions
-   * sit on their own line instead of squeezing the name. */
+  /* Saved device rows: one compact line. The row itself opens the
+   * device, so the duplicate Open button is dropped on phones; the
+   * name truncates instead of pushing the actions. */
   .connect-adapt-command .table-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
+    gap: 12px;
   }
 
   .connect-adapt-command .table-row-main {
     flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .connect-adapt-command .table-row-main strong,
+  .connect-adapt-command .table-row-detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .connect-adapt-command .row-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
     justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .connect-adapt-command .row-actions > .secondary-button {
+    display: none;
+  }
+}
+
+/* Tiny phones: the brand mark carries the identity, so the wordmark
+ * drops out instead of colliding with the nav. */
+@media (max-width: 380px) {
+  .app-brand-name {
+    display: none;
   }
 }
 
