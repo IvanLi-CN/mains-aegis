@@ -286,7 +286,7 @@
 
 ### 3.8 Settings（`/devices/:id/settings`）
 
-页面由两张全宽卡片组成：
+页面为窄版布局（`page-flow narrow`，≤880px），由两张卡片组成：
 
 - **`WiFi provisioning`**：`wifi.ssid`（只读回填）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
 - **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。

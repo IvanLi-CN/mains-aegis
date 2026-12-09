@@ -187,7 +187,7 @@ export function SettingsPage({ record }: { record: DeviceRecord }) {
     return <SettingsUnavailableState />;
   }
   return (
-    <section className="page-flow settings-page" data-evidence-target="wifi-settings">
+    <section className="page-flow narrow settings-page" data-evidence-target="wifi-settings">
       <WifiProvisioningPanel model={model} />
       <AdvancedPowerPanel model={model} />
       {model.message ? (
