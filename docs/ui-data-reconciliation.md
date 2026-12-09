@@ -286,7 +286,12 @@
 
 ### 3.8 Settings（`/devices/:id/settings`）
 
-`wifi.ssid`（只读回填）+ PSK 写入/清除、`advanced_power.*` 5 个字段编辑与重置、`advanced_power_capabilities.*` 作为范围提示、`manual_charge` 只读兼容入口。`log_level` 无界面控件（`setSerialLogLevel` 存在于 registry，无调用点）。
+页面由两张全宽卡片组成：
+
+- **`WiFi provisioning`**：`wifi.ssid`（只读回填）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
+- **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。
+
+充电控制位于 Power 页；USB 调试台位于 API 页；`log_level` 无界面控件（`setSerialLogLevel` 存在于 registry，无调用点）。
 
 ### 3.9 Firmware（`/devices/:id/firmware`）
 

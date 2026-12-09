@@ -3590,100 +3590,6 @@ textarea::placeholder {
   gap: 14px;
 }
 
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(300px, 0.9fr) minmax(320px, 1fr) minmax(360px, 1.1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.settings-layout-balanced {
-  grid-template-columns: minmax(300px, 0.9fr) minmax(320px, 1fr);
-  gap: 16px;
-  align-items: stretch;
-}
-
-.settings-layout-advanced {
-  grid-template-columns: minmax(280px, 0.8fr) minmax(300px, 0.9fr) minmax(360px, 1.15fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.settings-layout-balanced .settings-panel {
-  min-height: 257px;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.settings-layout-balanced .settings-panel > header {
-  min-height: 24px;
-}
-
-.settings-layout-balanced .settings-panel,
-.settings-layout-balanced .settings-form {
-  height: 100%;
-}
-
-.settings-layout-balanced .settings-form {
-  align-content: start;
-}
-
-.settings-layout-balanced .settings-form .primary-button:last-child,
-.settings-layout-balanced .form-actions {
-  margin-top: auto;
-}
-
-.settings-layout-balanced .control-row {
-  grid-template-columns: 96px minmax(0, 1fr);
-  align-items: center;
-}
-
-.settings-layout-balanced .control-row > span {
-  min-width: 0;
-}
-
-.settings-layout-balanced .ui-segmented-control.is-compact {
-  width: 100%;
-}
-
-.settings-layout-balanced .ui-segmented-control.is-compact button {
-  flex: 1;
-}
-
-.settings-layout-balanced .log-panel {
-  min-height: 0;
-  max-height: none;
-}
-
-.settings-layout-balanced .settings-panel:has(.log-level-compact) {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.settings-layout-balanced .settings-panel:has(.log-level-compact) .log-panel {
-  align-self: stretch;
-}
-
-.log-level-compact {
-  align-self: start;
-}
-
-.log-level-compact .control-row {
-  grid-template-columns: 73px minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-}
-
-.log-level-compact .control-row > span {
-  font-size: 11px;
-  line-height: 1;
-}
-
-.log-level-compact .ui-segmented-control.is-compact button {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 4px 9px;
-  font-size: 11px;
-}
-
 .settings-panel {
   display: grid;
   gap: 12px;
@@ -3696,6 +3602,25 @@ textarea::placeholder {
 .settings-form {
   display: grid;
   gap: 12px;
+}
+
+.settings-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .settings-form-grid,
+  .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .settings-copy {

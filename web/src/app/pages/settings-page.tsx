@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  CircleHelp,
-  KeyRound,
-  RefreshCw,
-  SlidersHorizontal,
-  Trash2,
-  Wifi,
-} from "lucide-react";
+import { CircleHelp, KeyRound, RefreshCw, SlidersHorizontal, Trash2, Wifi } from "lucide-react";
 import { type Dispatch, type FormEvent, type SetStateAction, useEffect, useState } from "react";
 
 import { buildAdvancedPowerDefaults } from "../../api/runtimeModeProfiles";
@@ -32,9 +24,8 @@ import {
   hardwareCapabilityHeadline,
   resolveUpsHardwareCapability,
 } from "../shared/hardware";
-import { deviceHref, navigate } from "../shared/route";
+import { navigate } from "../shared/route";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
-import { UsbDeveloperConsole } from "../shared/usb-console";
 
 type SettingsBusy = "wifi-save" | "wifi-clear" | "advanced-power" | "advanced-power-reset" | null;
 
@@ -196,13 +187,9 @@ export function SettingsPage({ record }: { record: DeviceRecord }) {
     return <SettingsUnavailableState />;
   }
   return (
-    <section className="page-flow" data-evidence-target="wifi-settings">
-      <div className="settings-layout settings-layout-advanced">
-        <WifiProvisioningPanel model={model} />
-        <ChargeControlMovedPanel record={record} />
-        <AdvancedPowerPanel model={model} />
-      </div>
-      <UsbDeveloperConsole logs={record.serial?.logs ?? []} trace={record.serial?.trace ?? []} />
+    <section className="page-flow settings-page" data-evidence-target="wifi-settings">
+      <WifiProvisioningPanel model={model} />
+      <AdvancedPowerPanel model={model} />
       {model.message ? (
         <div className="command-feedback">
           {model.message.tone === "error" ? (
@@ -256,33 +243,35 @@ function WifiProvisioningPanel({ model }: { model: SettingsPageModel }) {
         <h2>WiFi provisioning</h2>
       </header>
       <form className="settings-form" onSubmit={onWifiSubmit}>
-        <label>
-          SSID
-          <input
-            name="wifi-ssid"
-            value={ssid}
-            onChange={(event) => setSsid(event.target.value)}
-            maxLength={32}
-            aria-describedby={wifiDescribedBy}
-            aria-invalid={!ssid.trim()}
-            required
-          />
-        </label>
-        <label>
-          PSK
-          <input
-            name="wifi-psk"
-            value={psk}
-            onChange={(event) => setPsk(event.target.value)}
-            type="password"
-            minLength={8}
-            maxLength={63}
-            autoComplete="new-password"
-            aria-describedby={wifiDescribedBy}
-            aria-invalid={psk.length < 8}
-            required
-          />
-        </label>
+        <div className="settings-form-grid">
+          <label>
+            SSID
+            <input
+              name="wifi-ssid"
+              value={ssid}
+              onChange={(event) => setSsid(event.target.value)}
+              maxLength={32}
+              aria-describedby={wifiDescribedBy}
+              aria-invalid={!ssid.trim()}
+              required
+            />
+          </label>
+          <label>
+            PSK
+            <input
+              name="wifi-psk"
+              value={psk}
+              onChange={(event) => setPsk(event.target.value)}
+              type="password"
+              minLength={8}
+              maxLength={63}
+              autoComplete="new-password"
+              aria-describedby={wifiDescribedBy}
+              aria-invalid={psk.length < 8}
+              required
+            />
+          </label>
+        </div>
         <div id="wifi-form-help" className="secret-note">
           <KeyRound size={15} /> PSK is written over {transportLabel} and cleared from the form
           after submit.
@@ -332,44 +321,6 @@ function WifiProvisioningPanel({ model }: { model: SettingsPageModel }) {
   );
 }
 
-function ChargeControlMovedPanel({ record }: { record: DeviceRecord }) {
-  return (
-    <section className="info-panel settings-panel">
-      <header>
-        <SlidersHorizontal size={18} />
-        <h2>Charge control moved</h2>
-      </header>
-      <div className="settings-copy">
-        <p className="field-help">
-          Manual and automatic charging controls now live on the Power page so the operator can see
-          runtime path binding, limits, loop confirmation, and live charger telemetry before opening
-          the manual-charge request dialog.
-        </p>
-        <div className="secret-note capability-note">
-          <CircleHelp size={15} />
-          <div>
-            <strong>Use Power for charge control</strong>
-            <span>
-              Settings only keeps WiFi and advanced power thresholds. Power now keeps the live
-              charge contract visible while the manual charge request itself runs inside a popup
-              flow.
-            </span>
-          </div>
-        </div>
-        <div className="form-actions">
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() => navigate(deviceHref(record.target.deviceId, "power"))}
-          >
-            Open Power page
-          </button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function AdvancedPowerPanel({ model }: { model: SettingsPageModel }) {
   const {
     advancedPower,
@@ -383,7 +334,7 @@ function AdvancedPowerPanel({ model }: { model: SettingsPageModel }) {
   return (
     <section className="info-panel settings-panel advanced-power-panel">
       <header>
-        <AlertTriangle size={18} />
+        <SlidersHorizontal size={18} />
         <h2>Advanced Power</h2>
       </header>
       <form className="settings-form" onSubmit={onAdvancedPowerSubmit}>
@@ -412,71 +363,73 @@ function AdvancedPowerPanel({ model }: { model: SettingsPageModel }) {
             </p>
           ) : null}
         </div>
-        <AdvancedPowerField
-          label="Standby drop"
-          hint="How far below rated output the standby hot-standby target stays. Larger drop means less normal sharing."
-          suffix="mV"
-          value={advancedPower.standby_drop_mv}
-          capability={settings?.advanced_power_capabilities.standby_drop_mv}
-          onChange={(value) =>
-            setAdvancedPowerDraft((current) => ({
-              ...current,
-              standby_drop_mv: value,
-            }))
-          }
-        />
-        <AdvancedPowerField
-          label="Input UVLO cutoff"
-          hint="Pre-TPS VIN below this level for the required sample count is treated as input absent, and MCU forces backup."
-          suffix="mV"
-          value={advancedPower.input_uvlo_cutoff_mv}
-          capability={settings?.advanced_power_capabilities.input_uvlo_cutoff_mv}
-          onChange={(value) =>
-            setAdvancedPowerDraft((current) => ({
-              ...current,
-              input_uvlo_cutoff_mv: value,
-            }))
-          }
-        />
-        <AdvancedPowerField
-          label="Input UVLO recover"
-          hint="Pre-TPS VIN must recover above this level for the required sample count before MCU re-enables the input gate."
-          suffix="mV"
-          value={advancedPower.input_uvlo_recover_mv}
-          capability={settings?.advanced_power_capabilities.input_uvlo_recover_mv}
-          onChange={(value) =>
-            setAdvancedPowerDraft((current) => ({
-              ...current,
-              input_uvlo_recover_mv: value,
-            }))
-          }
-        />
-        <AdvancedPowerField
-          label="Input UVLO samples"
-          hint="How many consecutive fresh samples the UVLO cutoff and recover decisions require."
-          suffix="samples"
-          value={advancedPower.input_uvlo_required_samples}
-          capability={settings?.advanced_power_capabilities.input_uvlo_required_samples}
-          onChange={(value) =>
-            setAdvancedPowerDraft((current) => ({
-              ...current,
-              input_uvlo_required_samples: value,
-            }))
-          }
-        />
-        <AdvancedPowerField
-          label="Source-limited enter delta"
-          hint="How much extra TPS current must appear before MCU treats an online source as overloaded and takes over in backup mode."
-          suffix="mA"
-          value={advancedPower.source_limited_enter_delta_ma}
-          capability={settings?.advanced_power_capabilities.source_limited_enter_delta_ma}
-          onChange={(value) =>
-            setAdvancedPowerDraft((current) => ({
-              ...current,
-              source_limited_enter_delta_ma: value,
-            }))
-          }
-        />
+        <div className="settings-fields">
+          <AdvancedPowerField
+            label="Standby drop"
+            hint="How far below rated output the standby hot-standby target stays. Larger drop means less normal sharing."
+            suffix="mV"
+            value={advancedPower.standby_drop_mv}
+            capability={settings?.advanced_power_capabilities.standby_drop_mv}
+            onChange={(value) =>
+              setAdvancedPowerDraft((current) => ({
+                ...current,
+                standby_drop_mv: value,
+              }))
+            }
+          />
+          <AdvancedPowerField
+            label="Input UVLO cutoff"
+            hint="Pre-TPS VIN below this level for the required sample count is treated as input absent, and MCU forces backup."
+            suffix="mV"
+            value={advancedPower.input_uvlo_cutoff_mv}
+            capability={settings?.advanced_power_capabilities.input_uvlo_cutoff_mv}
+            onChange={(value) =>
+              setAdvancedPowerDraft((current) => ({
+                ...current,
+                input_uvlo_cutoff_mv: value,
+              }))
+            }
+          />
+          <AdvancedPowerField
+            label="Input UVLO recover"
+            hint="Pre-TPS VIN must recover above this level for the required sample count before MCU re-enables the input gate."
+            suffix="mV"
+            value={advancedPower.input_uvlo_recover_mv}
+            capability={settings?.advanced_power_capabilities.input_uvlo_recover_mv}
+            onChange={(value) =>
+              setAdvancedPowerDraft((current) => ({
+                ...current,
+                input_uvlo_recover_mv: value,
+              }))
+            }
+          />
+          <AdvancedPowerField
+            label="Input UVLO samples"
+            hint="How many consecutive fresh samples the UVLO cutoff and recover decisions require."
+            suffix="samples"
+            value={advancedPower.input_uvlo_required_samples}
+            capability={settings?.advanced_power_capabilities.input_uvlo_required_samples}
+            onChange={(value) =>
+              setAdvancedPowerDraft((current) => ({
+                ...current,
+                input_uvlo_required_samples: value,
+              }))
+            }
+          />
+          <AdvancedPowerField
+            label="Source-limited enter delta"
+            hint="How much extra TPS current must appear before MCU treats an online source as overloaded and takes over in backup mode."
+            suffix="mA"
+            value={advancedPower.source_limited_enter_delta_ma}
+            capability={settings?.advanced_power_capabilities.source_limited_enter_delta_ma}
+            onChange={(value) =>
+              setAdvancedPowerDraft((current) => ({
+                ...current,
+                source_limited_enter_delta_ma: value,
+              }))
+            }
+          />
+        </div>
         <div className="form-actions advanced-power-actions">
           <button className="primary-button" type="submit" disabled={busy !== null}>
             <ButtonLabel
