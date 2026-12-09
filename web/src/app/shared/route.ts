@@ -7,7 +7,6 @@ import {
   Gauge,
   PlugZap,
   Settings,
-  Thermometer,
 } from "lucide-react";
 
 import type { DeviceRecord } from "../../api/types";
@@ -24,7 +23,6 @@ export type Route = {
     | "alerts"
     | "power"
     | "battery"
-    | "thermal"
     | "device"
     | "firmware"
     | "settings"
@@ -39,7 +37,6 @@ export const deviceSections = [
   { id: "alerts", label: "Alerts", icon: BellRing },
   { id: "power", label: "Power", icon: PlugZap },
   { id: "battery", label: "Battery", icon: BatteryCharging },
-  { id: "thermal", label: "Thermal", icon: Thermometer },
   { id: "device", label: "Device", icon: Cpu },
   { id: "firmware", label: "Firmware", icon: FileDown },
   { id: "settings", label: "Settings", icon: Settings },

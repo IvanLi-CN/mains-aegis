@@ -2734,6 +2734,60 @@ textarea::placeholder {
   letter-spacing: -0.01em;
 }
 
+.power-thermal-caption {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.power-thermal-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.power-thermal-sensors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+
+.power-thermal-sensor {
+  display: grid;
+  gap: 2px;
+}
+
+.power-thermal-sensor small {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.power-thermal-sensor b {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.power-thermal-state {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.power-thermal-cells {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
 /* Every datum takes the form its meaning asks for — a reading, a meter with
  * its threshold, a scale of setpoints, a chain of states, a health dot — and
  * the forms are clustered by the relationship they belong to. */
@@ -6322,8 +6376,7 @@ textarea::placeholder {
   color: var(--color-ink);
 }
 
-.battery-hero,
-.thermal-hero {
+.battery-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
   gap: 24px;
@@ -6331,12 +6384,6 @@ textarea::placeholder {
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-card);
   background: var(--color-panel);
-}
-
-.thermal-hero-caption {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 13px;
 }
 
 .thermal-sensor-value.tone-ok {
@@ -6353,30 +6400,6 @@ textarea::placeholder {
 
 .thermal-sensor-value.tone-offline {
   color: var(--color-muted);
-}
-
-.thermal-cell-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-}
-
-.thermal-threshold-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-}
-
-.thermal-threshold-dot.tone-ok {
-  background: var(--color-status-ok);
-}
-
-.thermal-threshold-dot.tone-warning {
-  background: var(--color-status-warning);
-}
-
-.thermal-threshold-dot.tone-critical {
-  background: var(--color-status-critical);
 }
 
 .battery-hero-soc {

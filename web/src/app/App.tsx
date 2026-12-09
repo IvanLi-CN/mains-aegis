@@ -49,7 +49,7 @@ import {
 } from "./pages/alerts-page";
 import { ApiDebugPage } from "./pages/api-debug-page";
 import { BatteryPage } from "./pages/battery-page";
-import { DeviceInfoPage, ThermalPage } from "./pages/device-info-page";
+import { DeviceInfoPage } from "./pages/device-info-page";
 import { DeviceOverviewPage } from "./pages/overview-page";
 import { PowerPage } from "./pages/power-page";
 import { SettingsPage } from "./pages/settings-page";
@@ -300,9 +300,6 @@ function renderRoute(
       break;
     case "battery":
       content = <BatteryPage record={selected} />;
-      break;
-    case "thermal":
-      content = <ThermalPage record={selected} />;
       break;
     case "device":
       content = <DeviceInfoPage record={selected} />;

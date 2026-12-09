@@ -278,7 +278,7 @@ function thermalReadoutGroup(
     key: "thermal",
     title: "Thermal",
     tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
-    href: deviceSectionHref(record, "thermal"),
+    href: deviceSectionHref(record, "power"),
     rows: [
       {
         label: "TMP A",
