@@ -5773,10 +5773,6 @@ textarea::placeholder {
 }
 
 @media (max-width: 520px) {
-  .main-surface {
-    padding: 18px 14px 36px;
-  }
-
   .main-surface.connect-adapt-command {
     width: 100vw;
     max-width: 100vw;
@@ -7268,5 +7264,43 @@ textarea::placeholder {
 
   .battery-path-label {
     width: auto;
+  }
+}
+
+/* Mobile: tighter gutters. The base surface padding (28px) plus the
+ * card/stage inline paddings (20-24px) stack into 40-52px insets on
+ * phones; these overrides bring the content back toward the screen edge. */
+@media (max-width: 720px) {
+  .main-surface {
+    padding: 20px 16px 40px;
+  }
+
+  .power-flow-stage,
+  .power-flow-branch,
+  .power-cluster,
+  .battery-panel,
+  .device-hero {
+    padding: 16px;
+  }
+
+  .power-flow-edge,
+  .power-health,
+  .power-gate-row {
+    padding-inline: 16px;
+  }
+
+  .battery-hero {
+    padding: 18px 16px;
+  }
+
+  .page-flow,
+  .device-page-frame {
+    gap: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .main-surface {
+    padding: 16px 12px 36px;
   }
 }
