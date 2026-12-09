@@ -6623,16 +6623,6 @@ textarea::placeholder {
   font-size: 12px;
 }
 
-.battery-cell-name em {
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--color-status-info) 14%, var(--color-panel));
-  color: var(--color-status-info);
-  padding: 1px 5px;
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 800;
-}
-
 .battery-cell-track {
   display: flex;
   height: 8px;

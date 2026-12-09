@@ -172,14 +172,11 @@ function CellBalancePanel({
           <div className="battery-cell-chart">
             {model.cells.map((cell, index) => (
               <div
-                className={`battery-cell-row${cell.isBalancing ? " is-balancing" : ""}`}
+                className="battery-cell-row"
                 // biome-ignore lint/suspicious/noArrayIndexKey: BMS cells are positional
                 key={index}
               >
-                <span className="battery-cell-name">
-                  C{index + 1}
-                  {cell.isBalancing ? <em>BAL</em> : null}
-                </span>
+                <span className="battery-cell-name">C{index + 1}</span>
                 <span className="battery-cell-track-wrap">
                   <span className="battery-cell-track">
                     <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
