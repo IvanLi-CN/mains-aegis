@@ -293,8 +293,8 @@
 页面由 **运行固件状态条** 与 **可用构建列表** 组成：
 
 - **运行固件状态条**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` / `git_sha` 为等宽说明行；`In catalog` / `Not in catalog` 徽标表示当前构建是否能在 catalog 中匹配到；右侧为 catalog 摘要（artifact 数、Web Serial 就绪数）与 GitHub release catalog 不可用时的警告。
-- **可用构建列表**：每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override），`build_id` 等宽行、`artifact_id` 等宽行、文件数与 Web 镜像数说明行，右侧 `Web Serial ready/unavailable` 徽标与 `Flash` 按钮（打开烧录抽屉）。
-- **烧录区**：Flash 工作流内联在页面内（版本卡的 `Flash` 选中该构建并滚动到烧录区）：进度条与百分比、stage / task / written / total / path / outcome 运行状态、确认勾选与 `Start flash`、`Stage log`、`Firmware information` 与 `Hardware information` 两个上下文面板。
+- **版本选择抽屉**：`Available builds` 抽屉（桌面端右侧 560px、移动端底部弹出）；每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override）+ `Web Serial ready/unavailable` 徽标 + `Select`，`Current` 徽标标记与运行构建匹配的 artifact，选中项高亮。
+- **烧录区**：Flash 工作流内联在页面内（`Choose build` 打开版本抽屉；选中后抽屉关闭并滚动到烧录区）：进度条与百分比、stage / task / written / total / path / outcome 运行状态、确认勾选与 `Start flash`、`Stage log`、`Firmware information` 与 `Hardware information` 两个上下文面板。
 
 ### 3.10 API 与 USB Console（`/devices/:id/api`）
 

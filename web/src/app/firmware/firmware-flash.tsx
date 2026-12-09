@@ -41,6 +41,7 @@ export function FirmwareFlash({
   devdMessage,
   flash,
   logPanel,
+  onChooseBuild,
 }: {
   record: DeviceRecord;
   identity: Identity | null;
@@ -52,6 +53,7 @@ export function FirmwareFlash({
   devdMessage: string | null;
   flash: FirmwareFlashController;
   logPanel: FlashLogPanelController;
+  onChooseBuild: () => void;
 }) {
   const selectedImages = selectedArtifact ? firmwareArtifactImageFiles(selectedArtifact) : [];
 
@@ -76,9 +78,12 @@ export function FirmwareFlash({
           <p>
             {selectedArtifact
               ? `${selectedArtifact.version} · ${selectedArtifact.profile} · ${formatSourceLabel(selectedEntry?.source ?? "github_release")}`
-              : "Choose a firmware version from the list above."}
+              : "Choose a firmware version to flash."}
           </p>
         </div>
+        <Button variant="outline" onClick={onChooseBuild}>
+          Choose build
+        </Button>
       </header>
       {selectedArtifact ? (
         <>

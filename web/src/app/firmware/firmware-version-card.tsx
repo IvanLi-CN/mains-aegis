@@ -8,17 +8,21 @@ import { SourceBadge } from "./firmware-atoms";
 export function FirmwareVersionCard({
   entry,
   currentEntry,
+  selected,
   webSerialAvailable,
-  onFlash,
+  onSelect,
 }: {
   entry: ResolvedFirmwareArtifact;
   currentEntry: boolean;
+  selected: boolean;
   webSerialAvailable: boolean;
-  onFlash: () => void;
+  onSelect: () => void;
 }) {
   const images = firmwareArtifactImageFiles(entry.artifact);
   return (
-    <Card className={`firmware-version-card ${currentEntry ? "is-current" : ""}`}>
+    <Card
+      className={`firmware-version-card ${currentEntry ? "is-current" : ""} ${selected ? "is-selected" : ""}`}
+    >
       <CardContent className="firmware-version-card-content">
         <div className="firmware-version-title-row">
           <div className="firmware-version-heading">
@@ -31,8 +35,8 @@ export function FirmwareVersionCard({
             <Badge className={webSerialAvailable ? "ui-badge-ok" : "ui-badge-muted"}>
               {webSerialAvailable ? "Web Serial ready" : "Web Serial unavailable"}
             </Badge>
-            <Button variant="outline" onClick={onFlash}>
-              Flash
+            <Button variant="outline" onClick={onSelect}>
+              Select
               <ArrowRight size={15} />
             </Button>
           </div>
