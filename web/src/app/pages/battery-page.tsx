@@ -191,7 +191,7 @@ function CellBalancePanel({
                       style={{ left: `${baselinePct + overPctFor(cell.value)}%` }}
                       aria-hidden="true"
                     >
-                      {[0, 1, 2, 3, 4, 5, 6, 7].map((spark) => (
+                      {[0, 1, 2, 3, 4, 5].map((spark) => (
                         <i key={spark} className={`spark-${spark}`} />
                       ))}
                     </span>

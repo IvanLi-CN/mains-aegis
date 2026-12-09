@@ -6609,15 +6609,12 @@ textarea::placeholder {
 
 .battery-cell-row {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) 74px 60px 72px;
+  grid-template-columns: 28px minmax(0, 1fr) 74px 60px 72px;
   align-items: center;
   gap: 10px;
 }
 
 .battery-cell-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -6657,7 +6654,7 @@ textarea::placeholder {
   border-radius: 999px;
   background: var(--color-cell-spark-core);
   box-shadow: 0 0 10px 3px color-mix(in oklab, var(--color-cell-spark-particle) 70%, transparent);
-  animation: battery-cell-spark-core 2.2s ease-in-out infinite;
+  animation: battery-cell-spark-core 4s ease-in-out infinite;
   animation-delay: var(--spark-phase, 0s);
 }
 
@@ -6672,7 +6669,7 @@ textarea::placeholder {
   background: var(--color-cell-spark-particle);
   box-shadow: 0 0 6px 2px color-mix(in oklab, var(--color-cell-spark-particle) 70%, transparent);
   opacity: 0;
-  animation: battery-cell-spark-fly 1.1s cubic-bezier(0.15, 0.7, 0.3, 1) infinite;
+  animation: battery-cell-spark-fly 3s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   animation-delay: calc(var(--spark-delay) + var(--spark-phase, 0s));
 }
 
@@ -6685,55 +6682,43 @@ textarea::placeholder {
 .battery-cell-spark .spark-1 {
   --spark-x: 12px;
   --spark-y: 1px;
-  --spark-delay: 0.14s;
+  --spark-delay: 0.5s;
 }
 
 .battery-cell-spark .spark-2 {
   --spark-x: 9px;
   --spark-y: 6px;
-  --spark-delay: 0.28s;
+  --spark-delay: 1s;
 }
 
 .battery-cell-spark .spark-3 {
   --spark-x: -5px;
   --spark-y: -8px;
-  --spark-delay: 0.42s;
+  --spark-delay: 1.5s;
 }
 
 .battery-cell-spark .spark-4 {
   --spark-x: -4px;
   --spark-y: 8px;
-  --spark-delay: 0.56s;
+  --spark-delay: 2s;
 }
 
 .battery-cell-spark .spark-5 {
   --spark-x: 16px;
   --spark-y: -2px;
-  --spark-delay: 0.7s;
-}
-
-.battery-cell-spark .spark-6 {
-  --spark-x: 15px;
-  --spark-y: 6px;
-  --spark-delay: 0.84s;
-}
-
-.battery-cell-spark .spark-7 {
-  --spark-x: -8px;
-  --spark-y: 2px;
-  --spark-delay: 0.98s;
+  --spark-delay: 2.5s;
 }
 
 .battery-cell-spark.phase-1 {
-  --spark-phase: 0.37s;
+  --spark-phase: 0.8s;
 }
 
 .battery-cell-spark.phase-2 {
-  --spark-phase: 0.74s;
+  --spark-phase: 1.6s;
 }
 
 .battery-cell-spark.phase-3 {
-  --spark-phase: 1.11s;
+  --spark-phase: 2.4s;
 }
 
 @keyframes battery-cell-spark-core {
@@ -6755,11 +6740,11 @@ textarea::placeholder {
     transform: translate(0, 0) scale(0.85);
   }
 
-  6% {
+  10% {
     opacity: 1;
   }
 
-  38% {
+  30% {
     opacity: 0;
     transform: translate(var(--spark-x), var(--spark-y)) scale(0.2);
   }
