@@ -5912,22 +5912,6 @@ textarea::placeholder {
     gap: 0;
   }
 
-  .connect-adapt-command .table-row {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 10px 16px;
-    padding: 12px 0;
-    border-top: 1px solid var(--color-hairline);
-  }
-
-  .connect-adapt-command .table-row:last-child {
-    border-bottom: 1px solid var(--color-hairline);
-  }
-
-  .connect-adapt-command .table-row-main {
-    flex: 1 1 240px;
-  }
-
   .log-row {
     grid-template-columns: 64px 46px minmax(0, 1fr);
   }
@@ -7309,6 +7293,22 @@ textarea::placeholder {
    * full row width. */
   .battery-path-label {
     flex-basis: 100%;
+  }
+
+  /* Saved device rows: the name gets the full width and the actions
+   * sit on their own line instead of squeezing the name. */
+  .connect-adapt-command .table-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .connect-adapt-command .table-row-main {
+    flex: 1 1 auto;
+  }
+
+  .connect-adapt-command .row-actions {
+    justify-content: flex-end;
   }
 }
 
