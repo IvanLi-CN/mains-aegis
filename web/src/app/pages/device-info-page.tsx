@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, Cpu, Globe2, PlugZap, RefreshCw, Server } from "lucide-react";
+import { Cpu, Globe2, PlugZap, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -9,6 +9,7 @@ import {
 } from "../../api/client";
 import type { DeviceRecord, TpsEnableInterlock } from "../../api/types";
 import { formatVoltage } from "../../utils/format";
+import { Chain } from "../shared/chain";
 import { ButtonLabel, errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import {
   hardwareCapabilityOutputProfileLabel,
@@ -175,44 +176,20 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
   }
 
   const leaseReady = Boolean(target?.leaseId);
-  const source = interlock?.source ?? "unavailable";
+  const verdict = interlockVerdict(interlock);
+  const releaseHint =
+    interlock && !interlock.mcu_drive_low
+      ? "No MCU hold to release."
+      : !leaseReady
+        ? "An active USB lease is required."
+        : null;
   return (
-    <InfoPanel title="TPS enable interlock" icon={AlertTriangle}>
-      <MetricLine
-        label="THERM_KILL_N"
-        value={interlock ? (interlock.therm_kill_n_low ? "low" : "high") : "--"}
-      />
-      <MetricLine
-        label="MCU drive"
-        value={interlock ? (interlock.mcu_drive_low ? "low" : "released") : "--"}
-      />
-      <MetricLine
-        label="TPS_EN inhibit"
-        value={interlock ? (interlock.tps_en_effective_inhibit ? "active" : "released") : "--"}
-      />
-      <MetricLine label="Source" value={source} />
-      <MetricLine
-        label="Asserted uptime"
-        value={
-          interlock?.asserted_at_ms === null || interlock?.asserted_at_ms === undefined
-            ? "--"
-            : `${interlock.asserted_at_ms} ms`
-        }
-      />
-      <MetricLine
-        label="Last release uptime"
-        value={
-          interlock?.last_release_at_ms === null || interlock?.last_release_at_ms === undefined
-            ? "--"
-            : `${interlock.last_release_at_ms} ms`
-        }
-      />
-      {interlock?.failure_channel ? (
-        <MetricLine
-          label="Last TPS failure"
-          value={`${interlock.failure_channel} ${interlock.failure_stage ?? "--"} ${interlock.failure_code ?? "--"}`}
-        />
-      ) : null}
+    <InfoPanel title="TPS enable interlock" icon={ShieldAlert}>
+      <div className={`panel-verdict tone-${verdict.tone}`}>
+        <b>{verdict.word}</b>
+        <span>{verdict.caption}</span>
+      </div>
+      <InterlockState interlock={interlock} />
       <div className="tps-enable-interlock-actions">
         <button
           className="secondary-button danger-action tps-enable-interlock-release"
@@ -227,7 +204,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
             text="Release MCU TPS_EN"
           />
         </button>
-        {!leaseReady ? <p className="field-help">An active USB lease is required.</p> : null}
+        {releaseHint ? <p className="field-help">{releaseHint}</p> : null}
       </div>
       {feedback ? <FeedbackMessage feedback={feedback} /> : null}
       <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -266,6 +243,96 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
       </Dialog.Root>
     </InfoPanel>
   );
+}
+
+function InterlockState({ interlock }: { interlock: TpsEnableInterlock | null }) {
+  if (!interlock) return null;
+  const timing = interlockTiming(interlock);
+  return (
+    <>
+      <Chain
+        steps={[
+          {
+            label: "THERM_KILL_N",
+            value: interlock.therm_kill_n_low ? "low" : "high",
+            tone: interlock.therm_kill_n_low ? "critical" : "ok",
+          },
+          {
+            label: "MCU drive",
+            value: interlock.mcu_drive_low ? "low" : "released",
+            tone: interlock.mcu_drive_low ? "critical" : "ok",
+          },
+          {
+            label: "TPS_EN",
+            value: interlock.tps_en_effective_inhibit ? "inhibited" : "released",
+            tone: interlock.tps_en_effective_inhibit ? "critical" : "ok",
+          },
+        ]}
+      />
+      <p className="tps-enable-interlock-meta">
+        {timing.length > 0 ? timing.join(" · ") : "No assertion or release recorded."}
+      </p>
+      {interlock.failure_channel ? (
+        <p className="tps-enable-interlock-meta is-warning">
+          Last TPS failure · {interlock.failure_channel} {interlock.failure_stage ?? "--"}{" "}
+          {interlock.failure_code ?? "--"}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function interlockVerdict(interlock: TpsEnableInterlock | null): {
+  word: string;
+  tone: "ok" | "critical" | "offline";
+  caption: string;
+} {
+  if (!interlock) {
+    return {
+      word: "Unavailable",
+      tone: "offline",
+      caption:
+        "The interlock is read over the devd USB channel; no telemetry in the current session.",
+    };
+  }
+  return {
+    word: interlock.tps_en_effective_inhibit ? "Inhibited" : "Released",
+    tone: interlock.tps_en_effective_inhibit ? "critical" : "ok",
+    caption: interlockSourceCaption(interlock.source),
+  };
+}
+
+function interlockSourceCaption(source: TpsEnableInterlock["source"]): string {
+  switch (source) {
+    case "released":
+      return "No interlock input is holding TPS_EN low.";
+    case "mcu_i2c_retry_exhausted":
+      return "The MCU holds TPS_EN low after I2C retries were exhausted.";
+    case "external_or_unknown":
+      return "An external signal holds TPS_EN low.";
+    default:
+      return `Source: ${source}.`;
+  }
+}
+
+function interlockTiming(interlock: TpsEnableInterlock | null): string[] {
+  if (!interlock) return [];
+  return [
+    interlock.asserted_at_ms !== null
+      ? `asserted at ${formatUptime(interlock.asserted_at_ms)} uptime`
+      : null,
+    interlock.last_release_at_ms !== null
+      ? `last release at ${formatUptime(interlock.last_release_at_ms)} uptime`
+      : null,
+  ].filter((entry): entry is string => entry !== null);
+}
+
+function formatUptime(ms: number): string {
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return `${minutes} min ${rest} s`;
 }
 
 export function devdTpsEnableTarget(record: DeviceRecord): {

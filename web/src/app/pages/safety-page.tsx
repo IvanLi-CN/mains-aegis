@@ -59,7 +59,7 @@ function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const prechargeOutcome = prechargeLaneOutcome(prechargeFet);
   return (
     <InfoPanel title="Protection" icon={ShieldCheck} className="safety-panel safety-protection">
-      <div className={`safety-protection-verdict tone-${verdict.tone}`}>
+      <div className={`panel-verdict tone-${verdict.tone}`}>
         <b>{verdict.word}</b>
         <span>{verdict.caption}</span>
       </div>

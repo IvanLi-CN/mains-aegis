@@ -260,7 +260,7 @@
 - **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{id}/{instance}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
 - **`Protection` 面板**：顶部是保护判定（`Clear` / `Blocked` / `Recovering` / `No pack` / `No data`，由充电与放电通路的放行结果、`battery.issue_detail` 与 `recovery_pending` 推出）；其下三行路径，每行是「标签 + 状态链 + 右对齐放行徽标」：`Charge`（`charger.state` → `charge_fet_on` → `allowed` / `blocked`）、`Discharge`（`discharge_fet_on` → `output.gate_reason` → `allowed` / `blocked`）、`Precharge`（`precharge_fet_on` → `idle` / `active`）。电池包存在性（`no_battery`）与 `discharge_ready` 参与判定和放行结果，阻断原因写在判定说明句里。
 - **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
-- **`TPS enable interlock` 面板**：`diag-snapshot` 的 `mcu.runtime` 联锁状态（`tps_en_effective_inhibit`、来源、断言/释放时刻、失败通道）。
+- **`TPS enable interlock` 面板**：顶部为联锁判定（`Released` / `Inhibited` / `Unavailable`）与来源说明（`mcu_i2c_retry_exhausted` / `external_or_unknown` / `released`）；其下状态链 `THERM_KILL_N → MCU drive → TPS_EN`；断言/释放时刻以设备运行时间呈现（`s` / `min s`）；存在失败通道时追加 `Last TPS failure` 行；`Release MCU TPS_EN` 仅在 MCU 保持低电平时可用，禁用时说明原因。
 
 | 数据 | 位置 |
 | --- | --- |
