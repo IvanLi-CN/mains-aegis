@@ -1,10 +1,11 @@
 import { ShieldCheck, Thermometer } from "lucide-react";
 
-import type { DeviceRecord } from "../../api/types";
+import type { DeviceRecord, UpsStatus } from "../../api/types";
 import { formatTemp } from "../../utils/format";
+import { Chain } from "../shared/chain";
 import { InfoPanel } from "../shared/info-panel";
 import { cellTempTone, overallThermalState, thermalStateTone } from "../shared/thermal";
-import type { ActiveAlertsViewState } from "../shared/types";
+import type { ActiveAlertsViewState, OverviewTone } from "../shared/types";
 import { AlertsPanel } from "./alerts-page";
 import { TpsEnableInterlockPanel } from "./device-info-page";
 
@@ -32,57 +33,214 @@ function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const battery = status?.battery;
   const gate = status?.output.gate_reason ?? "none";
   const charger = status?.charger.state ?? "unknown";
-  const fets = [
-    { label: "CHG FET", state: battery?.charge_fet_on },
-    { label: "DSG FET", state: battery?.discharge_fet_on },
-    { label: "PCHG FET", state: battery?.precharge_fet_on },
-  ];
+  const hasBattery = battery ? !battery.no_battery : null;
+  const chargeFet = fetWord(battery?.charge_fet_on);
+  const dischargeFet = fetWord(battery?.discharge_fet_on);
+  const prechargeFet = fetWord(battery?.precharge_fet_on);
+  const chargeAllowed =
+    hasBattery === true && battery?.charge_fet_on === true && charger !== "fault";
+  const dischargeAllowed =
+    hasBattery === true &&
+    battery?.discharge_fet_on === true &&
+    gate === "none" &&
+    battery?.discharge_ready !== false;
+  const verdict = protectionVerdict({
+    battery,
+    hasBattery,
+    chargeAllowed,
+    dischargeAllowed,
+    chargeFet,
+    charger,
+    dischargeFet,
+    gate,
+  });
+  const chargeOutcome = laneOutcome(chargeAllowed, hasBattery);
+  const dischargeOutcome = laneOutcome(dischargeAllowed, hasBattery);
+  const prechargeOutcome = prechargeLaneOutcome(prechargeFet);
   return (
-    <InfoPanel title="Protection" icon={ShieldCheck} className="safety-panel">
-      <div className="safety-fact-grid">
-        <span className="safety-fact">
-          <small>Output gate</small>
-          <b className={`tone-${gate === "none" ? "ok" : "warning"}`}>{gate}</b>
-        </span>
-        <span className="safety-fact">
-          <small>Charger</small>
-          <b
-            className={`tone-${charger === "ok" ? "ok" : charger === "fault" ? "critical" : "warning"}`}
+    <InfoPanel title="Protection" icon={ShieldCheck} className="safety-panel safety-protection">
+      <div className={`safety-protection-verdict tone-${verdict.tone}`}>
+        <b>{verdict.word}</b>
+        <span>{verdict.caption}</span>
+      </div>
+      <div className="safety-protection-paths">
+        <div className="safety-protection-path">
+          <span className="safety-protection-path-label">Charge</span>
+          <Chain
+            steps={[
+              { label: "Charger", value: charger, tone: chargerTone(charger) },
+              { label: "CHG FET", value: chargeFet, tone: fetTone(battery?.charge_fet_on) },
+            ]}
+          />
+          <span
+            className={`severity-badge severity-${chargeOutcome.tone} safety-protection-outcome`}
           >
-            {charger}
-          </b>
-        </span>
-        {fets.map((fet) => (
-          <span className="safety-fact" key={fet.label}>
-            <small>{fet.label}</small>
-            <b>{fet.state === true ? "closed" : fet.state === false ? "open" : "--"}</b>
+            {chargeOutcome.word}
           </span>
-        ))}
-        <span className="safety-fact">
-          <small>Pack</small>
-          <b>{battery?.no_battery ? "missing" : "detected"}</b>
-        </span>
-        <span className="safety-fact">
-          <small>Discharge</small>
-          <b className={`tone-${battery?.discharge_ready === false ? "warning" : "ok"}`}>
-            {battery?.discharge_ready === false ? "blocked" : "ready"}
-          </b>
-        </span>
-        {battery?.issue_detail ? (
-          <span className="safety-fact">
-            <small>BMS issue</small>
-            <b className="tone-critical">{battery.issue_detail}</b>
+        </div>
+        <div className="safety-protection-path">
+          <span className="safety-protection-path-label">Discharge</span>
+          <Chain
+            steps={[
+              { label: "DSG FET", value: dischargeFet, tone: fetTone(battery?.discharge_fet_on) },
+              { label: "Output gate", value: gate, tone: gateTone(gate) },
+            ]}
+          />
+          <span
+            className={`severity-badge severity-${dischargeOutcome.tone} safety-protection-outcome`}
+          >
+            {dischargeOutcome.word}
           </span>
-        ) : null}
-        {battery?.recovery_pending ? (
-          <span className="safety-fact">
-            <small>Recovery</small>
-            <b className="tone-warning">pending</b>
+        </div>
+        <div className="safety-protection-path">
+          <span className="safety-protection-path-label">Precharge</span>
+          <Chain
+            steps={[
+              { label: "PCHG FET", value: prechargeFet, tone: prechargeGateTone(prechargeFet) },
+            ]}
+          />
+          <span
+            className={`severity-badge severity-${prechargeOutcome.tone} safety-protection-outcome`}
+          >
+            {prechargeOutcome.word}
           </span>
-        ) : null}
+        </div>
       </div>
     </InfoPanel>
   );
+}
+
+type ProtectionOutcome = { word: string; tone: OverviewTone };
+
+type ProtectionVerdict = ProtectionOutcome & { caption: string };
+
+function protectionVerdict({
+  battery,
+  hasBattery,
+  chargeAllowed,
+  dischargeAllowed,
+  chargeFet,
+  charger,
+  dischargeFet,
+  gate,
+}: {
+  battery: UpsStatus["battery"] | undefined;
+  hasBattery: boolean | null;
+  chargeAllowed: boolean;
+  dischargeAllowed: boolean;
+  chargeFet: string;
+  charger: string;
+  dischargeFet: string;
+  gate: string;
+}): ProtectionVerdict {
+  if (!battery) {
+    return {
+      word: "No data",
+      tone: "offline",
+      caption: "No battery telemetry in the current snapshot.",
+    };
+  }
+  if (hasBattery === false) {
+    return {
+      word: "No pack",
+      tone: "offline",
+      caption: "No battery pack installed; charge and discharge paths are inactive.",
+    };
+  }
+  if (battery.issue_detail) {
+    return {
+      word: "Blocked",
+      tone: "critical",
+      caption: `BMS reports ${battery.issue_detail}.`,
+    };
+  }
+  if (!chargeAllowed || !dischargeAllowed) {
+    return {
+      word: "Blocked",
+      tone: "critical",
+      caption: blockedCaption({
+        chargeAllowed,
+        dischargeAllowed,
+        chargeFet,
+        charger,
+        dischargeFet,
+        gate,
+      }),
+    };
+  }
+  if (battery.recovery_pending) {
+    return {
+      word: "Recovering",
+      tone: "warning",
+      caption: "The BMS is re-enabling paths after a protection trip.",
+    };
+  }
+  return {
+    word: "Clear",
+    tone: "ok",
+    caption: "Charge and discharge paths open; no gate is blocking output.",
+  };
+}
+
+function blockedCaption({
+  chargeAllowed,
+  dischargeAllowed,
+  chargeFet,
+  charger,
+  dischargeFet,
+  gate,
+}: {
+  chargeAllowed: boolean;
+  dischargeAllowed: boolean;
+  chargeFet: string;
+  charger: string;
+  dischargeFet: string;
+  gate: string;
+}): string {
+  if (!chargeAllowed && !dischargeAllowed) return "Charging and discharging are gated.";
+  if (!chargeAllowed) {
+    if (chargeFet === "open") return "Charging is gated by the charge FET.";
+    if (charger === "fault") return "Charging is gated by a charger fault.";
+    return "Charging is gated.";
+  }
+  if (dischargeFet === "open") return "Discharging is gated by the discharge FET.";
+  if (gate !== "none") return `Discharging is gated by output gate ${gate}.`;
+  return "Discharging is gated by discharge readiness.";
+}
+
+function fetWord(state: boolean | null | undefined): string {
+  return state === true ? "closed" : state === false ? "open" : "--";
+}
+
+function fetTone(state: boolean | null | undefined): OverviewTone {
+  return state === true ? "ok" : state === false ? "critical" : "offline";
+}
+
+function chargerTone(charger: string): OverviewTone {
+  if (charger === "ok") return "ok";
+  if (charger === "fault") return "critical";
+  if (charger === "unknown") return "offline";
+  return "warning";
+}
+
+function gateTone(gate: string): OverviewTone {
+  return gate === "none" ? "ok" : "warning";
+}
+
+function prechargeGateTone(prechargeFet: string): OverviewTone {
+  return prechargeFet === "closed" ? "warning" : "offline";
+}
+
+function prechargeLaneOutcome(prechargeFet: string): ProtectionOutcome {
+  if (prechargeFet === "closed") return { word: "active", tone: "warning" };
+  if (prechargeFet === "open") return { word: "idle", tone: "info" };
+  return { word: "unknown", tone: "offline" };
+}
+
+function laneOutcome(allowed: boolean, hasBattery: boolean | null): ProtectionOutcome {
+  if (hasBattery === null) return { word: "unknown", tone: "offline" };
+  if (hasBattery === false) return { word: "inactive", tone: "offline" };
+  return allowed ? { word: "allowed", tone: "ok" } : { word: "blocked", tone: "critical" };
 }
 
 function ThermalPanel({ record }: { record: DeviceRecord }) {

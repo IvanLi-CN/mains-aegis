@@ -7,6 +7,7 @@ import { useDeviceRegistry } from "../../device-registry/context";
 import { formatCurrent, formatPercent, formatVoltage } from "../../utils/format";
 import type { Severity } from "../../utils/severity";
 import { powerReasonLabel } from "../shared/battery-issues";
+import { Chain, StateChip } from "../shared/chain";
 import { errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import { boolLabel, formatPowerWatts, formatRemainingMinutes } from "../shared/format";
 import {
@@ -128,10 +129,6 @@ function PowerFlow({
   );
 }
 
-function StateChip({ word, tone }: { word: string; tone: OverviewTone }) {
-  return <span className={`severity-badge severity-${tone}`}>{word}</span>;
-}
-
 /* A measured quantity is drawn against its threshold, not printed as a pair. */
 function Meter({
   label,
@@ -195,23 +192,6 @@ function ChargeScale({
           actual <b>{formatCurrent(actualMa)}</b>
         </span>
       </div>
-    </div>
-  );
-}
-
-/* States that gate one another read as a chain. */
-function Chain({ steps }: { steps: { label: string; value: string; tone: OverviewTone }[] }) {
-  return (
-    <div className="power-chain">
-      {steps.map((step, index) => (
-        <span className="power-chain-step" key={step.label}>
-          {index > 0 ? (
-            <ChevronRight size={14} className="power-chain-arrow" aria-hidden="true" />
-          ) : null}
-          {step.label}
-          <StateChip word={step.value} tone={step.tone} />
-        </span>
-      ))}
     </div>
   );
 }

@@ -258,17 +258,17 @@
 安全、保护与温度同页；`/alerts` 旧链接解析到本页。
 
 - **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{id}/{instance}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
-- **`Protection` 面板**：输出门控原因（`output.gate_reason`）、充电器状态（`charger.state`）、CHG/DSG/PCHG FET（`battery.charge_fet_on` / `discharge_fet_on` / `precharge_fet_on`）、电池包存在性（`no_battery`）、放电就绪（`discharge_ready`）、恢复中（`recovery_pending`）与 BMS 问题（`issue_detail`）；按 ok / warning / critical 着色。
+- **`Protection` 面板**：顶部是保护判定（`Clear` / `Blocked` / `Recovering` / `No pack` / `No data`，由充电与放电通路的放行结果、`battery.issue_detail` 与 `recovery_pending` 推出）；其下三行路径，每行是「标签 + 状态链 + 右对齐放行徽标」：`Charge`（`charger.state` → `charge_fet_on` → `allowed` / `blocked`）、`Discharge`（`discharge_fet_on` → `output.gate_reason` → `allowed` / `blocked`）、`Precharge`（`precharge_fet_on` → `idle` / `active`）。电池包存在性（`no_battery`）与 `discharge_ready` 参与判定和放行结果，阻断原因写在判定说明句里。
 - **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
 - **`TPS enable interlock` 面板**：`diag-snapshot` 的 `mcu.runtime` 联锁状态（`tps_en_effective_inhibit`、来源、断言/释放时刻、失败通道）。
 
 | 数据 | 位置 |
 | --- | --- |
 | `alerts[].{alert_id,severity,sound_state,summary}` | `Alerts` 面板 |
-| `output.gate_reason` | `Protection` 面板「Output gate」 |
-| `charger.state` | `Protection` 面板「Charger」 |
-| `battery.{charge_fet_on,discharge_fet_on,precharge_fet_on}` | `Protection` 面板 FET 三行 |
-| `battery.{no_battery,discharge_ready,recovery_pending,issue_detail}` | `Protection` 面板「Pack」/「Discharge」/「Recovery」/「BMS issue」 |
+| `output.gate_reason` | `Protection` 面板 `Discharge` 链的「Output gate」节 |
+| `charger.state` | `Protection` 面板 `Charge` 链的「Charger」节 |
+| `battery.{charge_fet_on,discharge_fet_on,precharge_fet_on}` | 三条链的 FET 节 |
+| `battery.{no_battery,discharge_ready,recovery_pending,issue_detail}` | 保护判定与链末放行结果 |
 | `thermal.{tmp_a_state,tmp_a_c,tmp_b_state,tmp_b_c}` | `Thermal` 面板读数与状态、整体徽章、最高温 |
 | `battery.cell_temp_c[]` | `Thermal` 面板底部逐节温度行（附加信息） |
 | `mcu.runtime` 联锁字段 | `TPS enable interlock` 面板 |
