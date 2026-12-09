@@ -1073,7 +1073,7 @@ textarea::placeholder {
   margin-top: 4px;
 }
 
-.alerts-panel {
+.info-panel.alerts-panel {
   padding: 0;
   overflow: hidden;
 }
@@ -1083,7 +1083,7 @@ textarea::placeholder {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px;
+  padding: 18px 16px;
   border-bottom: 1px solid var(--color-hairline);
 }
 
@@ -1110,7 +1110,7 @@ textarea::placeholder {
   align-items: center;
   gap: 14px;
   min-height: 78px;
-  padding: 14px 20px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--color-hairline);
 }
 
