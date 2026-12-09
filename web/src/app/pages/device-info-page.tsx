@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Cpu, Globe2, PlugZap, RefreshCw, Server, ShieldAlert } from "lucide-react";
+import { Cpu, Globe2, PlugZap, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -7,62 +7,137 @@ import {
   releaseDevdTpsEnableInterlock,
   toErrorEnvelope,
 } from "../../api/client";
-import type { DeviceRecord, TpsEnableInterlock } from "../../api/types";
+import type { DeviceRecord, Identity, NetworkSummary, TpsEnableInterlock } from "../../api/types";
 import { formatVoltage } from "../../utils/format";
 import { Chain } from "../shared/chain";
 import { ButtonLabel, errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import {
   hardwareCapabilityOutputProfileLabel,
   hardwareCapabilitySourceLabel,
-  ratedVoutMillivoltLabel,
   resolveUpsHardwareCapability,
 } from "../shared/hardware";
-import { InfoPanel, MetricLine } from "../shared/info-panel";
-import type { UiFeedback } from "../shared/types";
+import { InfoPanel } from "../shared/info-panel";
+import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
 
 export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
   const identity = record.identity;
   const network = record.network;
-  const hardwareCapability = resolveUpsHardwareCapability(record);
+  const hardware = resolveUpsHardwareCapability(record);
+  const alias = record.target.alias?.trim() || identity?.device_id || record.target.deviceId;
   return (
-    <section className="page-flow">
-      <div className="detail-grid">
-        <InfoPanel title="Identity" icon={Server}>
-          <MetricLine label="Device ID" value={identity?.device_id ?? record.target.deviceId} />
-          <MetricLine label="Hostname" value={identity?.hostname ?? "--"} />
-          <MetricLine label="FQDN" value={identity?.hostname_fqdn ?? "--"} />
-          <MetricLine label="API" value={identity?.api_version ?? "--"} />
-        </InfoPanel>
-        <InfoPanel title="Network" icon={Globe2}>
-          <MetricLine label="State" value={network?.state ?? "--"} />
-          <MetricLine label="IPv4" value={network?.ipv4 ?? "--"} />
-          <MetricLine label="Gateway" value={network?.gateway ?? "--"} />
-          <MetricLine label="RSSI" value={network?.rssi_dbm ? `${network.rssi_dbm} dBm` : "--"} />
-        </InfoPanel>
-        <InfoPanel title="Firmware" icon={Cpu}>
-          <MetricLine label="Version" value={identity?.firmware.package_version ?? "--"} />
-          <MetricLine label="Profile" value={identity?.firmware.build_profile ?? "--"} />
-          <MetricLine label="Build" value={identity?.firmware.build_id ?? "--"} />
-          <MetricLine label="Git" value={identity?.firmware.git_sha ?? "--"} />
-        </InfoPanel>
-        <InfoPanel title="Hardware capabilities" icon={PlugZap}>
-          <MetricLine
-            label="output_profile"
-            value={hardwareCapabilityOutputProfileLabel(hardwareCapability)}
-          />
-          <MetricLine
-            label="rated_vout_mv"
-            value={ratedVoutMillivoltLabel(hardwareCapability.ratedVoutMv)}
-          />
-          <MetricLine label="Rated output" value={formatVoltage(hardwareCapability.ratedVoutMv)} />
-          <MetricLine
-            label="Source"
-            value={hardwareCapabilitySourceLabel(hardwareCapability.source)}
-          />
-        </InfoPanel>
+    <section className="page-flow device-info-page">
+      <section className="device-hero" aria-label="Device identity">
+        <div className="device-hero-identity">
+          <h2>{alias}</h2>
+          <p>
+            <span>{identity?.device_id ?? record.target.deviceId}</span>
+            <span aria-hidden="true">·</span>
+            <span>{identity?.hostname_fqdn ?? "--"}</span>
+          </p>
+        </div>
+        <span className="battery-chip tone-neutral">API {identity?.api_version ?? "--"}</span>
+      </section>
+      <div className="detail-grid three">
+        <NetworkCard network={network} />
+        <FirmwareCard identity={identity} />
+        <HardwareCard hardware={hardware} />
       </div>
     </section>
   );
+}
+
+function NetworkCard({ network }: { network: NetworkSummary | null | undefined }) {
+  const state = network?.state ?? null;
+  return (
+    <InfoPanel title="Network" icon={Globe2}>
+      <div className="device-primary-row">
+        <b className="device-primary">{network?.ipv4 ?? "No address"}</b>
+        <span className={`severity-badge severity-${networkStateTone(state)}`}>
+          {state ?? "unknown"}
+        </span>
+      </div>
+      <p className="device-meta-line">
+        gateway <b>{network?.gateway ?? "--"}</b>
+      </p>
+      <SignalMeter rssi={network?.rssi_dbm ?? null} />
+    </InfoPanel>
+  );
+}
+
+function FirmwareCard({ identity }: { identity: Identity | null | undefined }) {
+  const firmware = identity?.firmware;
+  return (
+    <InfoPanel title="Firmware" icon={Cpu}>
+      <div className="device-primary-row">
+        <b className="device-primary">{firmware?.package_version ?? "--"}</b>
+        <span className="battery-chip tone-neutral">{firmware?.build_profile ?? "--"}</span>
+      </div>
+      <p className="device-meta-line">
+        build <b>{firmware?.build_id ?? "--"}</b>
+      </p>
+      <p className="device-meta-line">
+        git <b>{firmware?.git_sha ?? "--"}</b>
+      </p>
+    </InfoPanel>
+  );
+}
+
+function HardwareCard({ hardware }: { hardware: UpsHardwareCapability }) {
+  return (
+    <InfoPanel title="Hardware" icon={PlugZap}>
+      <b className="device-primary">{formatVoltage(hardware.ratedVoutMv)}</b>
+      <p className="device-caption">
+        {hardwareCapabilityOutputProfileLabel(hardware)} profile ·{" "}
+        {hardwareCapabilitySourceLabel(hardware.source)}
+      </p>
+    </InfoPanel>
+  );
+}
+
+function SignalMeter({ rssi }: { rssi: number | null }) {
+  const level = rssiLevel(rssi);
+  const tone =
+    level === null ? "offline" : level >= 3 ? "ok" : level === 2 ? "warning" : "critical";
+  const word = level === null ? "unknown" : level >= 3 ? "good" : level === 2 ? "fair" : "weak";
+  return (
+    <div className="signal-meter">
+      <span className="signal-bars" aria-hidden="true">
+        {[1, 2, 3, 4].map((bar) => (
+          <span
+            key={bar}
+            className={`signal-bar${level !== null && bar <= level ? ` is-on tone-${tone}` : ""}`}
+          />
+        ))}
+      </span>
+      <span className="signal-reading">{rssi === null ? "--" : `${rssi} dBm`}</span>
+      <span className="signal-word">{word}</span>
+    </div>
+  );
+}
+
+function rssiLevel(rssi: number | null): number | null {
+  if (rssi === null || !Number.isFinite(rssi)) return null;
+  if (rssi >= -55) return 4;
+  if (rssi >= -65) return 3;
+  if (rssi >= -75) return 2;
+  return 1;
+}
+
+function networkStateTone(
+  state: NetworkSummary["state"] | null,
+): "ok" | "warning" | "critical" | "info" | "offline" {
+  switch (state) {
+    case "connected":
+      return "ok";
+    case "connecting":
+      return "info";
+    case "error":
+      return "critical";
+    case "idle":
+      return "warning";
+    default:
+      return "offline";
+  }
 }
 
 export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {

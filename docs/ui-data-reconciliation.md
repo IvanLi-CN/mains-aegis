@@ -275,9 +275,14 @@
 
 ### 3.7 Device（`/devices/:id/device`）
 
-`device_id`、`hostname`、`hostname_fqdn`、`api_version`、`network.{state,ipv4,gateway,rssi_dbm}`、`firmware.{package_version,build_profile,build_id,git_sha}`、`hardware_capabilities`。
+页面由 **身份 hero** 与三张事实卡组成：
 
-未呈现：`short_id`、`role`、`network.dns`、`network.is_static`、`capabilities.*`、`firmware.src_hash`、`firmware.git_dirty`、`firmware.features`、`firmware.defmt`。
+- **身份 hero**：设备别名（大号显示字）、`device_id` 与 `hostname_fqdn` 的等宽行、`api_version` 徽标。
+- **`Network` 卡**：`ipv4` 为大号读数，`state` 状态徽标，`gateway` 关系行，`rssi_dbm` 以四格信号条 + 质量词（good / fair / weak）呈现。
+- **`Firmware` 卡**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` 与 `git_sha` 为等宽说明行。
+- **`Hardware` 卡**：`rated_vout_mv` 为大号读数，`output_profile`（推断时标注 inferred）与来源（硬件身份 / 固件回退 / 设置回退）为说明行。
+
+未呈现：`hostname`（由 `hostname_fqdn` 承载）、`short_id`、`role`、`network.dns`、`network.is_static`、`network.last_error`、`capabilities.*`、`firmware.src_hash`、`firmware.git_dirty`、`firmware.features`、`firmware.defmt`、`rated_vout_mv` 的毫伏原值（只呈现格式化电压）。
 
 ### 3.8 Settings（`/devices/:id/settings`）
 
