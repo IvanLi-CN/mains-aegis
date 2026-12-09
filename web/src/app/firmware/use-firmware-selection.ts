@@ -11,7 +11,6 @@ export function useFirmwareSelection(input: {
   resolveCurrentDevdDevice: () => Promise<DevdDevice | null>;
 }) {
   const [selectedArtifactId, setSelectedArtifactId] = useState("");
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     const next =
@@ -24,28 +23,25 @@ export function useFirmwareSelection(input: {
     }
   }, [input.catalog, input.currentEntry, selectedArtifactId]);
 
-  useEffect(() => {
-    if (input.method !== "devd" || !drawerOpen) return;
-    void input.resolveCurrentDevdDevice().catch(() => undefined);
-  }, [drawerOpen, input.method, input.resolveCurrentDevdDevice]);
-
   const selectedEntry =
     input.catalog.find((entry) => entry.artifact.artifact_id === selectedArtifactId) ??
     input.catalog.at(0) ??
     null;
   const selectedArtifact = selectedEntry?.artifact ?? null;
 
-  function open(artifactId: string) {
+  useEffect(() => {
+    if (input.method !== "devd") return;
+    void input.resolveCurrentDevdDevice().catch(() => undefined);
+  }, [input.method, input.resolveCurrentDevdDevice, selectedArtifactId]);
+
+  function select(artifactId: string) {
     setSelectedArtifactId(artifactId);
-    setDrawerOpen(true);
   }
 
   return {
     selectedArtifactId,
     selectedEntry,
     selectedArtifact,
-    drawerOpen,
-    setDrawerOpen,
-    open,
+    select,
   };
 }

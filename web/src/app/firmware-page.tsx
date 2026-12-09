@@ -5,9 +5,9 @@ import {
   firmwareArtifactMatchesIdentity,
   type ResolvedFirmwareArtifact,
 } from "../firmware/catalog";
+import { FirmwareFlash } from "./firmware/firmware-flash";
 import { FirmwareStatus } from "./firmware/firmware-status";
 import { FirmwareVersionList } from "./firmware/firmware-version-list";
-import { FlashDrawer } from "./firmware/flash-drawer";
 import { resolveFlashMethod } from "./firmware/flash-model";
 import { useDevdSession } from "./firmware/use-devd-session";
 import { useFirmwareCatalog } from "./firmware/use-firmware-catalog";
@@ -49,18 +49,13 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
   });
   const logPanel = useFlashLogPanel(selection.selectedArtifactId, method);
 
-  function openDrawer(entry: ResolvedFirmwareArtifact) {
+  function selectArtifact(entry: ResolvedFirmwareArtifact) {
     if (flash.flashLocked) return;
-    selection.open(entry.artifact.artifact_id);
+    selection.select(entry.artifact.artifact_id);
     flash.reset();
-    if (method === "devd") {
-      void resolveCurrentDevdDevice().catch(() => undefined);
-    }
-  }
-
-  function onDrawerOpenChange(open: boolean) {
-    if (flash.flashLocked && !open) return;
-    selection.setDrawerOpen(open);
+    document
+      .getElementById("firmware-flash")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (
@@ -75,11 +70,9 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
       <FirmwareVersionList
         catalog={catalog}
         currentArtifact={currentArtifact}
-        onOpen={openDrawer}
+        onOpen={selectArtifact}
       />
-      <FlashDrawer
-        open={selection.drawerOpen}
-        onOpenChange={onDrawerOpenChange}
+      <FirmwareFlash
         record={record}
         identity={identity}
         method={method}

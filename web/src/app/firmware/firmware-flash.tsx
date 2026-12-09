@@ -14,14 +14,6 @@ import { Checkbox } from "../../components/ui/checkbox";
 import { Label } from "../../components/ui/label";
 import { Progress } from "../../components/ui/progress";
 import { Separator } from "../../components/ui/separator";
-import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "../../components/ui/sheet";
 import { firmwareArtifactImageFiles, type ResolvedFirmwareArtifact } from "../../firmware/catalog";
 import { timeAgo } from "../../utils/format";
 import { deviceSeverity } from "../../utils/severity";
@@ -38,9 +30,7 @@ import type { FlashLogPanelController } from "./use-flash-log-panel";
 
 type FirmwareImageFile = FirmwareArtifactFile & { kind: "image"; flash_address: number };
 
-export function FlashDrawer({
-  open,
-  onOpenChange,
+export function FirmwareFlash({
   record,
   identity,
   method,
@@ -52,8 +42,6 @@ export function FlashDrawer({
   flash,
   logPanel,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   record: DeviceRecord;
   identity: Identity | null;
   method: FlashMethod;
@@ -65,10 +53,9 @@ export function FlashDrawer({
   flash: FirmwareFlashController;
   logPanel: FlashLogPanelController;
 }) {
-  const flashLocked = flash.flashLocked;
   const selectedImages = selectedArtifact ? firmwareArtifactImageFiles(selectedArtifact) : [];
 
-  function onDrawerKeyDown(event: KeyboardEvent<HTMLElement>) {
+  function onSectionKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Enter" || !flash.canFlash) return;
     const target = event.target as HTMLElement | null;
     if (target?.tagName === "TEXTAREA") return;
@@ -76,57 +63,47 @@ export function FlashDrawer({
     void flash.onFlash();
   }
 
-  function preventDrawerDismissWhileFlashing(event: Event) {
-    if (!flashLocked) return;
-    event.preventDefault();
-  }
-
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        className="firmware-drawer"
-        closeDisabled={flashLocked}
-        onEscapeKeyDown={preventDrawerDismissWhileFlashing}
-        onPointerDownOutside={preventDrawerDismissWhileFlashing}
-        onInteractOutside={preventDrawerDismissWhileFlashing}
-      >
-        <SheetHeader>
-          <SheetTitle>Flash firmware</SheetTitle>
-          <SheetDescription>
+    <section
+      className="firmware-flash"
+      id="firmware-flash"
+      aria-label="Flash firmware"
+      onKeyDown={onSectionKeyDown}
+    >
+      <header className="firmware-flash-intro">
+        <div>
+          <h2>Flash firmware</h2>
+          <p>
             {selectedArtifact
               ? `${selectedArtifact.version} · ${selectedArtifact.profile} · ${formatSourceLabel(selectedEntry?.source ?? "github_release")}`
-              : "Choose a firmware version from the list."}
-          </SheetDescription>
-        </SheetHeader>
-
-        <SheetBody className="firmware-drawer-body" onKeyDown={onDrawerKeyDown}>
-          {selectedArtifact ? (
-            <div className="firmware-drawer-stack">
-              <FlashInfoCard method={method} flash={flash} logPanel={logPanel} />
-
-              <div className="firmware-support-panel">
-                <FirmwareInfoSection
-                  selectedArtifact={selectedArtifact}
-                  selectedEntry={selectedEntry}
-                  currentArtifact={currentArtifact}
-                  selectedImages={selectedImages}
-                />
-                <HardwareInfoSection
-                  record={record}
-                  identity={identity}
-                  method={method}
-                  currentDevdDevice={currentDevdDevice}
-                  devdMessage={devdMessage}
-                  selectedImages={selectedImages}
-                  webSerialAvailable={flash.webSerialAvailable}
-                  devdArtifactLocal={flash.devdArtifactLocal}
-                />
-              </div>
-            </div>
-          ) : null}
-        </SheetBody>
-      </SheetContent>
-    </Sheet>
+              : "Choose a firmware version from the list above."}
+          </p>
+        </div>
+      </header>
+      {selectedArtifact ? (
+        <>
+          <FlashInfoCard method={method} flash={flash} logPanel={logPanel} />
+          <div className="firmware-support-panel">
+            <FirmwareInfoSection
+              selectedArtifact={selectedArtifact}
+              selectedEntry={selectedEntry}
+              currentArtifact={currentArtifact}
+              selectedImages={selectedImages}
+            />
+            <HardwareInfoSection
+              record={record}
+              identity={identity}
+              method={method}
+              currentDevdDevice={currentDevdDevice}
+              devdMessage={devdMessage}
+              selectedImages={selectedImages}
+              webSerialAvailable={flash.webSerialAvailable}
+              devdArtifactLocal={flash.devdArtifactLocal}
+            />
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }
 
