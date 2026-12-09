@@ -294,7 +294,7 @@
 
 - **运行固件状态条**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` / `git_sha` 为等宽说明行；`In catalog` / `Not in catalog` 徽标表示当前构建是否能在 catalog 中匹配到；右侧为 catalog 摘要（artifact 数、Web Serial 就绪数）与 GitHub release catalog 不可用时的警告。
 - **版本选择抽屉**：`Available builds` 抽屉（桌面端右侧 560px、移动端底部弹出）；每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override）+ `Web Serial ready/unavailable` 徽标 + `Select`，`Current` 徽标标记与运行构建匹配的 artifact，选中项高亮。
-- **烧录区**：Flash 工作流内联在页面内（`Choose build` 打开版本抽屉；选中后抽屉关闭并滚动到烧录区）。桌面端两栏：左栏为当前信息（`Firmware information` + `Hardware information`）与操作（确认勾选 + `Start flash`），右栏为烧录状态（进度条与 stage / task / written / total / path / outcome）与 `Stage log`（撑满右栏高度）；≤900px 单栏堆叠。
+- **烧录区**：Flash 工作流内联在页面内（`Choose build` 打开版本抽屉；选中后抽屉关闭并滚动到烧录区）。桌面端两栏：左栏为当前信息（`Firmware information` + `Hardware information`）；右栏为烧录操作面板（进度条与 stage / task / written / total / path / outcome、确认勾选 + `Start flash`）与 `Stage log`（撑满右栏高度）；≤900px 单栏堆叠。
 
 ### 3.10 API 与 USB Console（`/devices/:id/api`）
 

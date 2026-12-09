@@ -5284,6 +5284,8 @@ textarea::placeholder {
 .firmware-flash-action-panel {
   display: grid;
   gap: 6px;
+  border-top: 1px solid var(--color-hairline);
+  padding-top: 10px;
 }
 
 .firmware-flash-action-body {

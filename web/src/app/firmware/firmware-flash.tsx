@@ -108,11 +108,6 @@ export function FirmwareFlash({
                 />
               </CardContent>
             </Card>
-            <Card className="firmware-detail-section firmware-flash-action-card">
-              <CardContent className="firmware-section-content">
-                <FlashActionPanel flash={flash} />
-              </CardContent>
-            </Card>
           </div>
           <div className="firmware-flash-operation">
             <FlashInfoCard method={method} flash={flash} />
@@ -158,6 +153,7 @@ function FlashInfoCard({ method, flash }: { method: FlashMethod; flash: Firmware
             <MetricRow label="Path" value={method === "devd" ? "devd adapter" : "Web Serial"} />
             <MetricRow label="Outcome" value={flash.message ?? "No run"} />
           </div>
+          <FlashActionPanel flash={flash} />
         </div>
       </CardContent>
     </Card>
