@@ -124,7 +124,7 @@
 
 ## 3. Web App 呈现矩阵
 
-所有页面通过共享 `PageLayout`（`web/src/app/shared/page-layout.tsx`）统一管理内容宽度：`wide` ≤1600px（数据密集页面）、`form` ≤880px（Settings 表单）；页面内部间距仍由 `page-flow` 网格提供。
+所有页面通过共享 `PageLayout`（`web/src/app/shared/page-layout.tsx`）统一管理内容宽度：`wide` ≤1600px（数据密集页面）、`form` ≤880px（Settings 表单，标题与卡片同一列水平居中）；页面内部间距仍由 `page-flow` 网格提供。
 
 ### 3.1 Fleet（`/`）
 
@@ -288,7 +288,7 @@
 
 ### 3.8 Settings（`/devices/:id/settings`）
 
-页面使用 `PageLayout` 的 `form` 宽度（≤880px），由两张卡片组成：
+页面使用 `PageLayout` 的 `form` 宽度（≤880px）并水平居中（面包屑、标题与卡片同一列），由两张卡片组成：
 
 - **`WiFi provisioning`**：`wifi.ssid`（只读回填）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
 - **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。

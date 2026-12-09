@@ -287,6 +287,11 @@ a {
   min-width: 0;
 }
 
+.device-page-frame.page-frame-form {
+  max-width: 880px;
+  margin-inline: auto;
+}
+
 .device-route-placeholder {
   display: grid;
   gap: 20px;

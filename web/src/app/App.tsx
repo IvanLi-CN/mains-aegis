@@ -319,6 +319,7 @@ function renderRoute(
       record={selected}
       section={route.section}
       alerts={activeAlerts}
+      width={route.section === "settings" ? "form" : "wide"}
     >
       {content}
     </DevicePageFrame>
@@ -330,18 +331,23 @@ export function DevicePageFrame({
   record,
   section,
   alerts,
+  width = "wide",
   children,
 }: {
   presentation: PagePresentation;
   record: DeviceRecord;
   section?: Route["section"];
   alerts?: ActiveAlertsViewState;
+  width?: "wide" | "form";
   children: ReactNode;
 }) {
   const resolvedSection =
     section ?? deviceSections.find((item) => item.label === presentation.title)?.id ?? "overview";
   return (
-    <div className="device-page-frame" data-evidence-target="device-page">
+    <div
+      className={`device-page-frame${width === "form" ? " page-frame-form" : ""}`}
+      data-evidence-target="device-page"
+    >
       <header className="page-header" data-evidence-target="device-page-header">
         <div className="device-heading">
           <DeviceBreadcrumb record={record} section={resolvedSection} />
