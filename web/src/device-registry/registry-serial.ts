@@ -57,15 +57,11 @@ export async function loadUsbProbeSettings(
   hello: Pick<SerialHelloFrame, "capabilities">,
   transport: Pick<WebSerialTransport, "requestSettings">,
 ): Promise<DeviceSettings | null> {
-  if (hello.capabilities?.settings !== true) {
-    return null;
-  }
+  if (hello.capabilities?.settings !== true) return null;
   try {
     return await transport.requestSettings();
   } catch (error) {
-    if (errorFromSerialFailure(error).code === "unsupported_operation") {
-      return null;
-    }
+    if (errorFromSerialFailure(error).code === "unsupported_operation") return null;
     throw error;
   }
 }
@@ -73,10 +69,18 @@ export async function loadUsbProbeSettings(
 export async function waitForSerialWifiConnected(
   session: Pick<WebSerialTransport, "requestStatus">,
   ssid: string,
+  configGeneration: number,
   isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
-  return waitForSerialWifiState(session, "connected", isCurrent, ssid, onProgress);
+  return waitForSerialWifiState(
+    session,
+    "connected",
+    isCurrent,
+    ssid,
+    onProgress,
+    configGeneration,
+  );
 }
 
 export async function waitForSerialWifiDisabled(
@@ -90,6 +94,7 @@ export async function waitForSerialWifiDisabled(
 export async function waitForHttpWifiConnected(
   baseUrl: string,
   ssid: string,
+  configGeneration: number,
   expectedDeviceId: string,
   isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
@@ -106,7 +111,33 @@ export async function waitForHttpWifiConnected(
     isCurrent,
     ssid,
     onProgress,
+    configGeneration,
   );
+}
+
+export function wifiAssociationVerified(
+  network: { state: string; ipv4: string | null; config_generation?: number | null },
+  generation: number,
+): boolean {
+  return (
+    network.state === "connected" && !!network.ipv4 && network.config_generation === generation
+  );
+}
+
+function checkWifiState(
+  network: UpsStatus["network"],
+  expectedState: UpsStatus["network"]["state"],
+  configGeneration: number | undefined,
+  ssid: string | undefined,
+  onProgress: ((progress: WifiProvisioningProgress) => void) | undefined,
+): boolean {
+  const sameConfig =
+    configGeneration === undefined || configGeneration === network.config_generation;
+  if (sameConfig) onProgress?.(wifiProgressFromNetwork(network, expectedState, ssid));
+  if (expectedState === "disabled") return network.state === "disabled";
+  if (sameConfig && network.state === "error")
+    throw new Error(`wifi_connect_failed: ${network.last_error ?? "unknown"}`);
+  return configGeneration !== undefined && wifiAssociationVerified(network, configGeneration);
 }
 
 async function waitForSerialWifiState(
@@ -115,6 +146,7 @@ async function waitForSerialWifiState(
   isCurrent: () => boolean,
   ssid?: string,
   onProgress?: (progress: WifiProvisioningProgress) => void,
+  configGeneration?: number,
 ): Promise<UpsStatus> {
   const deadline = Date.now() + 45_000;
   let lastNetwork: UpsStatus["network"] | null = null;
@@ -128,15 +160,8 @@ async function waitForSerialWifiState(
     if (!isCurrent()) throw new Error("WiFi verification was superseded");
     if (status) {
       lastNetwork = status.network;
-      onProgress?.(wifiProgressFromNetwork(status.network, expectedState, ssid));
-      if (
-        status.network.state === expectedState &&
-        (expectedState !== "connected" || status.network.ipv4)
-      )
+      if (checkWifiState(status.network, expectedState, configGeneration, ssid, onProgress))
         return status;
-      if (expectedState !== "disabled" && status.network.state === "error") {
-        throw new Error(`wifi_connect_failed: ${status.network.last_error ?? "unknown"}`);
-      }
     }
     const pause = Math.min(750, deadline - Date.now());
     if (pause > 0) await new Promise((resolve) => window.setTimeout(resolve, pause));
