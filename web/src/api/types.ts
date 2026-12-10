@@ -42,7 +42,10 @@ export type WifiApplyNetwork = {
   state: NetworkState;
   ipv4: string | null;
   last_error: unknown | null;
+  config_generation?: number | null;
 };
+
+export type WifiConfigAck = { config_generation?: number | null };
 
 export type Identity = {
   device_id: string;
@@ -259,6 +262,7 @@ export type UpsStatus = {
     state: NetworkState;
     ipv4: string | null;
     last_error: NetworkSummary["last_error"];
+    config_generation?: number | null;
   };
 };
 

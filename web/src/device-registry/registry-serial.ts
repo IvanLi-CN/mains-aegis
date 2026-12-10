@@ -69,7 +69,7 @@ export async function loadUsbProbeSettings(
 export async function waitForSerialWifiConnected(
   session: Pick<WebSerialTransport, "requestStatus">,
   ssid: string,
-  configGeneration: number,
+  configGeneration: number | undefined,
   isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
@@ -94,10 +94,10 @@ export async function waitForSerialWifiDisabled(
 export async function waitForHttpWifiConnected(
   baseUrl: string,
   ssid: string,
-  configGeneration: number,
   expectedDeviceId: string,
   isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
+  configGeneration?: number,
 ): Promise<UpsStatus> {
   return waitForSerialWifiState(
     {
