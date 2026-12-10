@@ -111,12 +111,11 @@ async function sendHttpWifiConfig(
       phase: "saving",
       message: "Writing WiFi credentials over LAN",
     });
-    const {
-      value: { status, settings },
-    } = await withRememberedHttpFallback(
+    const { value } = await withRememberedHttpFallback(
       record,
       async (httpBaseUrl) => {
-        await sendDeviceWifiConfig(httpBaseUrl, input);
+        const ack = await sendDeviceWifiConfig(httpBaseUrl, input);
+        if (typeof ack?.config_generation !== "number") return null;
         onProgress?.({
           phase: "connecting",
           message: `Connecting to ${input.ssid} and waiting for an IP address`,
@@ -127,6 +126,7 @@ async function sendHttpWifiConfig(
           deviceId,
           () => deps.currentDeviceOperation(deviceId, operationToken),
           onProgress,
+          ack.config_generation,
         );
         const settings = await getSettings(httpBaseUrl);
         return { status, settings };
@@ -136,6 +136,14 @@ async function sendHttpWifiConfig(
         beforeOperation: () => deps.currentDeviceOperation(deviceId, operationToken),
       },
     );
+    if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
+    if (!value)
+      return {
+        ok: true,
+        wifiConfigAcceptedOnly: true,
+        message: "WiFi configuration accepted; connection not verified.",
+      };
+    const { status, settings } = value;
     const message = wifiConnectedMessage(input.ssid, status.network);
     onProgress?.({
       phase: status.network.ipv4 ? "connected" : "ip",
@@ -183,6 +191,15 @@ async function sendDevdWifiCommand(
       message: `Connecting to ${input.ssid} and waiting for an IP address`,
     });
     const applyResult = await sendDevdWifiConfig(devdBaseUrl, devdDeviceId, leaseId, input);
+    const network = applyResult.verification === "verified" ? applyResult.network : null;
+    if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
+    if (!leaseId && !network) {
+      return {
+        ok: true,
+        wifiConfigAcceptedOnly: true,
+        message: "WiFi configuration accepted; connection not verified.",
+      };
+    }
     const settings = leaseId ? null : await getDevdDeviceSettings(devdBaseUrl, devdDeviceId);
     if (leaseId) {
       if (
@@ -190,12 +207,10 @@ async function sendDevdWifiCommand(
       )
         return staleDeviceOperationResult();
     }
-    const message = wifiConnectedMessage(input.ssid, applyResult.network);
-    onProgress?.({
-      phase: applyResult.network.ipv4 ? "connected" : "ip",
-      message,
-      network: applyResult.network,
-    });
+    const message = network
+      ? wifiConnectedMessage(input.ssid, network)
+      : "WiFi credentials saved; connection not verified.";
+    if (network) onProgress?.({ phase: "connected", message, network });
     if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
     deps.invalidateDeviceReads(deviceId);
     deps.core.setRecords((current) =>
@@ -215,7 +230,7 @@ async function sendDevdWifiCommand(
           : candidate,
       ),
     );
-    return { ok: true, message, network: applyResult.network };
+    return { ok: true, message, network: network ?? undefined };
   } catch (error) {
     const envelope = toErrorEnvelope(error);
     deps.setSerialCommandError(deviceId, envelope, "command", undefined, operationToken);
@@ -237,23 +252,25 @@ async function sendSerialWifiConfig(
       phase: "saving",
       message: "Writing WiFi credentials to hardware",
     });
-    await session.setWifiConfig(input.ssid, input.psk);
-    onProgress?.({
-      phase: "connecting",
-      message: `Connecting to ${input.ssid} and waiting for an IP address`,
-    });
-    const status = await waitForSerialWifiConnected(
-      session,
-      input.ssid,
-      () => deps.currentDeviceOperation(deviceId, operationToken),
-      onProgress,
-    );
-    const message = wifiConnectedMessage(input.ssid, status.network);
-    onProgress?.({
-      phase: status.network.ipv4 ? "connected" : "ip",
-      message,
-      network: status.network,
-    });
+    const ack = await session.setWifiConfig(input.ssid, input.psk);
+    if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
+    const isCurrent = () => deps.currentDeviceOperation(deviceId, operationToken);
+    const network =
+      typeof ack?.config_generation === "number"
+        ? (
+            await waitForSerialWifiConnected(
+              session,
+              input.ssid,
+              isCurrent,
+              onProgress,
+              ack.config_generation,
+            )
+          ).network
+        : undefined;
+    const message = network
+      ? wifiConnectedMessage(input.ssid, network)
+      : "WiFi credentials saved; connection not verified.";
+    if (network) onProgress?.({ phase: "connected", message, network });
     if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
     deps.invalidateDeviceReads(deviceId);
     deps.core.setRecords((current) =>
@@ -271,7 +288,7 @@ async function sendSerialWifiConfig(
           : candidate,
       ),
     );
-    return { ok: true, message, network: status.network };
+    return { ok: true, message, network };
   } catch (error) {
     const envelope = errorFromSerialFailure(error);
     deps.setSerialCommandError(deviceId, envelope, "command", undefined, operationToken);
