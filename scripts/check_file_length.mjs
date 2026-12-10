@@ -34,12 +34,24 @@ function countLines(text) {
 }
 
 const files = [];
+const missingTargets = [];
 for (const target of TARGETS) {
   try {
     files.push(...(await walk(target)));
-  } catch {
-    // A target that does not exist in this checkout is simply skipped.
+  } catch (error) {
+    // Only a missing target is a skip; anything else must fail the gate.
+    if (error?.code === "ENOENT") {
+      missingTargets.push(target);
+      continue;
+    }
+    throw error;
   }
+}
+
+if (missingTargets.length > 0) {
+  console.error("File length budget targets are missing (renamed or removed?):");
+  for (const target of missingTargets) console.error(`  ${target}`);
+  process.exit(1);
 }
 
 const violations = [];
@@ -49,6 +61,12 @@ for (const file of files.sort()) {
   const cap = baseline[file] ?? DEFAULT_MAX_LINES;
   if (lines > cap) violations.push({ file, lines, cap });
   else if (baseline[file] !== undefined && lines < cap) tightenable.push({ file, lines, cap });
+}
+
+// A baseline entry whose file disappeared must surface so the stale cap is
+// removed instead of silently granting headroom.
+for (const file of Object.keys(baseline)) {
+  if (!files.includes(file)) tightenable.push({ file, lines: 0, cap: baseline[file] });
 }
 
 if (violations.length > 0) {

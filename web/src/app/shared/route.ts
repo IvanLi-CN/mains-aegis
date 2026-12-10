@@ -82,7 +82,7 @@ export function resolvePagePresentation(section: Route["section"]): PagePresenta
 export function resolveDeviceRouteSection(
   rawSection: string | undefined,
 ): Exclude<Route["section"], "fleet" | "connect"> {
-  if (rawSection === "alerts") return "safety";
+  if (rawSection === "alerts" || rawSection === "thermal") return "safety";
   return deviceSections.find((item) => item.id === rawSection)?.id ?? "overview";
 }
 
@@ -164,18 +164,35 @@ export function parseRoute(path: string): Route {
   const match = path.match(/^\/devices\/([^/]+)(?:\/([^/]+))?$/);
   if (match) {
     const section = resolveDeviceRouteSection(match[2]);
-    return { path, deviceId: decodeURIComponent(match[1]), section };
+    return { path, deviceId: safeDecodeUriComponent(match[1]) ?? match[1], section };
   }
   return { path, deviceId: null, section: "fleet" };
 }
 
+function safeDecodeUriComponent(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+let navigationLocked = false;
+
+export function setNavigationLock(locked: boolean) {
+  navigationLocked = locked;
+}
+
 export function navigate(path: string) {
+  // A running firmware write owns the device; route changes must not
+  // unmount the page mid-flash.
+  if (navigationLocked) return;
   const next = new URL(withBasePath(path), window.location.origin);
   const currentSearch = new URLSearchParams(window.location.search);
-  if (!next.search && currentSearch.get("demo") === "true") {
-    next.searchParams.set("demo", "true");
+  if (currentSearch.get("demo") === "true") {
+    if (!next.searchParams.get("demo")) next.searchParams.set("demo", "true");
     const theme = currentSearch.get("theme")?.trim();
-    if (theme) next.searchParams.set("theme", theme);
+    if (theme && !next.searchParams.get("theme")) next.searchParams.set("theme", theme);
   }
   window.history.pushState(null, "", `${next.pathname}${next.search}${next.hash}`);
   window.dispatchEvent(new PopStateEvent("popstate"));

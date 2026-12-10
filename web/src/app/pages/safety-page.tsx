@@ -39,7 +39,10 @@ function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const dischargeFet = fetWord(battery?.discharge_fet_on);
   const prechargeFet = fetWord(battery?.precharge_fet_on);
   const chargeAllowed =
-    hasBattery === true && battery?.charge_fet_on === true && charger !== "fault";
+    hasBattery === true &&
+    battery?.charge_fet_on === true &&
+    charger !== "fault" &&
+    charger !== "err";
   const dischargeAllowed =
     hasBattery === true &&
     battery?.discharge_fet_on === true &&
@@ -201,7 +204,7 @@ function blockedCaption({
   if (!chargeAllowed && !dischargeAllowed) return "Charging and discharging are gated.";
   if (!chargeAllowed) {
     if (chargeFet === "open") return "Charging is gated by the charge FET.";
-    if (charger === "fault") return "Charging is gated by a charger fault.";
+    if (charger === "err" || charger === "fault") return "Charging is gated by a charger error.";
     return "Charging is gated.";
   }
   if (dischargeFet === "open") return "Discharging is gated by the discharge FET.";
@@ -219,7 +222,7 @@ function fetTone(state: boolean | null | undefined): OverviewTone {
 
 function chargerTone(charger: string): OverviewTone {
   if (charger === "ok") return "ok";
-  if (charger === "fault") return "critical";
+  if (charger === "fault" || charger === "err") return "critical";
   if (charger === "unknown") return "offline";
   return "warning";
 }

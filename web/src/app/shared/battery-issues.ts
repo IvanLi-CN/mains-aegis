@@ -129,13 +129,19 @@ export function batteryIssueGuidance(
 ): BatteryIssueGuidance {
   const batteryCurrent = formatCurrent(status?.battery.current_ma);
   const input = inputSourceSummary(status);
+  const inputReady = Boolean(status?.input.input_vbus_mv && status.input.input_vbus_mv > 0);
+  const inputNote = input.detail.replace(/\.\s*$/, "");
+  const inputClaim = inputReady ? `${input.title} is available` : `${input.title}: ${inputNote}`;
+  const inputRunClaim = inputReady
+    ? `${input.title} is still available to run the system`
+    : `${input.title}: ${inputNote}`;
   switch (reason) {
     case "low_soc":
       return {
         title: "Battery state of charge is low",
         cause:
           "The pack is at or below the low-SOC threshold. Charging may still be allowed, but backup runtime is limited.",
-        impact: `${input.title} is available, and the battery reports ${formatPercent(
+        impact: `${inputClaim}, and the battery reports ${formatPercent(
           status?.battery.soc_pct,
         )} remaining (battery current: ${batteryCurrent}).`,
         action:
@@ -146,7 +152,7 @@ export function batteryIssueGuidance(
         title: "Battery charging is blocked by the BMS",
         cause:
           "The BMS asserted XCHG, its over-charge protection flag. This is a battery protection decision, not an indication that external power is missing.",
-        impact: `${input.title} is still available to run the system, but the battery is not being charged (battery current: ${batteryCurrent}).`,
+        impact: `${inputRunClaim}, but the battery is not being charged (battery current: ${batteryCurrent}).`,
         action:
           "Check pack and cell voltages, then clear the BMS protection state only after the battery is confirmed safe.",
       };
@@ -155,14 +161,14 @@ export function batteryIssueGuidance(
         title: "Battery charging is disabled",
         cause:
           "The battery charge FET is off, so the charger has no electrical path into the pack.",
-        impact: `${input.title} may still run the system, but charge current cannot reach the battery (battery current: ${batteryCurrent}).`,
+        impact: `${inputRunClaim}, but charge current cannot reach the battery (battery current: ${batteryCurrent}).`,
         action: "Check the BMS protection flags and charge FET state before retrying charge.",
       };
     case "no_battery":
       return {
         title: "Battery pack is not detected",
         cause: "The charger and BMS do not report a connected battery pack.",
-        impact: `${input.title} can run the system, but there is no battery available for charging or backup.`,
+        impact: `${inputRunClaim}, but there is no battery available for charging or backup.`,
         action: "Check the battery connector, pack wiring, and VBAT measurement.",
       };
     case "permanent_failure":

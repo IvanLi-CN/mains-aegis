@@ -95,7 +95,12 @@ async function bindDiscoveredDeviceIfNeeded(
   context: DiscoveredDeviceContext,
   refreshDevdDiscovery: (options?: { clearMessage?: boolean }) => Promise<void>,
 ): Promise<DiscoveredBindOutcome> {
-  if (context.discoveredRecord || context.transport !== "devd" || device.binding) {
+  // A persisted binding without a logical id still needs the chosen target.
+  if (
+    context.discoveredRecord ||
+    context.transport !== "devd" ||
+    device.binding?.logical_device_id
+  ) {
     return { kind: "proceed" };
   }
   try {

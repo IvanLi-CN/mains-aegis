@@ -2937,6 +2937,11 @@ mod tests {
         status.battery_balance_mask = Some(0b1010);
         status.battery_balance_cell = None;
         status.battery_balance_min_start_delta_mv = Some(3);
+        status.battery_remaining_capacity_mah = Some(2_750);
+        status.battery_full_charge_capacity_mah = Some(5_000);
+        status.battery_energy_mwh = Some(41_000);
+        status.battery_full_capacity_mwh = Some(76_000);
+        status.battery_cell_temp_c = [Some(31), Some(32), Some(30), Some(33)];
         status.battery_charge_fet_on = Some(false);
         status.battery_discharge_fet_on = Some(true);
         status.battery_precharge_fet_on = Some(false);
@@ -2981,6 +2986,11 @@ mod tests {
         assert!(body.as_str().contains("\"balance_active\":true"));
         assert!(body.as_str().contains("\"balance_mask\":10"));
         assert!(body.as_str().contains("\"balance_min_start_delta_mv\":3"));
+        assert!(body.as_str().contains("\"remaining_capacity_mah\":2750"));
+        assert!(body.as_str().contains("\"full_charge_capacity_mah\":5000"));
+        assert!(body.as_str().contains("\"energy_mwh\":41000"));
+        assert!(body.as_str().contains("\"full_capacity_mwh\":76000"));
+        assert!(body.as_str().contains("\"cell_temp_c\":[31,32,30,33]"));
         assert!(body.as_str().contains("\"charge_fet_on\":false"));
         render_status_json_with_device_id(&mut body, status, Some("mains-aegis-123456"));
         assert!(body
@@ -2989,6 +2999,14 @@ mod tests {
         assert!(body.as_str().contains("\"discharge_fet_on\":true"));
         assert!(body.as_str().contains("\"precharge_fet_on\":false"));
         assert!(body.as_str().contains("\"last_error\":\"link_lost\""));
+        // A full status must fit the response buffer without truncation.
+        assert!(
+            body.len() < body.capacity(),
+            "status JSON must fit the response buffer"
+        );
+        let parsed =
+            serde_json::from_str::<Value>(body.as_str()).expect("status JSON should be valid");
+        assert_eq!(parsed["network"]["last_error"].as_str(), Some("link_lost"));
     }
 
     #[test]

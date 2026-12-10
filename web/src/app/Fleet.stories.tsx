@@ -93,7 +93,7 @@ export const Mobile: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
-    await expect((await canvas.findAllByRole("button", { name: "Open" })).length).toBeGreaterThan(
+    await expect((await canvas.findAllByRole("link", { name: /^Open / })).length).toBeGreaterThan(
       0,
     );
   },
@@ -162,7 +162,7 @@ export const LiveDevdDiscovery: Story = {
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
     await expect(await canvas.findByText("mains-aegis-a1b2c3")).toBeInTheDocument();
     await expect(await canvas.findByText("devd record")).toBeInTheDocument();
-    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("link", { name: /^Open / })).toBeInTheDocument();
   },
 };
 
@@ -187,6 +187,6 @@ export const SavedAndLiveMerged: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "Lab rack A" })).toBeInTheDocument();
-    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("link", { name: /^Open / })).toBeInTheDocument();
   },
 };

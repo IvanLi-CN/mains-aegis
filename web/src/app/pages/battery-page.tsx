@@ -20,6 +20,10 @@ import type {
   UvPrechargeActionResponse,
   UvPrechargePolicy,
 } from "../../api/types";
+import {
+  devdBaseUrlForRecord,
+  devdDeviceIdForRecord,
+} from "../../device-registry/registry-channels";
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
 import { ButtonLabel } from "../shared/feedback";
@@ -117,19 +121,25 @@ function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined })
       <div className="battery-readiness">
         <span className="battery-eyebrow">Readiness</span>
         <div className="battery-chip-row">
-          <span className={`battery-chip tone-${battery?.no_battery ? "critical" : "ok"}`}>
-            {battery?.no_battery ? "No pack detected" : "Pack detected"}
-          </span>
-          <span
-            className={`battery-chip tone-${battery?.discharge_ready === false ? "warning" : "ok"}`}
-          >
-            {battery?.discharge_ready === false ? "Discharge blocked" : "Discharge ready"}
-          </span>
-          <span
-            className={`battery-chip tone-${battery?.recovery_pending ? "warning" : "neutral"}`}
-          >
-            {battery?.recovery_pending ? "Recovery pending" : "No recovery pending"}
-          </span>
+          {battery ? (
+            <>
+              <span className={`battery-chip tone-${battery.no_battery ? "critical" : "ok"}`}>
+                {battery.no_battery ? "No pack detected" : "Pack detected"}
+              </span>
+              <span
+                className={`battery-chip tone-${battery.discharge_ready === false ? "warning" : "ok"}`}
+              >
+                {battery.discharge_ready === false ? "Discharge blocked" : "Discharge ready"}
+              </span>
+              <span
+                className={`battery-chip tone-${battery.recovery_pending ? "warning" : "neutral"}`}
+              >
+                {battery.recovery_pending ? "Recovery pending" : "No recovery pending"}
+              </span>
+            </>
+          ) : (
+            <span className="battery-chip tone-neutral">No battery telemetry</span>
+          )}
         </div>
         <p className="battery-last-result">
           Last BMS result <b>{battery?.last_result ?? "none"}</b>
@@ -458,8 +468,8 @@ function useUvPrecharge(
       : record.serial?.source === "web_serial"
         ? "serial"
         : "http");
-  const baseUrl = record.target.baseUrl || record.serial?.baseUrl || "";
-  const deviceId = record.target.deviceId;
+  const baseUrl = devdBaseUrlForRecord(record) || record.target.baseUrl || "";
+  const deviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
   const canReadPrecharge = baseUrl.length > 0 && (transport === "devd" || transport === "http");
   const canRequestPrecharge = canReadPrecharge && battery?.issue_detail === "cell_undervoltage";
   const [policy, setPolicy] = useState<UvPrechargePolicy | null>(null);

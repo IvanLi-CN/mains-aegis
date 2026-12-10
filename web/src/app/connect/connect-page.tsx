@@ -142,7 +142,11 @@ function useConnectSetup({
   );
   const serialSupported = isWebSerialSupported();
   const devdDiscoveryOnly = hostedHttpServiceApp;
-  const devdTarget = sharedDevdDiscovery?.devdTarget ?? fallbackDevdTarget;
+  // A discovery hook that deliberately reports no devd must win over the
+  // fallback target, otherwise a public static build re-creates one.
+  const devdTarget = sharedDevdDiscovery
+    ? (sharedDevdDiscovery.devdTarget ?? "")
+    : fallbackDevdTarget;
   const devdDevices = sharedDevdDiscovery?.devdDevices ?? [];
   const devdStatus = sharedDevdDiscovery?.status ?? "checking";
   const devdLastUpdated = sharedDevdDiscovery?.lastUpdated ?? null;
@@ -217,7 +221,6 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
       if (!sharedDevdDiscovery) return;
       try {
         await sharedDevdDiscovery.refresh();
-        if (!options.clearMessage) setDevdMessage(null);
       } catch (error) {
         setDevdMessage(errorFeedback(toErrorEnvelope(error)));
       }

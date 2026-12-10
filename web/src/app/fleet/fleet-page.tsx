@@ -1,4 +1,4 @@
-import { Loader2, Search, Server } from "lucide-react";
+import { AlertTriangle, Loader2, Search, Server } from "lucide-react";
 import { Fragment, useState } from "react";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { formatPercent, timeAgo } from "../../utils/format";
@@ -29,6 +29,7 @@ export function FleetPage({
     discovery.status === "checking" && discovery.isRefreshing && entries.length === 0;
   const showRefreshingHint =
     discovery.isRefreshing && entries.length > 0 && discovery.devdTarget !== null;
+  const devdUnavailable = discovery.status === "unavailable";
   const filtered = entries
     .filter((entry) => {
       const record = entry.record;
@@ -76,6 +77,20 @@ export function FleetPage({
         </div>
       ) : null}
 
+      {devdUnavailable && !showRefreshingHint ? (
+        <div className="fleet-loading-hint" role="status" aria-live="polite">
+          <AlertTriangle size={16} />
+          <span>mains-aegis-devd is unreachable — device records may be missing.</span>
+          <button
+            className="secondary-button small"
+            type="button"
+            onClick={() => void discovery.refresh()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
       <div className="fleet-list" data-evidence-target="fleet-grid">
         {initialLoading ? (
           <FleetLoadingState />
@@ -86,7 +101,11 @@ export function FleetPage({
             ))}
           </ul>
         ) : (
-          <FleetEmptyState hasDevices={entries.length > 0} />
+          <FleetEmptyState
+            hasDevices={entries.length > 0}
+            devdUnavailable={devdUnavailable}
+            onRetry={() => void discovery.refresh()}
+          />
         )}
       </div>
     </PageLayout>
@@ -106,7 +125,36 @@ export function FleetLoadingState() {
   );
 }
 
-export function FleetEmptyState({ hasDevices }: { hasDevices: boolean }) {
+export function FleetEmptyState({
+  hasDevices,
+  devdUnavailable = false,
+  onRetry,
+}: {
+  hasDevices: boolean;
+  devdUnavailable?: boolean;
+  onRetry?: () => void;
+}) {
+  if (!hasDevices && devdUnavailable) {
+    return (
+      <section className="empty-state fleet-empty">
+        <Server size={28} />
+        <h2>mains-aegis-devd unreachable</h2>
+        <p>
+          No device is saved in this browser, and the devd daemon cannot be reached, so live device
+          records may be missing. Start mains-aegis-devd and retry, or add a device over the
+          network.
+        </p>
+        {onRetry ? (
+          <button className="secondary-button" type="button" onClick={onRetry}>
+            Retry discovery
+          </button>
+        ) : null}
+        <button className="primary-button" type="button" onClick={() => navigate("/connect")}>
+          Add device
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="empty-state fleet-empty">
       <Server size={28} />

@@ -219,7 +219,7 @@ export const RememberedChannelSwitch: Story = {
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: /^Open .* page$/ })).toBeInTheDocument();
     await expect(await canvas.findByRole("button", { name: "Use WiFi" })).toBeInTheDocument();
     await expect(await canvas.findByRole("button", { name: "Use USB" })).toBeInTheDocument();
   },

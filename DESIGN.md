@@ -7,30 +7,30 @@ colors:
   # Instrument-console palette. Values live in web/src/styles/tokens.css as
   # oklch per theme; the hexes here are the light-theme reference swatches.
   canvas: "#f9fbfc"
-  surface: "#f4f7f8"
+  surface: "#f1f4f6"
   panel: "#ffffff"
   ink: "#15191d"
   muted: "#525960"
-  hairline: "#dfe3e6"
-  primary: "#123a44"
-  primary-strong: "#0b2c35"
-  on-primary: "#f8fbfb"
-  focus: "#1546a0"
+  hairline: "#d8dbdf"
+  primary: "#033d43"
+  primary-strong: "#002a2e"
+  on-primary: "#f7fbfb"
+  focus: "#005bb5"
   ok: "#0e5f36"
-  warning: "#744700"
+  warning: "#7d4b00"
   critical: "#a50e15"
-  info: "#123f92"
-  offline: "#55595f"
-  band-surface: "#0d2027"
-  band-ink: "#eef4f5"
-  severity-ok-surface: "#e8f6ee"
-  severity-warning-surface: "#f8f2e4"
-  severity-critical-surface: "#f6e8e9"
-  severity-info-surface: "#eaeffb"
-  severity-offline-surface: "#eceef0"
-  coral: "#a8452a"
-  code-surface: "#15191d"
-  code-text: "#e6eff0"
+  blue: "#0053a5"
+  offline: "#50565d"
+  band-surface: "#131d1e"
+  band-ink: "#eff5f5"
+  severity-ok-surface: "#dcf2e3"
+  severity-warning-surface: "#feecd1"
+  severity-critical-surface: "#ffe5e0"
+  severity-info-surface: "#e0ecfc"
+  severity-offline-surface: "#e7eaed"
+  coral: "#cd5537"
+  code-surface: "#14191e"
+  code-text: "#e1eaeb"
 
 typography:
   hero-display:
@@ -137,14 +137,10 @@ typography:
     letterSpacing: 0.04em
 
 rounded:
-  xs: 4px
-  sm: 8px
   control: 10px
-  md: 16px
-  lg: 22px
-  xl: 30px
-  pill: 32px
-  full: 9999px
+  card: 8px
+  pill: 999px
+  popover: 16px
 
 spacing:
   xxs: 2px
@@ -352,7 +348,7 @@ Cohere is mostly flat. Depth comes from surface alternation, media contrast, rou
 
 ### Radius Scale
 
-The shipped scale is role-based, not size-based. These three tokens in `web/src/styles/tokens.css` are the whole vocabulary:
+The shipped scale is role-based, not size-based. These four tokens in `web/src/styles/tokens.css` are the whole vocabulary:
 
 | Token | Value | Role |
 |---|---:|---|

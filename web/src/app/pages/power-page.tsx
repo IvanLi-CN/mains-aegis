@@ -290,12 +290,19 @@ function useManualChargePrefs(record: DeviceRecord): ManualChargePrefsState {
     refreshChargeControlDetailRef.current = refreshChargeControlDetail;
   }, [refreshChargeControlDetail]);
 
+  const lastSyncedManualCharge = useRef<string | null>(null);
+  // Same guard as the settings drafts: a poll must not reset the control
+  // while the charge dialog is open.
   useEffect(() => {
     if (!settings?.manual_charge) return;
-    setManualPrefs({
+    const next = {
       ...settings.manual_charge,
       power_path: settings.manual_charge.power_path ?? "auto",
-    });
+    };
+    const key = JSON.stringify(next);
+    if (lastSyncedManualCharge.current === key) return;
+    lastSyncedManualCharge.current = key;
+    setManualPrefs(next);
   }, [settings]);
 
   useEffect(() => {
@@ -593,10 +600,11 @@ function buildDischargingModel(
   status: UpsStatus | null | undefined,
   charging: ChargingModel,
 ): DischargingModel {
-  const outputWatts =
-    ((status?.output.out_a.iout_ma ?? 0) * (status?.output.out_a.vbus_mv ?? 0) +
-      (status?.output.out_b.iout_ma ?? 0) * (status?.output.out_b.vbus_mv ?? 0)) /
-    1_000_000;
+  // mA x mV is already 1e-6 W; the formatter takes W10, so divide by 1e5.
+  const outputW10 =
+    (Math.abs(status?.output.out_a.iout_ma ?? 0) * (status?.output.out_a.vbus_mv ?? 0) +
+      Math.abs(status?.output.out_b.iout_ma ?? 0) * (status?.output.out_b.vbus_mv ?? 0)) /
+    100_000;
   const dischargingStages: PowerFlowStage[] = [
     {
       label: "DC IN",
@@ -609,7 +617,7 @@ function buildDischargingModel(
     },
     {
       label: "Outputs",
-      ...splitReading(formatPowerWatts(outputWatts)),
+      ...splitReading(formatPowerWatts(outputW10)),
       sub: `gate ${status?.output.gate_reason ?? "none"}`,
       state: status?.output.active === "none" ? "off" : "live",
       tone: status?.output.active === "none" ? "offline" : "ok",

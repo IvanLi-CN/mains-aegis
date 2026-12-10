@@ -158,6 +158,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
   );
   const [interlock, setInterlock] = useState<TpsEnableInterlock | null>(null);
   const [feedback, setFeedback] = useState<UiFeedback | null>(null);
+  const [releaseFeedback, setReleaseFeedback] = useState<UiFeedback | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const targetKey = target
@@ -208,11 +209,16 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
     let active = true;
     setInterlock(null);
     setFeedback(null);
+    setReleaseFeedback(null);
     setDialogOpen(false);
     setBusy(false);
     void refresh(() => active);
+    // A hold asserted after the page loads must still surface; poll while
+    // the panel is mounted.
+    const interval = window.setInterval(() => void refresh(() => active), 5000);
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
   }, [refresh]);
 
@@ -228,7 +234,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
         releaseTarget.leaseId,
       );
       if (currentTargetKey.current !== releaseTargetKey) return;
-      setFeedback(
+      setReleaseFeedback(
         result.warning
           ? {
               tone: "error",
@@ -271,7 +277,10 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
           className="secondary-button danger-action tps-enable-interlock-release"
           type="button"
           disabled={!leaseReady || busy || !interlock?.mcu_drive_low}
-          onClick={() => setDialogOpen(true)}
+          onClick={() => {
+            void refresh();
+            setDialogOpen(true);
+          }}
         >
           <ButtonLabel
             icon={RefreshCw}
@@ -283,6 +292,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
         {releaseHint ? <p className="field-help">{releaseHint}</p> : null}
       </div>
       {feedback ? <FeedbackMessage feedback={feedback} /> : null}
+      {releaseFeedback ? <FeedbackMessage feedback={releaseFeedback} /> : null}
       <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="pwa-update-dialog-overlay" />

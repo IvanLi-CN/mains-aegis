@@ -66,6 +66,7 @@
       "web/*.ts",
       "docs-site/src/**",
       "docs-site/*.ts",
+      "docs-site/docs/**",
       "scripts/**/*.mjs",
       "scripts/**/*.ts",
       "!**/node_modules",

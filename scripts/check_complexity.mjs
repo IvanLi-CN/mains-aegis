@@ -28,6 +28,15 @@ for (const diagnostic of report.diagnostics ?? []) {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
+// Baseline entries whose file is fully fixed emit no diagnostics; include
+// them as zero counts so the ratchet reports and drops the stale cap.
+for (const [rule, files] of Object.entries(BASELINE)) {
+  for (const file of Object.keys(files)) {
+    const key = `${rule}\u0000${file}`;
+    if (!counts.has(key)) counts.set(key, 0);
+  }
+}
+
 const violations = [];
 const tightenable = [];
 for (const [key, count] of counts) {

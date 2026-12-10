@@ -1,5 +1,12 @@
 import { CircleHelp, KeyRound, RefreshCw, SlidersHorizontal, Trash2, Wifi } from "lucide-react";
-import { type Dispatch, type FormEvent, type SetStateAction, useEffect, useState } from "react";
+import {
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { buildAdvancedPowerDefaults } from "../../api/runtimeModeProfiles";
 import type {
@@ -84,10 +91,23 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     .filter(Boolean)
     .join(" ");
 
+  const lastSyncedSsid = useRef<string | null>(null);
+  const lastSyncedAdvancedPower = useRef<string | null>(null);
+  // Polls re-create the settings object even when nothing changed; only
+  // resync a draft when the persisted value actually differs so unsaved
+  // edits survive.
   useEffect(() => {
     if (!settings) return;
-    setAdvancedPowerDraft(settings.advanced_power);
-    if (settings.wifi.ssid) setSsid(settings.wifi.ssid);
+    const nextSsid = settings.wifi.ssid ?? "";
+    if (lastSyncedSsid.current !== nextSsid) {
+      lastSyncedSsid.current = nextSsid;
+      if (nextSsid) setSsid(nextSsid);
+    }
+    const nextAdvancedPower = JSON.stringify(settings.advanced_power);
+    if (lastSyncedAdvancedPower.current !== nextAdvancedPower) {
+      lastSyncedAdvancedPower.current = nextAdvancedPower;
+      setAdvancedPowerDraft(settings.advanced_power);
+    }
   }, [settings]);
 
   useEffect(() => {

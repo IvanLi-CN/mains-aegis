@@ -113,7 +113,7 @@ function identity(
 function status(
   mode: UpsStatus["mode"],
   soc: number | null,
-  overrides: Partial<UpsStatus> = {},
+  overrides: Partial<Omit<UpsStatus, "battery">> & { battery?: Partial<UpsStatus["battery"]> } = {},
 ): UpsStatus {
   return {
     mode,
@@ -121,7 +121,6 @@ function status(
     output: outputFixture(mode === "fault"),
     charger: chargerFixture(mode === "backup", mode === "fault"),
     charge_control: chargeControlFixture(mode === "backup"),
-    battery: batteryFixture(mode === "backup", mode === "fault", soc),
     thermal: {
       tmp_a_state: "ok",
       tmp_a_c: 39,
@@ -134,6 +133,7 @@ function status(
       last_error: null,
     },
     ...overrides,
+    battery: { ...batteryFixture(mode === "backup", mode === "fault", soc), ...overrides.battery },
   };
 }
 
@@ -381,7 +381,6 @@ export const mockDefinitions: MockDefinition[] = [
     status: status("standby", 18, {
       battery: {
         state: "warning",
-        pack_mv: 13880,
         current_ma: 90,
         soc_pct: 18,
         cell_temp_c: [29, 30, 29, 31],
@@ -408,7 +407,6 @@ export const mockDefinitions: MockDefinition[] = [
     status: status("fault", 33, {
       battery: {
         state: "fault",
-        pack_mv: 14220,
         current_ma: 0,
         soc_pct: 33,
         cell_temp_c: [44, 45, 43, 46],
@@ -595,7 +593,7 @@ function largeMockDefinition(alias: string, index: number): MockDefinition {
         pack_mv: soc === null ? null : 15100 - index * 32,
         current_ma: mode === "backup" ? -320 : isOffline ? null : 160,
         soc_pct: soc,
-        cell_temp_c: [30, 31, 30, 32],
+        cell_temp_c: soc === null || isOffline ? [null, null, null, null] : [30, 31, 30, 32],
         no_battery: isOffline,
         discharge_ready: !isFault && !isOffline,
         issue_detail: isFault ? "battery_protection" : soc !== null && soc < 25 ? "low_soc" : null,

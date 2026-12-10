@@ -56,6 +56,12 @@ export function hasRememberedChannel(
         record.target.transport === "devd" ||
         record.serial?.source === "devd",
     );
+  // A devd USB binding and the serial channel share one physical port; a
+  // second "Use USB" action for it is ambiguous.
+  const devdChannel = record.target.rememberedChannels?.devd;
+  const devdOwnsUsb =
+    (devdChannel && (devdChannel.transport ?? "usb") !== "lan") || record.serial?.source === "devd";
+  if (devdOwnsUsb) return false;
   return Boolean(
     record.target.rememberedChannels?.serial ||
       record.target.transport === "serial" ||

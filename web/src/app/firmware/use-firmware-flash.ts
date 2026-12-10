@@ -4,6 +4,7 @@ import type { DevdDevice, DeviceRecord, FirmwareArtifact } from "../../api/types
 import type { DeviceRegistryContextValue } from "../../device-registry/context";
 import type { ResolvedFirmwareArtifact } from "../../firmware/catalog";
 import { flashArtifactWithWebSerial } from "../../firmware/webSerialFlasher";
+import { setNavigationLock } from "../shared/route";
 import {
   appendFlashLog,
   emptyFlashProgress,
@@ -226,6 +227,10 @@ async function runDevdFlash(context: FlashRunContext): Promise<void> {
 }
 
 function useFlashLockGuard(flashLocked: boolean) {
+  useEffect(() => {
+    setNavigationLock(flashLocked);
+    return () => setNavigationLock(false);
+  }, [flashLocked]);
   useEffect(() => {
     if (!flashLocked) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {

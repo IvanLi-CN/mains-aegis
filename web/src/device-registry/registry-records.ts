@@ -353,7 +353,7 @@ export function appendSerialLog(record: DeviceRecord, entry: SerialLogEntry): De
     ...record,
     serial: {
       ...record.serial,
-      logs: [...record.serial.logs, entry].slice(-200),
+      logs: [...record.serial.logs, entry].slice(-DEVD_SERIAL_SESSION_LIMITS.logsLimit),
     },
   };
 }
@@ -468,7 +468,15 @@ export function recoverReadRecord(
 }
 
 function canRecoverReadRecord(record: DeviceRecord, transport: DeviceChannelTransport): boolean {
-  if (transport === "devd" && record.target.rememberedChannels?.devd && !record.serial?.leaseId)
+  // LAN channels are legitimately lease-less; only a devd USB channel needs
+  // an active lease to recover.
+  const devdChannel = record.target.rememberedChannels?.devd;
+  if (
+    transport === "devd" &&
+    devdChannel &&
+    (devdChannel.transport ?? "usb") !== "lan" &&
+    !record.serial?.leaseId
+  )
     return false;
   if (
     transport === "devd" &&
@@ -632,6 +640,18 @@ export function serialCommandUnavailable(): CommandResult {
       message: "USB CDC device is not connected in this browser session",
       retryable: true,
       details: null,
+    },
+  };
+}
+
+export function deviceNotFoundResult(deviceId: string): CommandResult {
+  return {
+    ok: false,
+    error: {
+      code: "device_not_found",
+      message: "The selected device is no longer in the local registry.",
+      retryable: false,
+      details: { deviceId },
     },
   };
 }

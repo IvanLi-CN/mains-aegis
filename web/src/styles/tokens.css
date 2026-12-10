@@ -47,7 +47,7 @@
   --color-critical: oklch(46% 0.18 27);
   --color-offline: oklch(45% 0.014 250);
   --color-blue: oklch(45% 0.15 255);
-  --color-coral: oklch(60% 0.16 35);
+  --color-coral: oklch(46% 0.16 35);
   --color-green: var(--color-ok);
   --color-success: var(--color-ok);
   --color-success-text: oklch(38% 0.09 155);
@@ -166,17 +166,6 @@
   --color-mode-standby-surface: oklch(30% 0.03 160);
   --color-mode-backup-surface: oklch(31% 0.04 255);
   --color-mode-fault-surface: oklch(31% 0.06 27);
-
-  /* Bands: theme-invariant */
-  --color-band-surface: oklch(22% 0.014 205);
-  --color-band-ink: oklch(96.5% 0.006 205);
-  --color-band-ink-muted: oklch(84% 0.012 205);
-  --color-band-ink-sub: oklch(90% 0.008 205);
-  --color-band-rule: oklch(96.5% 0.006 205 / 0.15);
-  --color-status-band-accent: oklch(60% 0.09 76);
-  --color-status-band-cell: oklch(68% 0.08 78);
-  --color-status-band-hero: oklch(64% 0.1 55);
-  --color-status-band-muted: oklch(42% 0.06 70);
 
   /* Elevation */
   --shadow-focus: 0 0 0 3px oklch(74% 0.14 255 / 0.26);

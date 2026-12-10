@@ -42,12 +42,36 @@ type HttpStreamReads = {
   refreshDevice: DeviceReads["refreshDevice"];
 };
 
+type DevdStreamMeta = {
+  baseUrl: string;
+  leaseId: string;
+  attempts: number;
+  lastAttemptAt: number;
+};
+
+const DEVD_STREAM_MAX_ATTEMPTS = 6;
+const devdStreamMeta = new WeakMap<DeviceRegistryCore, Map<string, DevdStreamMeta>>();
+
+function getDevdStreamMeta(core: DeviceRegistryCore): Map<string, DevdStreamMeta> {
+  let meta = devdStreamMeta.get(core);
+  if (!meta) {
+    meta = new Map();
+    devdStreamMeta.set(core, meta);
+  }
+  return meta;
+}
+
+function devdStreamBackoffMs(attempts: number): number {
+  return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempts - 1));
+}
+
 function resetSeedRuntime(core: DeviceRegistryCore): void {
   for (const stream of core.streams.current.values()) stream.close();
   core.streams.current.clear();
   core.streamBaseUrls.current.clear();
   for (const stream of core.devdStreams.current.values()) stream.close();
   core.devdStreams.current.clear();
+  getDevdStreamMeta(core).clear();
   for (const heartbeat of core.devdLeaseHeartbeats.current.values())
     window.clearInterval(heartbeat);
   core.devdLeaseHeartbeats.current.clear();
@@ -138,6 +162,16 @@ function handleDevdStreamEvent(
   event: DevdSerialEvent,
 ): void {
   if (core.devdStreams.current.get(record.target.deviceId) !== subscription) return;
+  // A live event means the stream recovered; the next failure starts from
+  // the first backoff step again (keep the identity for the cleanup check).
+  const meta = getDevdStreamMeta(core).get(record.target.deviceId);
+  if (meta && meta.attempts > 0) {
+    getDevdStreamMeta(core).set(record.target.deviceId, {
+      ...meta,
+      attempts: 0,
+      lastAttemptAt: 0,
+    });
+  }
   if (event.kind === "serial_trace" && event.payload.trace)
     appendSerialTraceToSession(core, event.payload.trace, record.target.deviceId);
   if (event.kind === "serial_log" && event.payload.log)
@@ -175,6 +209,17 @@ function handleDevdStreamError(
   const operationToken = core.deviceOperationGenerations.current.get(record.target.deviceId);
   core.devdStreams.current.get(record.target.deviceId)?.close();
   core.devdStreams.current.delete(record.target.deviceId);
+  const meta = getDevdStreamMeta(core);
+  const attempts = (meta.get(record.target.deviceId)?.attempts ?? 0) + 1;
+  meta.set(record.target.deviceId, {
+    baseUrl: devdBaseUrl,
+    leaseId,
+    attempts,
+    lastAttemptAt: Date.now(),
+  });
+  const exhausted = attempts >= DEVD_STREAM_MAX_ATTEMPTS;
+  // Reconnect with bounded backoff; surface the failure instead of silently
+  // re-subscribing with the same broken lease.
   core.setRecords((current) =>
     current.map((candidate) =>
       candidate.target.deviceId === record.target.deviceId &&
@@ -182,10 +227,31 @@ function handleDevdStreamError(
       candidate.serial?.source === "devd" &&
       candidate.serial.baseUrl === devdBaseUrl &&
       candidate.serial.leaseId === leaseId
-        ? { ...candidate, streamState: "polling" }
+        ? {
+            ...candidate,
+            streamState: exhausted ? "error" : "polling",
+            error: {
+              code: "devd_stream_failed",
+              message: exhausted
+                ? "The devd serial event stream stopped after repeated failures."
+                : "The devd serial event stream failed; reconnecting with backoff.",
+              retryable: true,
+              details: { baseUrl: devdBaseUrl, leaseId, attempts },
+            },
+            errorSource: "transport",
+          }
         : candidate,
     ),
   );
+  if (!exhausted) {
+    window.setTimeout(() => {
+      const current = core.recordsRef.current.find(
+        (candidate) => candidate.target.deviceId === record.target.deviceId,
+      );
+      if (current?.serial?.source !== "devd" || !current.serial.connected) return;
+      subscribeDevdRecordStream(core, reads, current);
+    }, devdStreamBackoffMs(attempts));
+  }
   void reads
     .updateDevdSerialSnapshot(
       record.target.deviceId,
@@ -203,11 +269,21 @@ function subscribeDevdRecordStream(
 ): void {
   const devdBaseUrl = record.serial?.source === "devd" ? record.serial.baseUrl : null;
   const leaseId = record.serial?.leaseId;
+  if (!devdBaseUrl || !leaseId || !record.serial?.connected) return;
+  const meta = getDevdStreamMeta(core);
+  const existingMeta = meta.get(record.target.deviceId);
+  const existing = core.devdStreams.current.get(record.target.deviceId);
+  if (existing && existingMeta?.baseUrl === devdBaseUrl && existingMeta.leaseId === leaseId) return;
+  if (existing) {
+    // A lease or base URL change invalidates the old subscription.
+    existing.close();
+    core.devdStreams.current.delete(record.target.deviceId);
+  }
   if (
-    !devdBaseUrl ||
-    !leaseId ||
-    !record.serial?.connected ||
-    core.devdStreams.current.has(record.target.deviceId)
+    existingMeta &&
+    existingMeta.attempts > 0 &&
+    (existingMeta.attempts >= DEVD_STREAM_MAX_ATTEMPTS ||
+      Date.now() - existingMeta.lastAttemptAt < devdStreamBackoffMs(existingMeta.attempts))
   )
     return;
   let subscription: DevdSerialEventStream;
@@ -217,6 +293,12 @@ function subscribeDevdRecordStream(
     onError: () => handleDevdStreamError(core, reads, record, devdBaseUrl, leaseId, subscription),
   });
   core.devdStreams.current.set(record.target.deviceId, subscription);
+  meta.set(record.target.deviceId, {
+    baseUrl: devdBaseUrl,
+    leaseId,
+    attempts: existingMeta?.attempts ?? 0,
+    lastAttemptAt: existingMeta?.lastAttemptAt ?? 0,
+  });
 }
 
 export function useDevdStreamsEffect(
@@ -231,16 +313,18 @@ export function useDevdStreamsEffect(
     const streamReads: DevdStreamReads = { beginDeviceRead, updateDevdSerialSnapshot };
     for (const record of records) subscribeDevdRecordStream(core, streamReads, record);
     for (const [deviceId, stream] of core.devdStreams.current.entries()) {
-      if (
-        !records.some(
-          (record) =>
-            record.target.deviceId === deviceId &&
-            record.serial?.source === "devd" &&
-            record.serial.connected,
-        )
-      ) {
+      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
+      const meta = getDevdStreamMeta(core).get(deviceId);
+      const identityMatches =
+        record &&
+        record.serial?.source === "devd" &&
+        record.serial.connected &&
+        record.serial.baseUrl === meta?.baseUrl &&
+        record.serial.leaseId === meta?.leaseId;
+      if (!identityMatches) {
         stream.close();
         core.devdStreams.current.delete(deviceId);
+        getDevdStreamMeta(core).delete(deviceId);
       }
     }
   }, [beginDeviceRead, core, demoSeed, records, updateDevdSerialSnapshot]);

@@ -64,15 +64,12 @@ function invalidCidrFeedback(cidr: string, error: unknown): UiFeedback {
   });
 }
 
-function scanResultFeedback(cidr: string, count: number): UiFeedback {
+function scanResultFeedback(cidr: string, count: number): UiFeedback | null {
+  // An empty scan is not a connection failure; the panel renders its own
+  // "No LAN candidates" state for it.
   return count > 0
     ? successFeedback(`Found ${count} device${count === 1 ? "" : "s"} in ${cidr}`)
-    : errorFeedback({
-        code: "scan_empty",
-        message: `No Mains Aegis device answered in ${cidr}.`,
-        retryable: true,
-        details: { cidr },
-      });
+    : null;
 }
 
 async function scanLanHosts(hosts: string[], records: DeviceRecord[]): Promise<ScanCandidate[]> {
@@ -222,7 +219,9 @@ export function useLanConnect({
       navigate(deviceHref(result.record.target.deviceId, "settings"));
       return;
     }
-    setMessage(errorFeedback(result.error));
+    // The scan panel owns the result row; the connect form is not rendered
+    // there, so its message would be invisible.
+    setScanState((current) => ({ ...current, message: errorFeedback(result.error) }));
   }
 
   return {
@@ -398,6 +397,12 @@ export function LanScanPanel({
           errorMessage={scanState.message?.tone === "error" ? scanState.message.message : null}
         />
       </form>
+      {!browserLanCapability.supported ? (
+        <ConnectionCallout
+          id="lan-scan-capability-message"
+          message={`browser_lan_capability_required: ${browserLanCapability.reason ?? "Use Chrome 142+ in a secure context for LAN access."}`}
+        />
+      ) : null}
       <div className="devd-device-list" aria-live="polite">
         {scanState.status === "done" &&
         scanState.candidates.length === 0 &&

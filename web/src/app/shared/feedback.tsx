@@ -27,7 +27,7 @@ export function ConnectionCallout({ id, message }: { id: string; message: string
             : "Check the selected device and try again.";
 
   return (
-    <aside id={id} className="connection-callout" role="status" aria-live="polite">
+    <aside id={id} className="connection-callout" role="alert" aria-live="assertive">
       <span className="connection-callout-anchor" aria-hidden="true" />
       <AlertTriangle size={15} />
       <span>

@@ -39,6 +39,7 @@ import {
   chargeControlDetailFromErrorDetails,
   chargeControlPatchFromDetail,
   defaultDeviceSettings,
+  deviceNotFoundResult,
   manualChargePreviewInput,
   mergeLanDeviceSnapshot,
   patchSerialStatusRecord,
@@ -718,7 +719,7 @@ export function useChargeReadCommands(
   const setManualChargePrefs = useCallback(
     async (deviceId: string, prefs: ManualChargePrefsInput): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const operationToken = invalidateDeviceReads(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
       if (selectedTransport === "http")
@@ -758,7 +759,7 @@ export function useChargeReadCommands(
   const refreshChargeControlDetail = useCallback(
     async (deviceId: string): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const { selectedTransport, readRequest } = chargeControlReadRequest(deps, record, deviceId);
       if (record.target.mock) {
         const detail = await getDeviceChargeControl(record.target.baseUrl, undefined, {
@@ -777,7 +778,7 @@ export function useChargeReadCommands(
   const previewManualCharge = useCallback(
     async (deviceId: string, prefs: ManualChargePrefsInput): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const input = manualChargePreviewInput(prefs);
       const { selectedTransport, readRequest } = chargeControlReadRequest(deps, record, deviceId);
       if (record.target.mock) {
@@ -807,7 +808,7 @@ export function useManualChargeControlCommand(
   const controlManualCharge = useCallback(
     async (deviceId: string, input: ManualChargeControlInput): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const operationToken = invalidateDeviceReads(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
       const successMessage = manualChargeSuccessMessage(input);
@@ -852,7 +853,7 @@ export function useAdvancedPowerCommands(
   const setAdvancedPower = useCallback(
     async (deviceId: string, advancedPower: AdvancedPowerInput): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const operationToken = invalidateDeviceReads(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
       if (selectedTransport === "http")
@@ -892,7 +893,7 @@ export function useAdvancedPowerCommands(
   const resetAdvancedPower = useCallback(
     async (deviceId: string): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      if (!record) return serialCommandUnavailable();
+      if (!record) return deviceNotFoundResult(deviceId);
       const operationToken = invalidateDeviceReads(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
       if (selectedTransport === "http")

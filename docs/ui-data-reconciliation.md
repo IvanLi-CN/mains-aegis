@@ -219,8 +219,8 @@
 | `vin_iin_ma` | `Charging` 流图第一条连接列（跨边界流量）+ 输入阶段副读数 + VIN 关系句的 `at <…> in` |
 | `tps_total_iout_ma` / `tps_limit_threshold_ma` | `Discharging` 流图 `DC IN` 阶段副读数（`TPS <now> / <limit>`）+ `Input` 簇计量条 caption |
 | `vin_baseline_mv`、`vin_drop_mv` | `Input` 簇的 VIN 关系句（`baseline → now · drop`） |
-| `charger.ichg_ma` | `Charger` 阶段读数 + 第二条连接列 + `Charger` 簇刻度条的 `actual` |
-| `charger.{state,detail_status,allow_charge,policy_target_ichg_ma,limit_active,limit_reason,limit_threshold_ma,ibat_ma}` | `Charger` 阶段状态词与 `limit <…>` 副读数；`Charger` 簇头（`state · detail`）、刻度条（`policy` / `actual`）、门控链（`allow charge` / `limit`）、caption（`limit threshold` / `limit reason` / `IBAT`） |
+| `charger.ichg_ma` | `Charger` 阶段读数 + `Charger` 簇刻度条的 `actual` |
+| `charger.{state,detail_status,allow_charge,policy_target_ichg_ma,limit_active,limit_reason,limit_threshold_ma,ibat_ma}` | `Charger` 阶段状态词与 `limit <…>` 副读数；`Charger` 簇头（`state · detail`）、刻度条（`policy` / `actual`）、门控链（`allow charge` / `limit`）、caption（`limit threshold` / `limit reason` / `IBAT`）；第二条连接列呈现 `IBAT` |
 | `charge_control.last_stop_reason` | `Charger` 门控链末节 `stop cause` |
 | `summary.{mode,manual_active,takeover,stop_inhibit,last_stop_reason,remaining_minutes,loop_override_active}` | `Control` 簇头（模式徽标；`takeover` / `stop held` 仅在为真时出现）、按钮文案、状态机节点与 tooltip（`remaining` 仅在存在会话时出现）；`last_stop_reason` 在 `Charger` 门控链的 `stop cause` |
 | `readiness.{state,action,block.message,planned_path.requested,planned_path.bound,loop_override.required,loop_override.active}` | `Control` 簇：状态机节点（状态徽标 + 可用转移）与悬停 tooltip 分解（`state` / `next action` / `loop guard`）、阻断说明句、簇头 `requested → bound` 关系（两者相同时只显示一条路径）；`loop guard` 由 `loop_override.required` / `.active` 优先驱动，其次回退到 `state` 与 `planned_path` |
@@ -259,7 +259,7 @@
 
 安全、保护与温度同页；`/alerts` 旧链接解析到本页。
 
-- **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{id}/{instance}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
+- **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{alert_id}/mute`，devd 路径为 `POST /api/v1/devices/{device}/alerts/{alert_id}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
 - **`Protection` 面板**：顶部是保护判定（`Clear` / `Blocked` / `Recovering` / `No pack` / `No data`，由充电与放电通路的放行结果、`battery.issue_detail` 与 `recovery_pending` 推出）；其下三行路径，每行是「标签 + 状态链 + 右对齐放行徽标」：`Charge`（`charger.state` → `charge_fet_on` → `allowed` / `blocked`）、`Discharge`（`discharge_fet_on` → `output.gate_reason` → `allowed` / `blocked`）、`Precharge`（`precharge_fet_on` → `idle` / `active`）。电池包存在性（`no_battery`）与 `discharge_ready` 参与判定和放行结果，阻断原因写在判定说明句里。
 - **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
 - **`TPS enable interlock` 面板**：顶部为联锁判定（`Released` / `Inhibited` / `Unavailable`）与来源说明（`mcu_i2c_retry_exhausted` / `external_or_unknown` / `released`）；其下状态链 `THERM_KILL_N → MCU drive → TPS_EN`；断言/释放时刻以设备运行时间呈现（`s` / `min s`）；存在失败通道时追加 `Last TPS failure` 行；`Release MCU TPS_EN` 仅在 MCU 保持低电平时可用，禁用时说明原因。
@@ -290,7 +290,7 @@
 
 页面使用 `PageLayout` 的 `form` 宽度（≤880px）并水平居中（面包屑、标题与卡片同一列），由两张卡片组成：
 
-- **`WiFi provisioning`**：`wifi.ssid`（只读回填）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
+- **`WiFi provisioning`**：`wifi.ssid`（回填当前 SSID，可编辑）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
 - **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。
 
 充电控制位于 Power 页；USB 调试台位于 API 页；`log_level` 无界面控件（`setSerialLogLevel` 存在于 registry，无调用点）。
@@ -358,7 +358,6 @@
 
 ### 5.3 两边都未呈现
 
-- `host.power_profile`：Web 已在 Overview 页脚呈现，屏幕模型有字段但无渲染点。
 - `boot.*`（除安全模式页的两个字段）：Web 无解析。
 - `front_panel.*`：Web 无解析（`attention_hold` 等）。
 - 运行时长/uptime：固件未提供。
@@ -379,7 +378,7 @@
 | 体量不可控 | 长度随运行时间增长 | `serial.logs`、`serial.trace` |
 | 一次性/事件性 | 非当前态 | `battery.last_result`、`recovery_pending`（仅在 issue 上下文附带） |
 | 空间约束 | 屏幕或移动端像素不足 | `cell_mv[4]` 与逐节温度在 Web Overview 不出现；移动端只留 6 项 |
-| 契约缺失 | 固件未暴露字段 | 风扇、板温、逐节温度、REMCAP/FCC（HTTP）、MAC |
+| 契约缺失 | 固件未暴露字段 | 风扇、板温、MAC |
 | 敏感 | 不回显 | WiFi PSK（提交后清空，trace 脱敏） |
 
 ## 7. 待补齐项
@@ -387,7 +386,7 @@
 - Web `UpsStatus` 已补 `host.power_profile`、`backup_reason`、`assist_power_stage`；`assist_target_vout_mv`、`boot.*`、`front_panel.*` 仍未解析。
 - 屏幕 BACKUP 页补 `POL --` / `SAVER / BAL / PERF` 标签，使规格与实现一致。
 - 若要在 Web 展示风扇与板温，需要先扩展 `status` 契约（当前仅屏幕可见）。
-- 若要在 Web 展示 REMCAP/FCC 与逐节温度，需要新增轻量字段或允许 Overview 请求 `bq40.core`，但后者与"秒级限频 + 重负载"的诊断定位冲突。
+- 若要在一屏 Overview 中展示 REMCAP/FCC 与逐节温度（当前仅 Battery 页呈现），需要允许 Overview 请求 `bq40.core`，但后者与"秒级限频 + 重负载"的诊断定位冲突。
 - `log_level` 需要在 Settings 页提供控件，或明确保留为仅 API 能力。
 
 ## 8. 维护规则

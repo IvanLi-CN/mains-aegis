@@ -5,7 +5,7 @@ pre-commit:
       stage_fixed: true
     web-format:
       glob: "*.{ts,tsx,js,mjs,css,json}"
-      run: bunx biome check --write --staged --no-errors-on-unmatched
+      run: bun run biome check --write --staged --no-errors-on-unmatched
       stage_fixed: true
 
 commit-msg:

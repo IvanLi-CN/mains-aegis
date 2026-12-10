@@ -27,6 +27,7 @@ export function FirmwareStatus({
       ? catalogMessage
       : `${catalog.length} ${catalog.length === 1 ? "artifact" : "artifacts"} · ${webSerialReady} Web Serial ready`;
   const releaseUnavailable = sourceStatus?.github_release === "error";
+  const catalogChecking = catalog.length === 0 && sourceStatus === null;
   return (
     <section className="firmware-status" aria-label="Running firmware">
       <div className="firmware-status-main">
@@ -36,8 +37,14 @@ export function FirmwareStatus({
           <span className="battery-chip tone-neutral">
             {identity?.firmware.build_profile ?? "--"}
           </span>
-          <span className={`severity-badge severity-${currentArtifact ? "ok" : "warning"}`}>
-            {currentArtifact ? "In catalog" : "Not in catalog"}
+          <span
+            className={`severity-badge severity-${catalogChecking ? "info" : currentArtifact ? "ok" : "warning"}`}
+          >
+            {catalogChecking
+              ? "Checking catalog"
+              : currentArtifact
+                ? "In catalog"
+                : "Not in catalog"}
           </span>
         </div>
         <p className="device-meta-line">

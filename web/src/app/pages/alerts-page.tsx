@@ -163,7 +163,7 @@ export function AlertsPanel({
 }) {
   const { muteSerialAlert } = useDeviceRegistry();
   const { snapshot, loading, error, lastUpdated, refresh } = state;
-  const [muting, setMuting] = useState<string | null>(null);
+  const [muting, setMuting] = useState<Set<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const targets = useMemo(() => alertControlTargets(record), [record]);
   const recordRef = useRef(record);
@@ -186,7 +186,9 @@ export function AlertsPanel({
   ]);
 
   const mute = async (alert: ActiveAlert) => {
-    if (targets.length === 0 || error || alert.sound_state === "muted") return;
+    const muteKey = `${alert.alert_id}:${alert.instance_id}`;
+    if (targets.length === 0 || error || alert.sound_state === "muted" || muting.has(muteKey))
+      return;
     const lifecycleToken = lifecycle.current;
     const runtimeIdentity = {
       deviceId: record.target.deviceId,
@@ -196,7 +198,7 @@ export function AlertsPanel({
       serialBaseUrl: record.serial?.baseUrl,
       serialLeaseId: record.serial?.leaseId,
     };
-    setMuting(alert.alert_id);
+    setMuting((current) => new Set(current).add(muteKey));
     setActionError(null);
     try {
       await muteAlertFromTargets(targets, alert, muteSerialAlert, record, {
@@ -223,8 +225,7 @@ export function AlertsPanel({
             return (
               activeRecordTransport(current) === "devd" &&
               current.serial?.baseUrl === target.baseUrl &&
-              current.serial?.source === "devd" &&
-              current.serial?.leaseId !== undefined
+              current.serial?.source === "devd"
             );
           return activeRecordTransport(current) === "serial";
         },
@@ -236,7 +237,12 @@ export function AlertsPanel({
       setActionError(alertErrorMessage(cause));
       await refresh({ preserveError: true });
     } finally {
-      if (lifecycle.current === lifecycleToken) setMuting(null);
+      if (lifecycle.current === lifecycleToken)
+        setMuting((current) => {
+          const next = new Set(current);
+          next.delete(muteKey);
+          return next;
+        });
     }
   };
 
@@ -275,8 +281,11 @@ export function AlertsPanel({
       ) : null}
       <div className="alerts-list">
         {alerts.map((alert) => {
-          const copy = alertCopy[alert.alert_id];
-          const busy = muting === alert.alert_id;
+          const copy = alertCopy[alert.alert_id] ?? {
+            title: alert.alert_id,
+            summary: alert.summary ?? "",
+          };
+          const busy = muting.has(`${alert.alert_id}:${alert.instance_id}`);
           return (
             <article
               className={`alert-row is-${alert.severity}`}

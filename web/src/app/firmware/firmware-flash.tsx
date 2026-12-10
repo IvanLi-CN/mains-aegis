@@ -60,7 +60,9 @@ export function FirmwareFlash({
   function onSectionKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Enter" || !flash.canFlash) return;
     const target = event.target as HTMLElement | null;
-    if (target?.tagName === "TEXTAREA") return;
+    // Never start a flash from an interactive control (build picker, log
+    // expand, checkbox, links) that happens to receive Enter.
+    if (target?.closest("button, a, input, textarea, select, label")) return;
     event.preventDefault();
     void flash.onFlash();
   }
@@ -80,6 +82,11 @@ export function FirmwareFlash({
               ? `${selectedArtifact.version} · ${selectedArtifact.profile} · ${formatSourceLabel(selectedEntry?.source ?? "github_release")}`
               : "Choose a firmware version to flash."}
           </p>
+          {flash.flashLocked ? (
+            <p className="field-help">
+              Flashing in progress — page navigation is locked until it finishes.
+            </p>
+          ) : null}
         </div>
         <Button variant="outline" onClick={onChooseBuild}>
           Choose build
