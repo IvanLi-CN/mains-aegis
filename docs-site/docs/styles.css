@@ -260,7 +260,10 @@ h3[id="61-tps55288-输出准入矩阵"] + p + table code {
   background: oklch(100% 0 0deg);
   color: oklch(32% 0.018 255deg);
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
 }
 
 .audio-cue-play-button:hover {
