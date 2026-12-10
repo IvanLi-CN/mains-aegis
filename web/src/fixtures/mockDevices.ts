@@ -12,17 +12,7 @@ import type {
   SerialTraceEntry,
   UpsStatus,
 } from "../api/types";
-import {
-  type MockSerialTraceContext,
-  usbSerialIgnoredConsoleTrace,
-  usbSerialRawTelemetryTrace,
-  usbSerialSettingsRequestTrace,
-  usbSerialSettingsResponseTrace,
-  usbSerialStatusPollRequestTrace,
-  usbSerialStatusPollResponseTrace,
-  usbSerialStatusSampleTrace,
-  usbSerialTelemetryLogTrace,
-} from "./mockUsbTraceSamples";
+import { usbSerialGeneratedTrace } from "./mockUsbTraceSamples";
 
 type MockDefinition = {
   target: DeviceTarget;
@@ -210,9 +200,13 @@ function chargeControlFixture(backup: boolean): UpsStatus["charge_control"] {
   };
 }
 
-function batteryFixture(backup: boolean, fault: boolean, soc: number | null): UpsStatus["battery"] {
+function batteryFixture(
+  backup: boolean,
+  fault: boolean,
+  soc: number | null,
+  packMv = soc === null ? null : 15_260,
+): UpsStatus["battery"] {
   const hasBattery = soc !== null;
-  const packMv = hasBattery ? 15260 : null;
   const fullCapacityMah = hasBattery ? 5000 : null;
   const remainingCapacityMah = soc !== null ? Math.round((soc / 100) * 5000) : null;
   const energyMwh =
@@ -589,8 +583,13 @@ function largeMockDefinition(alias: string, index: number): MockDefinition {
         last_error: isOffline ? "link_lost" : null,
       },
       battery: {
+        ...batteryFixture(
+          mode === "backup",
+          isFault,
+          soc,
+          soc === null ? null : 15_100 - index * 32,
+        ),
         state: largeBatteryState(isFault, isOffline, soc),
-        pack_mv: soc === null ? null : 15100 - index * 32,
         current_ma: mode === "backup" ? -320 : isOffline ? null : 160,
         soc_pct: soc,
         cell_temp_c: soc === null || isOffline ? [null, null, null, null] : [30, 31, 30, 32],
@@ -675,18 +674,9 @@ export function makeMockRecords(seed: DemoSeed = "default"): DeviceRecord[] {
     ];
   }
   if (seed === "offline") {
-    return mockDefinitions.map((definition) => ({
-      ...recordFromDefinition(definition),
-      connectionState: "offline",
-      streamState: "polling",
-      error: { code: "link_lost", message: "device is offline", retryable: true, details: null },
-      status: definition.status
-        ? {
-            ...definition.status,
-            network: { state: "error", ipv4: null, last_error: "link_lost" },
-          }
-        : null,
-    }));
+    return mockDefinitions.map((definition) =>
+      recordFromDefinition({ ...definition, connectionState: "offline" }),
+    );
   }
   if (seed === "balance-idle") {
     const [first, ...rest] = mockDefinitions.map(recordFromDefinition);
@@ -1160,41 +1150,6 @@ function usbSerialTailTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEn
   ];
 }
 
-function usbSerialGeneratedTrace(serialTimestamp: MockSerialTimestamp): SerialTraceEntry[] {
-  return Array.from(
-    { length: 120 },
-    (_, index): SerialTraceEntry =>
-      usbSerialGeneratedTraceEntry({
-        index,
-        sample: index + 1,
-        sequence: index + 17,
-        timestamp: serialTimestamp(90 + index),
-        requestId: `web-stream-${String(index + 1).padStart(3, "0")}`,
-      }),
-  );
-}
-
-function usbSerialGeneratedTraceEntry(context: MockSerialTraceContext): SerialTraceEntry {
-  switch (context.index % 8) {
-    case 0:
-      return usbSerialStatusSampleTrace(context);
-    case 1:
-      return usbSerialTelemetryLogTrace(context);
-    case 2:
-      return usbSerialRawTelemetryTrace(context);
-    case 3:
-      return usbSerialStatusPollRequestTrace(context);
-    case 4:
-      return usbSerialStatusPollResponseTrace(context);
-    case 5:
-      return usbSerialIgnoredConsoleTrace(context);
-    case 6:
-      return usbSerialSettingsRequestTrace(context);
-    default:
-      return usbSerialSettingsResponseTrace(context);
-  }
-}
-
 export function makeMockUsbSerialRecord(targetOverride?: Partial<DeviceTarget>): DeviceRecord {
   const base = mockDefinitions[0];
   const identity = usbSerialIdentity(base, targetOverride);
@@ -1311,19 +1266,19 @@ function recordFromDefinition(mock: MockDefinition): DeviceRecord {
     target: mock.target,
     identity: mock.identity,
     network: mock.network,
-    settings: defaultMockDeviceSettings(),
-    status: mock.status,
+    settings: defaultMockDeviceSettings(mock.identity.hardware_capabilities?.rated_vout_mv),
+    status: mock.connectionState === "offline" ? null : mock.status,
     connectionState: mock.connectionState,
     streamState: mock.connectionState === "online" ? "streaming" : "polling",
     error:
       mock.connectionState === "offline"
         ? { code: "link_lost", message: "device is offline", retryable: true, details: null }
         : null,
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: mock.connectionState === "offline" ? null : new Date().toISOString(),
   };
 }
 
-function defaultMockDeviceSettings(): DeviceSettings {
+function defaultMockDeviceSettings(ratedVoutMv = 12_000): DeviceSettings {
   return {
     wifi: {
       configured: false,
@@ -1351,8 +1306,8 @@ function defaultMockDeviceSettings(): DeviceSettings {
       supported_power_paths: ["auto", "dcin", "usbc"],
       auto_path_priority: ["usbc_pd_high_power", "dcin", "usbc"],
     },
-    advanced_power: buildAdvancedPowerDefaults(12_000),
-    advanced_power_capabilities: buildAdvancedPowerCapabilities(12_000),
+    advanced_power: buildAdvancedPowerDefaults(ratedVoutMv),
+    advanced_power_capabilities: buildAdvancedPowerCapabilities(ratedVoutMv),
   };
 }
 

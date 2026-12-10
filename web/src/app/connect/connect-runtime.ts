@@ -148,11 +148,10 @@ export function expandIpv4Cidr(input: string): {
   hosts: string[];
   normalized: string;
 } {
-  const raw = input.trim();
-  const [ipText, prefixText] = raw.split("/", 2);
-  const ip = parseIpv4Address(ipText ?? "");
-  const prefix = Number.parseInt(prefixText ?? "", 10);
-  if (ip === null || Number.isNaN(prefix) || prefix < 0 || prefix > 32) {
+  const match = /^(\d+\.\d+\.\d+\.\d+)\/(0|[1-9]\d?)$/.exec(input.trim());
+  const ip = match ? parseIpv4Address(match[1]) : null;
+  const prefix = match ? Number(match[2]) : -1;
+  if (ip === null || prefix < 0 || prefix > 32) {
     throw new Error("Use a valid IPv4 CIDR.");
   }
   const hostBits = 32 - prefix;

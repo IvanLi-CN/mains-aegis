@@ -12,13 +12,14 @@ export type FleetDeviceEntry = {
 };
 
 export type FleetDiscoveryStatus = "idle" | "checking" | "available" | "unavailable";
+export type DiscoveryRefreshResult = { ok: true } | { ok: false; error: unknown };
 export type SharedDevdDiscovery = {
   devdTarget: string | null;
   devdDevices: DevdDevice[];
   status: FleetDiscoveryStatus;
   isRefreshing: boolean;
   lastUpdated: string | null;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<DiscoveryRefreshResult>;
 };
 
 export type UpsHardwareCapability = {
@@ -28,10 +29,16 @@ export type UpsHardwareCapability = {
 };
 
 export type OverviewTone = "ok" | "warning" | "critical" | "info" | "offline" | "neutral";
+export type VerifiedAlertsTarget =
+  | { kind: "http"; baseUrl: string }
+  | { kind: "devd"; baseUrl: string; deviceId: string }
+  | { kind: "serial"; deviceId: string };
+
 export type ActiveAlertsViewState = {
   snapshot: ActiveAlertsSnapshot | null;
+  target?: VerifiedAlertsTarget | null;
   loading: boolean;
   error: string | null;
   lastUpdated: string | null;
-  refresh: (options?: { background?: boolean; preserveError?: boolean }) => Promise<void>;
+  refresh: (options?: { background?: boolean; afterWrite?: boolean }) => Promise<void>;
 };

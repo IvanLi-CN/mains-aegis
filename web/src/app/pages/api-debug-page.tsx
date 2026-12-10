@@ -11,7 +11,7 @@ export function ApiDebugPage({ record }: { record: DeviceRecord }) {
     network: record.network,
     settings: record.settings,
     status: record.status,
-    error: record.error,
+    error: record.error ? { code: record.error.code, retryable: record.error.retryable } : null,
     serial: record.serial
       ? { connected: record.serial.connected, protocol: record.serial.protocol }
       : null,

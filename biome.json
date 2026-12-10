@@ -69,6 +69,8 @@
       "docs-site/docs/**/*.css",
       "scripts/**/*.mjs",
       "scripts/**/*.ts",
+      "!**/*.md",
+      "!**/*.mdx",
       "!**/node_modules",
       "!**/dist",
       "!**/public",

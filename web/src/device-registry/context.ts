@@ -14,16 +14,19 @@ import type { SerialPortLike } from "../serial/transport";
 
 export type AddDeviceInput = {
   target: string;
+  expectedDeviceId?: string;
   alias?: string;
   location?: string;
   devdDeviceId?: string;
-  ignoreFirmwareMismatch?: boolean;
+  ignoreFirmwareMismatch?: FirmwareMismatchConsent;
   rememberedHttpBaseUrl?: string;
   rememberedHttpMdnsHost?: string;
   rememberedHttpFallbackBaseUrl?: string;
 };
 
 export type DeviceChannelTransport = NonNullable<DeviceTarget["transport"]>;
+
+export type FirmwareMismatchConsent = { deviceId: string; buildId: string };
 
 export type AddDeviceResult =
   | { ok: true; record: DeviceRecord }

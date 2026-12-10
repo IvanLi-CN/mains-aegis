@@ -24,20 +24,18 @@ import type {
   DeviceRecord,
 } from "../../api/types";
 import { type DeviceChannelTransport, useDeviceRegistry } from "../../device-registry/context";
+import {
+  devdBaseUrlForRecord,
+  devdDeviceIdForRecord,
+  isDevdWriteAvailable,
+} from "../../device-registry/registry-channels";
 import { timeAgo } from "../../utils/format";
-import { alertCopy } from "../shared/alert-copy";
+import { getAlertCopy } from "../shared/alert-copy";
 import { activeRecordTransport, rememberedHttpBaseUrls } from "../shared/channels";
-import type { ActiveAlertsViewState } from "../shared/types";
+import type { ActiveAlertsViewState, VerifiedAlertsTarget } from "../shared/types";
 
 export const ACTIVE_ALERT_REFRESH_MS = 2_000;
 export const ACTIVE_ALERT_REQUEST_TIMEOUT_MS = 1_500;
-
-export function activeAlertSeverity(
-  snapshot: ActiveAlertsSnapshot | null,
-): "warning" | "critical" | null {
-  if (!snapshot || snapshot.alerts.length === 0) return null;
-  return snapshot.alerts.some((alert) => alert.severity === "critical") ? "critical" : "warning";
-}
 
 export function audibleAlertCount(snapshot: ActiveAlertsSnapshot | null): number {
   return snapshot?.alerts.filter((alert) => alert.sound_state === "audible").length ?? 0;
@@ -47,13 +45,14 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
   const { getSerialAlerts } = useDeviceRegistry();
   const deviceId = record?.target.deviceId ?? null;
   const connectionState = record?.connectionState ?? "offline";
-  const [snapshot, setSnapshot] = useState<ActiveAlertsSnapshot | null>(null);
+  const [read, setRead] = useState<VerifiedAlertsRead | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const refreshGeneration = useRef(0);
   const refreshScope = useRef(0);
   const refreshInFlight = useRef<Promise<void> | null>(null);
+  const queuedRefresh = useRef<Promise<void> | null>(null);
   const recordRef = useRef(record);
   recordRef.current = record;
   const targets = useMemo(
@@ -64,6 +63,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
       record?.serial?.leaseId,
       record?.serial?.baseUrl,
       record?.serial?.source,
+      record?.serial?.connected,
       record?.target.baseUrl,
       record?.target.rememberedChannels?.devd?.baseUrl,
       record?.target.rememberedChannels?.devd?.devdDeviceId,
@@ -74,8 +74,20 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
   );
 
   const refresh = useCallback(
-    (options?: { background?: boolean; preserveError?: boolean }) => {
-      if (refreshInFlight.current) return refreshInFlight.current;
+    function refreshAlerts(
+      options?: Parameters<ActiveAlertsViewState["refresh"]>[0],
+    ): Promise<void> {
+      const inFlight = refreshInFlight.current;
+      if (inFlight) {
+        if (!options?.afterWrite) return inFlight;
+        const scope = refreshScope.current;
+        queuedRefresh.current ??= inFlight.then(() => {
+          if (scope !== refreshScope.current) return;
+          queuedRefresh.current = null;
+          return refreshAlerts();
+        });
+        return queuedRefresh.current;
+      }
       const request = (async () => {
         const generation = ++refreshGeneration.current;
         const scope = refreshScope.current;
@@ -89,7 +101,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
             recordRef,
             isCurrent: () =>
               generation === refreshGeneration.current && scope === refreshScope.current,
-            setSnapshot,
+            setRead,
             setLastUpdated,
             setError,
             setLoading,
@@ -111,6 +123,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
     return () => {
       if (refreshScope.current === scope) refreshScope.current += 1;
       refreshInFlight.current = null;
+      queuedRefresh.current = null;
     };
   }, [
     deviceId,
@@ -119,6 +132,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
     record?.target.transport,
     record?.target.baseUrl,
     record?.serial?.source,
+    record?.serial?.connected,
     record?.serial?.baseUrl,
     record?.serial?.leaseId,
     record?.target.rememberedChannels?.devd?.baseUrl,
@@ -128,7 +142,7 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
   ]);
 
   useEffect(() => {
-    setSnapshot(null);
+    setRead(null);
     setLastUpdated(null);
     setError(null);
     void refresh();
@@ -151,7 +165,14 @@ export function useActiveAlertsSnapshot(record: DeviceRecord | null): ActiveAler
     };
   }, [connectionState, deviceId, refresh, targets]);
 
-  return { snapshot, loading, error, lastUpdated, refresh };
+  return {
+    snapshot: read?.snapshot ?? null,
+    target: read?.target,
+    loading,
+    error,
+    lastUpdated,
+    refresh,
+  };
 }
 
 export function AlertsPanel({
@@ -162,32 +183,41 @@ export function AlertsPanel({
   state: ActiveAlertsViewState;
 }) {
   const { muteSerialAlert } = useDeviceRegistry();
-  const { snapshot, loading, error, lastUpdated, refresh } = state;
+  const { snapshot, target, loading, error, lastUpdated, refresh } = state;
   const [muting, setMuting] = useState<Set<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
-  const targets = useMemo(() => alertControlTargets(record), [record]);
   const recordRef = useRef(record);
   recordRef.current = record;
   const lifecycle = useRef(0);
 
   useEffect(() => {
     const token = ++lifecycle.current;
+    setMuting(new Set());
+    setActionError(null);
     return () => {
       if (lifecycle.current === token) lifecycle.current += 1;
     };
   }, [
     record.target.deviceId,
     record.runtimeId,
+    record.connectionState,
     record.target.transport,
     record.target.baseUrl,
     record.serial?.source,
     record.serial?.baseUrl,
     record.serial?.leaseId,
+    record.serial?.connected,
   ]);
 
   const mute = async (alert: ActiveAlert) => {
     const muteKey = `${alert.alert_id}:${alert.instance_id}`;
-    if (targets.length === 0 || error || alert.sound_state === "muted" || muting.has(muteKey))
+    if (
+      !target ||
+      !alertCanMute(record, target) ||
+      error ||
+      alert.sound_state === "muted" ||
+      muting.has(muteKey)
+    )
       return;
     const lifecycleToken = lifecycle.current;
     const runtimeIdentity = {
@@ -201,41 +231,22 @@ export function AlertsPanel({
     setMuting((current) => new Set(current).add(muteKey));
     setActionError(null);
     try {
-      await muteAlertFromTargets(targets, alert, muteSerialAlert, record, {
-        beforeHttpOperation: (baseUrl) => {
-          const current = recordRef.current;
-          return Boolean(
-            current &&
-              current.target.deviceId === record.target.deviceId &&
-              alertRuntimeStillCurrent(current, runtimeIdentity) &&
-              activeRecordTransport(current) === "http" &&
-              alertHttpTargetStillCurrent(current, baseUrl),
-          );
-        },
-        beforeTargetOperation: (target) => {
-          const current = recordRef.current;
-          if (
-            !current ||
-            current.target.deviceId !== record.target.deviceId ||
-            !alertRuntimeStillCurrent(current, runtimeIdentity)
-          )
-            return false;
-          if (target.kind === "http") return activeRecordTransport(current) === "http";
-          if (target.kind === "devd")
-            return (
-              activeRecordTransport(current) === "devd" &&
-              current.serial?.baseUrl === target.baseUrl &&
-              current.serial?.source === "devd"
-            );
-          return activeRecordTransport(current) === "serial";
-        },
-      });
+      await muteAlertAtTarget(
+        target,
+        alert,
+        muteSerialAlert,
+        record,
+        () =>
+          lifecycle.current === lifecycleToken &&
+          alertRuntimeStillCurrent(recordRef.current, runtimeIdentity) &&
+          alertCanMute(recordRef.current, target),
+      );
       if (lifecycle.current !== lifecycleToken) return;
-      await refresh();
+      await refresh({ afterWrite: true });
     } catch (cause) {
       if (lifecycle.current !== lifecycleToken) return;
       setActionError(alertErrorMessage(cause));
-      await refresh({ preserveError: true });
+      await refresh({ afterWrite: true });
     } finally {
       if (lifecycle.current === lifecycleToken)
         setMuting((current) => {
@@ -247,12 +258,21 @@ export function AlertsPanel({
   };
 
   const alerts = snapshot?.alerts ?? [];
+  const canMute = target && alertCanMute(record, target) && !error;
   return (
     <section className="info-panel alerts-panel" data-evidence-target="device-alerts">
       <div className="alerts-heading">
         <div>
           <span className="eyebrow">Active alerts</span>
-          <h2>{alerts.length === 0 ? "No active alerts" : `${alerts.length} active`}</h2>
+          <h2>
+            {error
+              ? "Alerts unavailable"
+              : !snapshot
+                ? "Waiting for alerts"
+                : alerts.length === 0
+                  ? "No active alerts"
+                  : `${alerts.length} active`}
+          </h2>
           <span className="alerts-live-status">
             Auto-updates every 2 seconds
             {lastUpdated ? ` · updated ${timeAgo(lastUpdated)}` : ""}
@@ -273,7 +293,7 @@ export function AlertsPanel({
           {actionError ?? error}
         </p>
       ) : null}
-      {!loading && alerts.length === 0 && !error ? (
+      {snapshot && !loading && alerts.length === 0 && !error ? (
         <div className="alerts-empty">
           <BellRing size={24} />
           <span>All monitored conditions are clear.</span>
@@ -281,10 +301,7 @@ export function AlertsPanel({
       ) : null}
       <div className="alerts-list">
         {alerts.map((alert) => {
-          const copy = alertCopy[alert.alert_id] ?? {
-            title: alert.alert_id,
-            summary: alert.summary ?? "",
-          };
+          const copy = getAlertCopy(alert);
           const busy = muting.has(`${alert.alert_id}:${alert.instance_id}`);
           return (
             <article
@@ -304,11 +321,11 @@ export function AlertsPanel({
                 <button
                   type="button"
                   className="icon-button"
-                  disabled={Boolean(error) || alert.sound_state === "muted" || busy}
+                  disabled={!canMute || alert.sound_state === "muted" || busy}
                   onClick={() => void mute(alert)}
                   title={
-                    error
-                      ? "Refresh alerts before muting"
+                    !canMute
+                      ? "A current alert snapshot and writable connection are required"
                       : alert.sound_state === "audible"
                         ? "Mute this alert"
                         : alertSoundLabel(alert.sound_state)
@@ -339,51 +356,39 @@ export type AlertControlTarget =
 
 export function alertControlTargets(record: DeviceRecord): AlertControlTarget[] {
   const targets: AlertControlTarget[] = [];
-  const seen = new Set<string>();
-  const add = (target: AlertControlTarget) => {
-    const key =
-      target.kind === "http"
-        ? `${target.kind}:${target.baseUrls.join(",")}`
-        : `${target.kind}:${target.deviceId}:${"baseUrl" in target ? target.baseUrl : ""}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      targets.push(target);
-    }
-  };
-  const httpBaseUrls = rememberedHttpBaseUrls(record);
   const active = activeRecordTransport(record);
-  const addTransport = (transport: DeviceChannelTransport) => {
-    if (transport === "serial") {
-      if (record.serial?.source === "web_serial") {
-        add({ kind: "serial", deviceId: record.target.deviceId });
-      } else if (record.target.mock && record.serial?.source === "mock") {
-        add({ kind: "http", baseUrls: [`mock:usb-alerts:${record.target.deviceId}`] });
-      }
-      return;
-    }
-    if (transport === "devd") {
-      const baseUrl =
-        record.serial?.connected && record.serial.source === "devd"
-          ? record.serial.baseUrl
-          : record.target.transport === "devd"
-            ? record.target.baseUrl
-            : record.target.rememberedChannels?.devd?.baseUrl;
-      if (baseUrl) {
-        add({
-          kind: "devd",
-          baseUrl,
-          deviceId: record.target.rememberedChannels?.devd?.devdDeviceId ?? record.target.deviceId,
-        });
-      }
-      return;
-    }
-    if (httpBaseUrls.length > 0) add({ kind: "http", baseUrls: httpBaseUrls });
-  };
-  if (active) addTransport(active);
-  for (const transport of ["devd", "http", "serial"] as DeviceChannelTransport[]) {
-    if (transport !== active) addTransport(transport);
+  for (const transport of new Set<DeviceChannelTransport | null>([
+    active,
+    "devd",
+    "http",
+    "serial",
+  ])) {
+    if (transport === null) continue;
+    const target = alertTargetForTransport(record, transport);
+    if (target) targets.push(target);
   }
   return targets;
+}
+
+function alertTargetForTransport(
+  record: DeviceRecord,
+  transport: DeviceChannelTransport,
+): AlertControlTarget | null {
+  const deviceId = record.target.deviceId;
+  if (transport === "serial") {
+    if (record.serial?.source === "web_serial") return { kind: "serial", deviceId };
+    if (record.target.mock && record.serial?.source === "mock")
+      return { kind: "http", baseUrls: [`mock:usb-alerts:${deviceId}`] };
+    return null;
+  }
+  if (transport === "devd") {
+    const baseUrl = devdBaseUrlForRecord(record);
+    return baseUrl === null
+      ? null
+      : { kind: "devd", baseUrl, deviceId: devdDeviceIdForRecord(record) ?? deviceId };
+  }
+  const baseUrls = rememberedHttpBaseUrls(record);
+  return baseUrls.length > 0 ? { kind: "http", baseUrls } : null;
 }
 
 async function withAlertTargetFallback<T>(
@@ -451,8 +456,10 @@ export function alertTargetStillCurrent(record: DeviceRecord, target: AlertContr
     const remembered = record.target.rememberedChannels?.devd;
     return Boolean(
       (record.serial?.source === "devd" &&
-        record.serial.baseUrl === target.baseUrl &&
-        record.serial.leaseId) ||
+        (record.serial.baseUrl ?? "") === target.baseUrl &&
+        record.serial.connected &&
+        record.serial.leaseId &&
+        (devdDeviceIdForRecord(record) ?? record.target.deviceId) === target.deviceId) ||
         (remembered?.baseUrl === target.baseUrl && remembered.devdDeviceId === target.deviceId),
     );
   }
@@ -484,71 +491,95 @@ export function alertRuntimeStillCurrent(
   );
 }
 
+type AlertReadOptions = {
+  beforeHttpOperation?: (baseUrl: string) => boolean;
+  beforeTargetOperation?: (target: AlertControlTarget) => boolean;
+};
+
 export async function readAlertsFromTargets(
   targets: AlertControlTarget[],
   getSerialAlerts: (deviceId: string) => Promise<ActiveAlertsSnapshot>,
   record: DeviceRecord,
-  options: {
-    beforeHttpOperation?: (baseUrl: string) => boolean;
-    beforeTargetOperation?: (target: AlertControlTarget) => boolean;
-  } = {},
+  options?: AlertReadOptions,
 ): Promise<ActiveAlertsSnapshot> {
+  return (await readVerifiedAlerts(targets, getSerialAlerts, record, options)).snapshot;
+}
+
+type VerifiedAlertsRead = { snapshot: ActiveAlertsSnapshot; target: VerifiedAlertsTarget };
+
+async function readVerifiedAlerts(
+  targets: AlertControlTarget[],
+  getSerialAlerts: (deviceId: string) => Promise<ActiveAlertsSnapshot>,
+  record: DeviceRecord,
+  options: AlertReadOptions = {},
+): Promise<VerifiedAlertsRead> {
   return withAlertTargetFallback(
     targets,
-    (target) =>
-      target.kind === "devd"
-        ? getDevdDeviceAlerts(target.baseUrl, target.deviceId, {
-            timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
-          })
-        : target.kind === "serial"
-          ? getSerialAlerts(target.deviceId)
-          : withAlertHttpFallback(
-              record,
-              target.baseUrls,
-              (baseUrl) =>
-                getDeviceAlerts(baseUrl, {
-                  timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
-                }),
-              {
-                beforeOperation: (baseUrl) =>
-                  (!options.beforeHttpOperation || options.beforeHttpOperation(baseUrl)) &&
-                  (!options.beforeTargetOperation || options.beforeTargetOperation(target)),
-              },
-            ),
+    async (target): Promise<VerifiedAlertsRead> => {
+      const timeoutMs = ACTIVE_ALERT_REQUEST_TIMEOUT_MS;
+      if (target.kind === "devd")
+        return {
+          target,
+          snapshot: await getDevdDeviceAlerts(target.baseUrl, target.deviceId, { timeoutMs }),
+        };
+      if (target.kind === "serial")
+        return { target, snapshot: await getSerialAlerts(target.deviceId) };
+      return withAlertHttpFallback(
+        record,
+        target.baseUrls,
+        async (baseUrl) => ({
+          snapshot: await getDeviceAlerts(baseUrl, {
+            timeoutMs,
+            bridgeAuth: record.target.bridgeAuth,
+          }),
+          target: { kind: "http", baseUrl },
+        }),
+        {
+          beforeOperation: (baseUrl) =>
+            (!options.beforeHttpOperation || options.beforeHttpOperation(baseUrl)) &&
+            (!options.beforeTargetOperation || options.beforeTargetOperation(target)),
+        },
+      );
+    },
     options.beforeTargetOperation,
   );
 }
 
-async function muteAlertFromTargets(
-  targets: AlertControlTarget[],
+function alertCanMute(record: DeviceRecord, target: VerifiedAlertsTarget): boolean {
+  if (record.connectionState !== "online") return false;
+  if (target.kind === "http") return alertHttpTargetStillCurrent(record, target.baseUrl);
+  if (target.kind === "devd")
+    return (
+      isDevdWriteAvailable(record) &&
+      devdBaseUrlForRecord(record) === target.baseUrl &&
+      alertTargetStillCurrent(record, target)
+    );
+  return record.serial?.source === "web_serial" && record.serial.connected;
+}
+
+async function muteAlertAtTarget(
+  target: VerifiedAlertsTarget,
   alert: ActiveAlert,
   muteSerialAlert: (deviceId: string, alertId: string, instanceId: number) => Promise<unknown>,
   record: DeviceRecord,
-  options: {
-    beforeHttpOperation?: (baseUrl: string) => boolean;
-    beforeTargetOperation?: (target: AlertControlTarget) => boolean;
-  } = {},
+  beforeOperation: () => boolean,
 ): Promise<void> {
-  await withAlertTargetFallback(
-    targets,
-    (target) =>
-      target.kind === "devd"
-        ? muteDevdDeviceAlert(target.baseUrl, target.deviceId, alert.alert_id, alert.instance_id)
-        : target.kind === "serial"
-          ? muteSerialAlert(target.deviceId, alert.alert_id, alert.instance_id)
-          : withAlertHttpFallback(
-              record,
-              target.baseUrls,
-              (baseUrl) => muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id),
-              {
-                allowFallback: false,
-                beforeOperation: (baseUrl) =>
-                  (!options.beforeHttpOperation || options.beforeHttpOperation(baseUrl)) &&
-                  (!options.beforeTargetOperation || options.beforeTargetOperation(target)),
-              },
-            ),
-    options.beforeTargetOperation,
-  );
+  if (!beforeOperation()) throw staleAlertOperationError();
+  if (target.kind === "devd") {
+    await muteDevdDeviceAlert(target.baseUrl, target.deviceId, alert.alert_id, alert.instance_id);
+  } else if (target.kind === "serial") {
+    await muteSerialAlert(target.deviceId, alert.alert_id, alert.instance_id);
+  } else {
+    await withAlertHttpFallback(
+      record,
+      [target.baseUrl],
+      (baseUrl) =>
+        muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id, {
+          bridgeAuth: record.target.bridgeAuth,
+        }),
+      { beforeOperation },
+    );
+  }
 }
 
 export function staleAlertOperationError(): Error & {
@@ -655,7 +686,7 @@ type ActiveAlertsRefreshContext = {
   getSerialAlerts: (deviceId: string) => Promise<ActiveAlertsSnapshot>;
   recordRef: { current: DeviceRecord | null };
   isCurrent: () => boolean;
-  setSnapshot: Dispatch<SetStateAction<ActiveAlertsSnapshot | null>>;
+  setRead: Dispatch<SetStateAction<VerifiedAlertsRead | null>>;
   setLastUpdated: Dispatch<SetStateAction<string | null>>;
   setError: Dispatch<SetStateAction<string | null>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
@@ -663,7 +694,7 @@ type ActiveAlertsRefreshContext = {
 
 async function runActiveAlertsRefresh(
   ctx: ActiveAlertsRefreshContext,
-  options?: { background?: boolean; preserveError?: boolean },
+  options?: { background?: boolean },
 ): Promise<void> {
   const { isCurrent } = ctx;
   if (
@@ -673,7 +704,7 @@ async function runActiveAlertsRefresh(
     ctx.targets.length === 0
   ) {
     if (!isCurrent()) return;
-    ctx.setSnapshot(null);
+    ctx.setRead(null);
     ctx.setLastUpdated(null);
     ctx.setLoading(false);
     ctx.setError(
@@ -687,18 +718,18 @@ async function runActiveAlertsRefresh(
   }
   if (!options?.background && isCurrent()) ctx.setLoading(true);
   try {
-    const nextSnapshot = await readAlertsFromTargets(ctx.targets, ctx.getSerialAlerts, ctx.record, {
+    const read = await readVerifiedAlerts(ctx.targets, ctx.getSerialAlerts, ctx.record, {
       beforeHttpOperation: activeAlertsHttpGuard(ctx.recordRef, ctx.deviceId),
       beforeTargetOperation: activeAlertsTargetGuard(ctx.recordRef, ctx.deviceId),
     });
     if (!isCurrent()) return;
-    ctx.setSnapshot(nextSnapshot);
+    ctx.setRead(read);
     ctx.setLastUpdated(new Date().toISOString());
-    if (!options?.preserveError) ctx.setError(null);
+    ctx.setError(null);
   } catch (cause) {
     if (!isCurrent()) return;
     if (alertErrorClearsSnapshot(cause)) {
-      ctx.setSnapshot(null);
+      ctx.setRead(null);
       ctx.setLastUpdated(null);
     }
     ctx.setError(alertErrorMessage(cause));

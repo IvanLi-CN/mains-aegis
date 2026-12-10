@@ -1,4 +1,4 @@
-import { loadBundledFirmwareCatalog } from "../api/client";
+import { loadFirmwareCatalogFromUrl } from "../api/client";
 import type {
   FirmwareArtifact,
   FirmwareArtifactFile,
@@ -6,8 +6,14 @@ import type {
   FirmwareCatalog,
   Identity,
 } from "../api/types";
+import { normalizeServiceWorkerScope } from "../pwa/serviceWorkerTarget";
 
-export const BUNDLED_FIRMWARE_CATALOG_URL = "/firmware/firmware-catalog.json";
+function bundledCatalogUrl(): string {
+  const pathname = typeof window === "undefined" ? "/" : window.location.pathname;
+  return `${normalizeServiceWorkerScope(import.meta.env.BASE_URL, pathname)}firmware/firmware-catalog.json`;
+}
+
+const loadBundledFirmwareCatalog = () => loadFirmwareCatalogFromUrl(bundledCatalogUrl());
 export const DEFAULT_GITHUB_FIRMWARE_CATALOG_URL = "github-release:IvanLi-CN/mains-aegis";
 export const GITHUB_FIRMWARE_CATALOG_URL =
   import.meta.env.VITE_FIRMWARE_CATALOG_URL ?? DEFAULT_GITHUB_FIRMWARE_CATALOG_URL;
@@ -121,7 +127,7 @@ export function resolveFirmwareCatalogArtifacts(
     artifacts.set(artifact.artifact_id, {
       artifact,
       source: "bundled",
-      catalog_url: BUNDLED_FIRMWARE_CATALOG_URL,
+      catalog_url: bundledCatalogUrl(),
       manifest_path:
         artifact.devd_manifest_path ?? `web/public/firmware/${artifact.artifact_id}.manifest.json`,
     });
@@ -273,7 +279,7 @@ export function firmwareArtifactHasWebFlashImages(artifact: FirmwareArtifact): b
 
 export function firmwareArtifactFileUrl(entry: FirmwareArtifactMatch, path: string): string {
   if (entry.source === "bundled" || entry.source === "bundled_overrides_release") {
-    return `/firmware/${path}`;
+    return `${entry.catalog_url.slice(0, entry.catalog_url.lastIndexOf("/") + 1)}${path}`;
   }
   return new URL(path, entry.catalog_url).toString();
 }

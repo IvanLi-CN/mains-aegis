@@ -84,15 +84,15 @@ export function DeviceOpenAction({
 
 export function CompanionHelpBubble() {
   return (
-    <span className="inline-companion-title-help">
-      <span className="inline-companion-title-trigger">Also bind LAN?</span>
-      <span id="companion-title-help" className="inline-companion-title-popover">
+    <details className="inline-companion-title-help">
+      <summary className="inline-companion-title-trigger">Also bind LAN?</summary>
+      <span className="inline-companion-title-popover">
         <strong>Why this is suggested</strong>
         <span>
           USB is already bound, and this device also answered on LAN with the same identity.
         </span>
         <span>You can add LAN now, or ignore this and keep using USB only.</span>
       </span>
-    </span>
+    </details>
   );
 }

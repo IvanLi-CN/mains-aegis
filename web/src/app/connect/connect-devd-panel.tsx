@@ -1,5 +1,5 @@
 import { Globe2, Loader2, Radio, RefreshCw, Server } from "lucide-react";
-import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useRef, useState } from "react";
 
 import { bindDevdDevice, normalizeBaseUrl, toErrorEnvelope } from "../../api/client";
 import type { DevdDevice, DeviceRecord } from "../../api/types";
@@ -11,7 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { type DeviceChannelTransport, useDeviceRegistry } from "../../device-registry/context";
+import {
+  type DeviceChannelTransport,
+  type FirmwareMismatchConsent,
+  useDeviceRegistry,
+} from "../../device-registry/context";
+import { mismatchConsentFromError } from "../../device-registry/registry-probes";
 import {
   bindTargetLabel,
   buildDiscoveredLogicalDevices,
@@ -40,13 +45,20 @@ import { deviceDefaultHref, deviceHref, navigate } from "../shared/route";
 import type { FleetDiscoveryStatus, UiFeedback } from "../shared/types";
 import { CompanionHelpBubble, DeviceOpenAction } from "./connect-bits";
 
+export type DevdFirmwareOverride = {
+  channelId: string;
+  devdTarget: string;
+  bindLogicalDeviceId?: string;
+  consent: FirmwareMismatchConsent;
+};
+
 export type DevdMessaging = {
   devdMessage: UiFeedback | null;
   setDevdMessage: (message: UiFeedback | null) => void;
   devdFirmwareOverrideMessage: UiFeedback | null;
   setDevdFirmwareOverrideMessage: (message: UiFeedback | null) => void;
-  devdFirmwareOverrideDeviceId: string | null;
-  setDevdFirmwareOverrideDeviceId: (deviceId: string | null) => void;
+  devdFirmwareOverride: DevdFirmwareOverride | null;
+  setDevdFirmwareOverride: (override: DevdFirmwareOverride | null) => void;
   visibleDevdMessage: UiFeedback | null;
   refreshDevdDiscovery: (options?: { clearMessage?: boolean }) => Promise<void>;
 };
@@ -62,7 +74,6 @@ type DiscoveredDeviceContext = {
   discoveredRecord: DeviceRecord | null;
   bindTargetRecord: DeviceRecord | null;
   existingRecord: DeviceRecord | null;
-  bindOnly: boolean;
 };
 
 type DiscoveredBindOutcome =
@@ -86,8 +97,7 @@ function resolveDiscoveredDeviceContext(
     ? (records.find((record) => record.target.deviceId === bindLogicalDeviceId) ?? null)
     : null;
   const existingRecord = discoveredRecord ?? bindTargetRecord;
-  const bindOnly = transport === "devd" && !device.binding && Boolean(bindTargetRecord);
-  return { devdBaseUrl, transport, discoveredRecord, bindTargetRecord, existingRecord, bindOnly };
+  return { devdBaseUrl, transport, discoveredRecord, bindTargetRecord, existingRecord };
 }
 
 async function bindDiscoveredDeviceIfNeeded(
@@ -112,7 +122,6 @@ async function bindDiscoveredDeviceIfNeeded(
   } catch (error) {
     return { kind: "error", error };
   }
-  if (!context.bindOnly) return { kind: "proceed" };
   await refreshDevdDiscovery({ clearMessage: true }).catch(() => undefined);
   return { kind: "bound" };
 }
@@ -149,6 +158,7 @@ function useDevdDeviceActions({
   );
   const [devdConnectingDeviceId, setDevdConnectingDeviceId] = useState<string | null>(null);
   const [devdBusy, setDevdBusy] = useState(false);
+  const actionPending = useRef(false);
   const [companionConfirmingDeviceId, setCompanionConfirmingDeviceId] = useState<string | null>(
     null,
   );
@@ -165,15 +175,16 @@ function useDevdDeviceActions({
   const {
     setDevdMessage,
     setDevdFirmwareOverrideMessage,
-    setDevdFirmwareOverrideDeviceId,
+    setDevdFirmwareOverride,
     refreshDevdDiscovery,
   } = messaging;
 
   async function onDiscoveredDeviceAction(
     device: DevdDevice,
-    ignoreFirmwareMismatch = false,
+    ignoreFirmwareMismatch?: FirmwareMismatchConsent,
     bindLogicalDeviceId?: string,
   ) {
+    if (actionPending.current) return;
     if (!isConnectableDevdDevice(device)) {
       setDevdMessage(
         errorFeedback({
@@ -191,21 +202,45 @@ function useDevdDeviceActions({
       devdTarget,
       bindLogicalDeviceId,
     );
+    if (
+      bindLogicalDeviceId &&
+      (!context.bindTargetRecord || context.bindTargetRecord.target.temporary)
+    ) {
+      setDevdMessage({
+        tone: "error",
+        message: "The selected bind target is no longer saved. Choose a device again.",
+      });
+      return;
+    }
+    actionPending.current = true;
     setDevdConnectingDeviceId(device.id);
     setDevdBusy(true);
     setDevdMessage(null);
     setDevdFirmwareOverrideMessage(null);
-    setDevdFirmwareOverrideDeviceId(null);
-    const outcome = await bindDiscoveredDeviceIfNeeded(device, context, refreshDevdDiscovery);
-    if (outcome.kind === "error") {
+    setDevdFirmwareOverride(null);
+    try {
+      await runDiscoveredDeviceAction(device, context, ignoreFirmwareMismatch, bindLogicalDeviceId);
+    } catch (error) {
+      setDevdMessage(errorFeedback(toErrorEnvelope(error)));
+    } finally {
+      actionPending.current = false;
       setDevdBusy(false);
       setDevdConnectingDeviceId(null);
+    }
+  }
+
+  async function runDiscoveredDeviceAction(
+    device: DevdDevice,
+    context: DiscoveredDeviceContext,
+    ignoreFirmwareMismatch?: FirmwareMismatchConsent,
+    bindLogicalDeviceId?: string,
+  ) {
+    const outcome = await bindDiscoveredDeviceIfNeeded(device, context, refreshDevdDiscovery);
+    if (outcome.kind === "error") {
       setDevdMessage(errorFeedback(toErrorEnvelope(outcome.error)));
       return;
     }
     if (outcome.kind === "bound") {
-      setDevdBusy(false);
-      setDevdConnectingDeviceId(null);
       clearDevdBindTarget(setDevdBindTargets, device.id);
       setDevdMessage(
         successFeedback(
@@ -223,10 +258,8 @@ function useDevdDeviceActions({
           devdDeviceId: device.id,
           ignoreFirmwareMismatch,
         });
-    setDevdBusy(false);
-    setDevdConnectingDeviceId(null);
     if (result.ok) {
-      setDevdFirmwareOverrideDeviceId(null);
+      setDevdFirmwareOverride(null);
       setDevdFirmwareOverrideMessage(null);
       clearDevdBindTarget(setDevdBindTargets, device.id);
       const actionLabel = context.existingRecord
@@ -239,9 +272,11 @@ function useDevdDeviceActions({
       void refreshDevdDiscovery();
     } else {
       const feedback = errorFeedback(result.error);
-      const firmwareMismatch = result.error?.code === "firmware_artifact_mismatch";
-      setDevdFirmwareOverrideDeviceId(firmwareMismatch ? device.id : null);
-      setDevdFirmwareOverrideMessage(firmwareMismatch ? feedback : null);
+      const consent = mismatchConsentFromError(result.error);
+      setDevdFirmwareOverride(
+        consent ? { channelId: device.id, devdTarget, bindLogicalDeviceId, consent } : null,
+      );
+      setDevdFirmwareOverrideMessage(consent ? feedback : null);
       setDevdMessage(feedback);
     }
   }
@@ -296,7 +331,7 @@ export type DevdDeviceActions = {
   queryBindLogicalDeviceId: string;
   onDiscoveredDeviceAction: (
     device: DevdDevice,
-    ignoreFirmwareMismatch?: boolean,
+    ignoreFirmwareMismatch?: FirmwareMismatchConsent,
     bindLogicalDeviceId?: string,
   ) => Promise<void>;
   onConfirmCompanionLan: (device: DevdDevice) => Promise<void>;
@@ -391,7 +426,11 @@ export function DevdDiscoveryPanel({
             device={device}
             actions={actions}
             bindTargetOptions={bindTargetOptions}
-            firmwareOverrideDeviceId={messaging.devdFirmwareOverrideDeviceId}
+            firmwareOverride={
+              messaging.devdFirmwareOverride?.devdTarget === devdTarget
+                ? messaging.devdFirmwareOverride
+                : null
+            }
           />
         ))}
       </div>
@@ -410,7 +449,7 @@ type DevdDeviceCardModel = {
   activeTransport: DeviceChannelTransport | null;
   defaultTransport: Extract<DeviceChannelTransport, "http" | "devd">;
   primaryChannel: DevdDevice | undefined;
-  showOverride: boolean;
+  overrideChannel: ({ channel: DevdDevice } & DevdFirmwareOverride) | undefined;
   pendingCompanion: DevdDevice["companion_lan_candidate"] | null;
   devdChannel: DevdDevice | null;
   showPendingCompanion: boolean;
@@ -452,11 +491,9 @@ function resolveSelectedBindTargetId(
   bindTargetOptions: BindTargetOption[],
 ): string {
   if (!primaryChannel || !needsBindTargetSelection) return "";
-  return (
-    devdBindTargets[primaryChannel.id] ??
-    queryBindLogicalDeviceId ??
-    (bindTargetOptions.length === 1 ? (bindTargetOptions[0]?.deviceId ?? "") : "")
-  );
+  const chosen = devdBindTargets[primaryChannel.id] ?? queryBindLogicalDeviceId;
+  if (chosen) return bindTargetOptions.some((option) => option.deviceId === chosen) ? chosen : "";
+  return bindTargetOptions.length === 1 ? bindTargetOptions[0].deviceId : "";
 }
 
 function resolveAlternateTransportOptions(
@@ -485,7 +522,7 @@ function resolveAlternateTransportOptions(
 function resolveDevdDeviceCardModel(
   device: DiscoveredLogicalDevice,
   options: {
-    devdFirmwareOverrideDeviceId: string | null;
+    devdFirmwareOverride: DevdFirmwareOverride | null;
     devdConnectingDeviceId: string | null;
     devdBusy: boolean;
     devdBindTargets: Record<string, string>;
@@ -497,7 +534,10 @@ function resolveDevdDeviceCardModel(
   const activeTransport = existingRecord ? activeRecordTransport(existingRecord) : null;
   const defaultTransport = device.availableTransports[0];
   const primaryChannel = device.channels[defaultTransport];
-  const showOverride = options.devdFirmwareOverrideDeviceId === primaryChannel?.id;
+  const override = options.devdFirmwareOverride;
+  const channel = device.channels.devd;
+  const overrideChannel =
+    override && channel?.id === override.channelId ? { channel, ...override } : undefined;
   const pendingCompanion = device.pendingCompanionCandidate;
   const devdChannel = device.channels.devd ?? null;
   const showPendingCompanion =
@@ -541,7 +581,7 @@ function resolveDevdDeviceCardModel(
     activeTransport,
     defaultTransport,
     primaryChannel,
-    showOverride,
+    overrideChannel,
     pendingCompanion,
     devdChannel,
     showPendingCompanion,
@@ -557,15 +597,15 @@ function DevdDeviceCard({
   device,
   actions,
   bindTargetOptions,
-  firmwareOverrideDeviceId,
+  firmwareOverride,
 }: {
   device: DiscoveredLogicalDevice;
   actions: DevdDeviceActions;
   bindTargetOptions: BindTargetOption[];
-  firmwareOverrideDeviceId: string | null;
+  firmwareOverride: DevdFirmwareOverride | null;
 }) {
   const model = resolveDevdDeviceCardModel(device, {
-    devdFirmwareOverrideDeviceId: firmwareOverrideDeviceId,
+    devdFirmwareOverride: firmwareOverride,
     devdConnectingDeviceId: actions.devdConnectingDeviceId,
     devdBusy: actions.devdBusy,
     devdBindTargets: actions.devdBindTargets,
@@ -645,7 +685,7 @@ function DevdDeviceCardActions({
     existingRecord,
     defaultTransport,
     primaryChannel,
-    showOverride,
+    overrideChannel,
     isConnectingDevice,
     needsBindTargetSelection,
     selectedBindTargetId,
@@ -691,7 +731,7 @@ function DevdDeviceCardActions({
             onClick={() =>
               void actions.onDiscoveredDeviceAction(
                 primaryChannel,
-                false,
+                undefined,
                 selectedBindTargetId || undefined,
               )
             }
@@ -719,13 +759,17 @@ function DevdDeviceCardActions({
           })}
         </>
       ) : null}
-      {showOverride ? (
+      {overrideChannel ? (
         <button
           className="secondary-button danger-action"
           type="button"
-          disabled={actions.devdBusy || !primaryChannel}
+          disabled={actions.devdBusy}
           onClick={() =>
-            primaryChannel ? void actions.onDiscoveredDeviceAction(primaryChannel, true) : undefined
+            void actions.onDiscoveredDeviceAction(
+              overrideChannel.channel,
+              overrideChannel.consent,
+              overrideChannel.bindLogicalDeviceId,
+            )
           }
         >
           Ignore warning

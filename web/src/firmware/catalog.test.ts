@@ -134,10 +134,10 @@ describe("firmware catalog helpers", () => {
   test("resolves bundled and release artifact file URLs from their source", () => {
     expect(
       firmwareArtifactFileUrl(
-        { artifact, source: "bundled", catalog_url: "/firmware/firmware-catalog.json" },
+        { artifact, source: "bundled", catalog_url: "/mains-aegis/firmware/firmware-catalog.json" },
         "artifact/merged.bin",
       ),
-    ).toBe("/firmware/artifact/merged.bin");
+    ).toBe("/mains-aegis/firmware/artifact/merged.bin");
     expect(
       firmwareArtifactFileUrl(
         {

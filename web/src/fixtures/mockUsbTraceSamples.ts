@@ -1,5 +1,39 @@
 import type { SerialTraceEntry } from "../api/types";
 
+export function usbSerialGeneratedTrace(
+  timestampAt: (seconds: number) => string,
+): SerialTraceEntry[] {
+  return Array.from({ length: 120 }, (_, index) => {
+    const step = index % 8;
+    const requestIndex = step === 4 || step === 7 ? index - 1 : index;
+    const context = {
+      index,
+      sample: index + 1,
+      sequence: index + 17,
+      timestamp: timestampAt(90 + index),
+      requestId: `web-stream-${String(requestIndex + 1).padStart(3, "0")}`,
+    };
+    switch (step) {
+      case 0:
+        return usbSerialStatusSampleTrace(context);
+      case 1:
+        return usbSerialTelemetryLogTrace(context);
+      case 2:
+        return usbSerialRawTelemetryTrace(context);
+      case 3:
+        return usbSerialStatusPollRequestTrace(context);
+      case 4:
+        return usbSerialStatusPollResponseTrace(context);
+      case 5:
+        return usbSerialIgnoredConsoleTrace(context);
+      case 6:
+        return usbSerialSettingsRequestTrace(context);
+      default:
+        return usbSerialSettingsResponseTrace(context);
+    }
+  });
+}
+
 export type MockSerialTraceContext = {
   index: number;
   sample: number;
@@ -13,7 +47,6 @@ export function usbSerialStatusSampleTrace({
   sample,
   sequence,
   timestamp,
-  requestId,
 }: MockSerialTraceContext): SerialTraceEntry {
   return {
     id: `mock-usb-trace-generated-${sequence}`,
@@ -21,12 +54,11 @@ export function usbSerialStatusSampleTrace({
     direction: "rx",
     kind: "frame",
     frameType: "status",
-    requestId,
+    requestId: null,
     target: null,
     summary: `status stream sample ${sample}`,
     payload: JSON.stringify({
       type: "status",
-      request_id: requestId,
       mode: "standby",
       battery: { soc_pct: 67 - (index % 4) },
       output: {

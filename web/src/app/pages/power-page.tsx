@@ -1,5 +1,13 @@
 import { ChevronRight } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { resolvePreTpsVinMv } from "../../api/runtimeModeProfiles";
 import type { ChargeControlDetail, DeviceRecord, DeviceSettings, UpsStatus } from "../../api/types";
@@ -9,13 +17,15 @@ import type { Severity } from "../../utils/severity";
 import { powerReasonLabel } from "../shared/battery-issues";
 import { Chain, StateChip } from "../shared/chain";
 import { errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
-import { boolLabel, formatPowerWatts, formatRemainingMinutes } from "../shared/format";
-import { PageLayout } from "../shared/page-layout";
 import {
-  powerStopSummary,
-  powerThresholdSummary,
-  pressureSeverityForState,
-} from "../shared/power-labels";
+  boolLabel,
+  formatPowerWatts,
+  formatRemainingMinutes,
+  outputPowerW10,
+} from "../shared/format";
+import { overviewInputSourceLabel } from "../shared/overview";
+import { PageLayout } from "../shared/page-layout";
+import { powerThresholdSummary, pressureSeverityForState } from "../shared/power-labels";
 import type { OverviewTone, UiFeedback } from "../shared/types";
 import { ChargeRequestDialog } from "./power-charge-dialog";
 import {
@@ -368,46 +378,58 @@ function useChargeRequestDialog(
   );
   const [previewBusy, setPreviewBusy] = useState(false);
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
-  const [previewDetail, setPreviewDetail] = useState<ChargeControlDetail | null>(null);
+  const [preview, setPreview] = useState<{ key: string; detail: ChargeControlDetail } | null>(null);
+  const previewKey = JSON.stringify([
+    record.target.deviceId,
+    record.runtimeId,
+    record.target.transport,
+    record.target.baseUrl,
+    record.serial?.leaseId,
+    record.connectionState,
+    manualPrefs.target,
+    manualPrefs.speed,
+    manualPrefs.timer_h,
+    manualPrefs.power_path,
+  ]);
+  const previewDetail = preview?.key === previewKey ? preview.detail : null;
+  const latestKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    latestKey.current = previewKey;
+    return () => {
+      latestKey.current = null;
+    };
+  }, [previewKey]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!requestDialogOpen) {
       setPreviewBusy(false);
-      setPreviewDetail(null);
+      setPreview(null);
       setDialogFeedback(null);
       return;
     }
     if (liveDetail?.summary.manual_active) {
       setPreviewBusy(false);
-      setPreviewDetail(liveDetail);
+      setPreview(null);
       setDialogFeedback(null);
       return;
     }
     let cancelled = false;
     setPreviewBusy(true);
+    setPreview(null);
     setDialogFeedback(null);
     void previewManualCharge(record.target.deviceId, manualPrefs).then((result) => {
-      if (cancelled) return;
+      if (cancelled || latestKey.current !== previewKey) return;
       setPreviewBusy(false);
-      setPreviewDetail(result.detail ?? null);
-      if (!result.ok && !result.detail) {
+      setPreview(result.ok && result.detail ? { key: previewKey, detail: result.detail } : null);
+      if (!result.ok) {
         setDialogFeedback(errorFeedback(result.error));
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [
-    requestDialogOpen,
-    record.target.deviceId,
-    record.runtimeId,
-    record.serial?.leaseId,
-    manualPrefs.target,
-    manualPrefs.speed,
-    manualPrefs.timer_h,
-    manualPrefs.power_path,
-    liveDetail?.summary.manual_active,
-  ]);
+  }, [requestDialogOpen, previewKey, liveDetail?.summary.manual_active]);
 
   async function persistManualChargePrefs(
     busyState: "request-save" | "request-start" | "confirm",
@@ -436,27 +458,44 @@ function useChargeRequestDialog(
     setFeedback(successFeedback("Manual charge defaults saved"));
   }
 
-  async function onRequestDialogStart(confirmLoop = false) {
+  async function onRequestDialogStart() {
+    const action = previewDetail?.readiness.action;
+    if (
+      busy ||
+      previewBusy ||
+      liveDetail?.summary.manual_active ||
+      (action !== "start" && action !== "confirm_loop")
+    )
+      return;
+    const confirmLoop = action === "confirm_loop";
     const saved = await persistManualChargePrefs(confirmLoop ? "confirm" : "request-start");
     if (!saved) return;
+    if (latestKey.current !== previewKey) {
+      setBusy(null);
+      setDialogFeedback({
+        tone: "error",
+        message: "Device session or preset changed. Review the new preview before starting.",
+      });
+      return;
+    }
     const result = await controlManualCharge(record.target.deviceId, {
       action: "start",
       confirm_loop: confirmLoop || undefined,
     });
     setBusy(null);
+    if (latestKey.current !== previewKey) return;
     if (result.ok) {
       setRequestDialogOpen(false);
-      setPreviewDetail(null);
+      setPreview(null);
       setDialogFeedback(null);
       setFeedback(successFeedback(result.message ?? "Manual charge started"));
       return;
     }
-    if (result.detail) {
-      setPreviewDetail(result.detail);
-      if (result.detail.readiness.state === "confirm_required") {
-        return;
-      }
+    if (result.detail?.readiness.action === "confirm_loop" && latestKey.current === previewKey) {
+      setPreview({ key: previewKey, detail: result.detail });
+      return;
     }
+    setPreview(null);
     if (result.error) {
       setDialogFeedback(manualChargeControlFeedback(result.error));
     }
@@ -471,11 +510,10 @@ function useChargeRequestDialog(
     setBusy(null);
     if (result.ok) {
       setRequestDialogOpen(false);
-      setPreviewDetail(null);
+      setPreview(null);
       setFeedback(successFeedback(result.message ?? "Manual charge stopped"));
       return;
     }
-    if (result.detail) setPreviewDetail(result.detail);
     if (result.error) {
       setDialogFeedback(manualChargeControlFeedback(result.error));
     }
@@ -484,7 +522,7 @@ function useChargeRequestDialog(
   function openRequestDialog() {
     setFeedback(null);
     setDialogFeedback(null);
-    setPreviewDetail(null);
+    setPreview(null);
     setRequestDialogOpen(true);
   }
 
@@ -493,6 +531,7 @@ function useChargeRequestDialog(
     setRequestDialogOpen,
     previewBusy,
     previewDetail,
+    triggerRef,
     dialogFeedback,
     busy,
     openRequestDialog,
@@ -530,11 +569,10 @@ function buildChargingModel(
     status?.input.tps_limit_threshold_ma ?? status?.charger.limit_threshold_ma ?? null;
   const pressureReasonLabel = powerReasonLabel(status?.input.pressure_reason);
   const limitReasonLabel = powerReasonLabel(limitReason);
-  const stopSummary = powerStopSummary(
-    status?.input.pressure_reason,
-    tpsTotalIoutMa,
-    tpsLimitThresholdMa,
-  );
+  const stopReason =
+    liveDetail?.summary.last_stop_reason ?? status?.charge_control?.last_stop_reason;
+  const stopSummary = stopReason == null ? "--" : powerReasonLabel(stopReason);
+  const charger = chargerFlowState(status?.charger);
   const telemetryFresh =
     liveDetail?.telemetry.power_telemetry_fresh ??
     status?.charge_control?.power_telemetry_fresh ??
@@ -552,8 +590,7 @@ function buildChargingModel(
       label: "Charger",
       ...splitReading(formatCurrent(status?.charger.ichg_ma)),
       sub: `limit ${formatCurrent(status?.charger.limit_threshold_ma)}`,
-      state: status?.charger.limit_active ? "limited" : "tracking",
-      tone: status?.charger.limit_active ? "warning" : "ok",
+      ...charger,
     },
     {
       label: "Pack",
@@ -596,53 +633,84 @@ type DischargingModel = {
   outputBranches: PowerFlowStage[];
 };
 
+function chargerFlowState(
+  charger: UpsStatus["charger"] | undefined,
+): Pick<PowerFlowStage, "state" | "tone"> {
+  if (!charger) return { state: "unknown", tone: "neutral" };
+  if (charger.state === "err" || charger.state === "fault")
+    return { state: "fault", tone: "critical" };
+  if (charger.state === "warn" || charger.state === "warning")
+    return { state: "warning", tone: "warning" };
+  if (charger.limit_active) return { state: "limited", tone: "warning" };
+  return charger.allow_charge
+    ? { state: "tracking", tone: "ok" }
+    : { state: "not charging", tone: "neutral" };
+}
+
 function buildDischargingModel(
   status: UpsStatus | null | undefined,
   charging: ChargingModel,
 ): DischargingModel {
-  // mA x mV is already 1e-6 W; the formatter takes W10, so divide by 1e5.
-  const outputW10 =
-    (Math.abs(status?.output.out_a.iout_ma ?? 0) * (status?.output.out_a.vbus_mv ?? 0) +
-      Math.abs(status?.output.out_b.iout_ma ?? 0) * (status?.output.out_b.vbus_mv ?? 0)) /
-    100_000;
+  const outputW10 = outputPowerW10(status);
+  const batterySource = status?.mode === "backup" || status?.mode === "assist";
+  const outputLive = Boolean(status?.output.active && status.output.active !== "none");
+  const sourceConfirmed = Boolean(
+    status &&
+      status.mode !== "fault" &&
+      status.mode !== "off" &&
+      (batterySource || status.input.mains_present),
+  );
   const dischargingStages: PowerFlowStage[] = [
     {
-      label: "DC IN",
-      ...splitReading(formatVoltage(resolvePreTpsVinMv(status?.input))),
-      sub: `TPS ${powerThresholdSummary(charging.tpsTotalIoutMa, charging.tpsLimitThresholdMa)}`,
-      state: charging.pressureState.toLowerCase(),
-      tone: charging.pressureSeverity,
-      meterPercent: charging.pressureScore,
-      meterTone: charging.pressureSeverity,
+      label:
+        status?.mode === "assist"
+          ? "Battery assist"
+          : batterySource
+            ? "Battery"
+            : overviewInputSourceLabel(status),
+      ...splitReading(
+        formatVoltage(batterySource ? status?.battery.pack_mv : resolvePreTpsVinMv(status?.input)),
+      ),
+      sub: batterySource
+        ? formatCurrent(status?.battery.current_ma)
+        : `TPS ${powerThresholdSummary(charging.tpsTotalIoutMa, charging.tpsLimitThresholdMa)}`,
+      state: batterySource ? (status?.mode ?? "unknown") : charging.pressureState.toLowerCase(),
+      tone: batterySource ? "info" : charging.pressureSeverity,
+      meterPercent: batterySource ? undefined : charging.pressureScore,
+      meterTone: batterySource ? undefined : charging.pressureSeverity,
     },
     {
       label: "Outputs",
       ...splitReading(formatPowerWatts(outputW10)),
-      sub: `gate ${status?.output.gate_reason ?? "none"}`,
-      state: status?.output.active === "none" ? "off" : "live",
-      tone: status?.output.active === "none" ? "offline" : "ok",
+      sub: `gate ${status?.output.gate_reason ?? "—"}`,
+      state: !status ? "unknown" : outputLive ? "live" : "off",
+      tone: !status ? "neutral" : outputLive ? "ok" : "offline",
     },
   ];
   const dischargingEdges = [
-    { value: `recoverable ${status?.output.recoverable ?? "--"}`, broken: false },
+    {
+      value: `recoverable ${status?.output.recoverable ?? "--"}`,
+      broken: !sourceConfirmed || !outputLive,
+    },
   ];
-  const outputBranches: PowerFlowStage[] = [
-    {
-      label: "OUT A",
-      ...splitReading(formatVoltage(status?.output.out_a.vbus_mv)),
-      sub: formatCurrent(status?.output.out_a.iout_ma),
-      state: status?.output.out_a.enabled ? (status?.output.out_a.state ?? "enabled") : "disabled",
-      tone: status?.output.out_a.enabled ? "ok" : "offline",
-    },
-    {
-      label: "OUT B",
-      ...splitReading(formatVoltage(status?.output.out_b.vbus_mv)),
-      sub: formatCurrent(status?.output.out_b.iout_ma),
-      state: status?.output.out_b.enabled ? (status?.output.out_b.state ?? "enabled") : "disabled",
-      tone: status?.output.out_b.enabled ? "ok" : "offline",
-    },
+  const outputBranches = [
+    outputBranch("OUT A", status?.output.out_a),
+    outputBranch("OUT B", status?.output.out_b),
   ];
   return { dischargingStages, dischargingEdges, outputBranches };
+}
+
+function outputBranch(
+  label: string,
+  output: UpsStatus["output"]["out_a"] | undefined,
+): PowerFlowStage {
+  return {
+    label,
+    ...splitReading(formatVoltage(output?.vbus_mv)),
+    sub: formatCurrent(output?.iout_ma),
+    state: !output ? "unknown" : output.enabled ? (output.state ?? "enabled") : "disabled",
+    tone: !output ? "neutral" : output.enabled ? "ok" : "offline",
+  };
 }
 
 type ChargeControlModel = {
@@ -898,14 +966,12 @@ function ChargerCluster({
   status: UpsStatus | null;
   charging: ChargingModel;
 }) {
+  const charger = chargerFlowState(status?.charger);
   return (
     <section className="power-cluster">
       <div className="power-cluster-head">
         <h3>Charger</h3>
-        <StateChip
-          word={status?.charger.limit_active ? "limited" : "tracking"}
-          tone={status?.charger.limit_active ? "warning" : "ok"}
-        />
+        <StateChip word={charger.state} tone={charger.tone} />
         <span className="power-cluster-caption">
           {status?.charger.state ?? "--"} · {status?.charger.detail_status ?? "--"}
         </span>
@@ -935,7 +1001,12 @@ function ChargerCluster({
           {
             label: "stop cause",
             value: charging.stopSummary,
-            tone: charging.stopSummary === "none" ? "ok" : "warning",
+            tone:
+              charging.stopSummary === "--"
+                ? "info"
+                : charging.stopSummary === "none"
+                  ? "ok"
+                  : "warning",
           },
         ]}
       />
@@ -971,6 +1042,7 @@ function ChargeControlCluster({
         </div>
         <span className="power-cluster-action">
           <button
+            ref={dialog.triggerRef}
             className="secondary-button small"
             data-importance="critical"
             type="button"
@@ -1072,11 +1144,13 @@ function PowerDischargingSection({
             <div className="power-gate-label">
               <h3>Gate</h3>
               <StateChip
-                word={status?.output.gate_reason ?? "none"}
+                word={status?.output.gate_reason ?? "--"}
                 tone={
-                  status?.output.gate_reason && status.output.gate_reason !== "none"
-                    ? "warning"
-                    : "ok"
+                  !status?.output.gate_reason
+                    ? "info"
+                    : status.output.gate_reason === "none"
+                      ? "ok"
+                      : "warning"
                 }
               />
             </div>

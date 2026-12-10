@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { DeviceRecord } from "../api/types";
 import { useDeviceRegistry } from "../device-registry/context";
 import {
@@ -20,6 +20,7 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
   const registry = useDeviceRegistry();
   const { catalog, catalogMessage, sourceStatus } = useFirmwareCatalog();
   const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
+  const buildTrigger = useRef<HTMLButtonElement>(null);
   const identity = record.identity;
   const method = resolveFlashMethod(record);
   const matchingArtifacts = useMemo(
@@ -36,7 +37,6 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
     catalog,
     currentEntry,
     method,
-    record,
     resolveCurrentDevdDevice,
   });
   const flash = useFirmwareFlash({
@@ -81,6 +81,7 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         devdMessage={devdMessage}
         flash={flash}
         logPanel={logPanel}
+        buildTrigger={buildTrigger}
         onChooseBuild={() => setVersionDrawerOpen(true)}
       />
       <FirmwareVersionDrawer
@@ -89,6 +90,7 @@ export function FirmwarePage({ record }: { record: DeviceRecord }) {
         catalog={catalog}
         currentArtifact={currentArtifact}
         selectedArtifactId={selection.selectedArtifactId}
+        buildTrigger={buildTrigger}
         onSelect={selectArtifact}
       />
     </PageLayout>

@@ -1,4 +1,9 @@
-import { assertStatusDeviceIdentity, getStatus } from "../api/client";
+import {
+  assertStatusDeviceIdentity,
+  getStatus,
+  isTransportErrorEnvelope,
+  toErrorEnvelope,
+} from "../api/client";
 import type {
   DeviceRecord,
   DeviceSettings,
@@ -66,76 +71,75 @@ export async function loadUsbProbeSettings(
 }
 
 export async function waitForSerialWifiConnected(
-  session: { requestStatus: () => Promise<UpsStatus> },
+  session: Pick<WebSerialTransport, "requestStatus">,
   ssid: string,
+  isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
-  return waitForSerialWifiState(session, "connected", ssid, onProgress);
+  return waitForSerialWifiState(session, "connected", isCurrent, ssid, onProgress);
 }
 
 export async function waitForSerialWifiDisabled(
-  session: { requestStatus: () => Promise<UpsStatus> },
+  session: Pick<WebSerialTransport, "requestStatus">,
+  isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
-  return waitForSerialWifiState(session, "disabled", undefined, onProgress);
+  return waitForSerialWifiState(session, "disabled", isCurrent, undefined, onProgress);
 }
 
 export async function waitForHttpWifiConnected(
   baseUrl: string,
   ssid: string,
   expectedDeviceId: string,
+  isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
   return waitForSerialWifiState(
     {
-      requestStatus: async () => {
-        const status = await getStatus(baseUrl);
+      requestStatus: async (timeoutMs) => {
+        const status = await getStatus(baseUrl, undefined, { timeoutMs });
         assertStatusDeviceIdentity(status, expectedDeviceId);
         return status;
       },
     },
     "connected",
+    isCurrent,
     ssid,
     onProgress,
   );
 }
 
-export async function waitForHttpWifiDisabled(
-  baseUrl: string,
-  expectedDeviceId: string,
-  onProgress?: (progress: WifiProvisioningProgress) => void,
-): Promise<UpsStatus> {
-  return waitForSerialWifiState(
-    {
-      requestStatus: async () => {
-        const status = await getStatus(baseUrl);
-        assertStatusDeviceIdentity(status, expectedDeviceId);
-        return status;
-      },
-    },
-    "disabled",
-    undefined,
-    onProgress,
-  );
-}
-
 async function waitForSerialWifiState(
-  session: { requestStatus: () => Promise<UpsStatus> },
+  session: Pick<WebSerialTransport, "requestStatus">,
   expectedState: UpsStatus["network"]["state"],
+  isCurrent: () => boolean,
   ssid?: string,
   onProgress?: (progress: WifiProvisioningProgress) => void,
 ): Promise<UpsStatus> {
   const deadline = Date.now() + 45_000;
   let lastNetwork: UpsStatus["network"] | null = null;
-  while (Date.now() < deadline) {
-    const status = await session.requestStatus();
-    lastNetwork = status.network;
-    onProgress?.(wifiProgressFromNetwork(status.network, expectedState, ssid));
-    if (status.network.state === expectedState) return status;
-    if (expectedState !== "disabled" && status.network.state === "error") {
-      throw new Error(`wifi_connect_failed: ${status.network.last_error ?? "unknown"}`);
+  for (let remaining = deadline - Date.now(); remaining > 0; remaining = deadline - Date.now()) {
+    if (!isCurrent()) throw new Error("WiFi verification was superseded");
+    const status = await session.requestStatus(Math.min(remaining, 2_000)).catch((error) => {
+      const envelope = toErrorEnvelope(error);
+      if (!envelope.retryable || !isTransportErrorEnvelope(envelope)) throw error;
+      return null;
+    });
+    if (!isCurrent()) throw new Error("WiFi verification was superseded");
+    if (status) {
+      lastNetwork = status.network;
+      onProgress?.(wifiProgressFromNetwork(status.network, expectedState, ssid));
+      if (
+        status.network.state === expectedState &&
+        (expectedState !== "connected" || status.network.ipv4)
+      )
+        return status;
+      if (expectedState !== "disabled" && status.network.state === "error") {
+        throw new Error(`wifi_connect_failed: ${status.network.last_error ?? "unknown"}`);
+      }
     }
-    await new Promise((resolve) => window.setTimeout(resolve, 750));
+    const pause = Math.min(750, deadline - Date.now());
+    if (pause > 0) await new Promise((resolve) => window.setTimeout(resolve, pause));
   }
   throw new Error(
     `wifi_${expectedState}_timeout: last network state ${JSON.stringify(lastNetwork)}`,

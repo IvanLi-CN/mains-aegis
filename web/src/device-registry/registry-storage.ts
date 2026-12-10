@@ -19,12 +19,12 @@ export function getDemoSeed(initialDemoSeed?: DemoSeed): DemoSeed | null {
 }
 
 export function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {
-  const preset = new URLSearchParams(window.location.search).get("stored_target_preset");
-  if (isStoredTargetPreset(preset)) {
-    return makeStoredTargetPreset(preset).map((target) => recordFromStoredTarget(target));
+  if (seed) {
+    const preset = new URLSearchParams(window.location.search).get("stored_target_preset");
+    return isStoredTargetPreset(preset)
+      ? makeStoredTargetPreset(preset).map(recordFromStoredTarget)
+      : makeMockRecords(seed);
   }
-
-  if (seed) return makeMockRecords(seed);
 
   const stored = localStorage.getItem(STORAGE_KEY);
   if (!stored) return [];
@@ -48,9 +48,17 @@ export function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {
 }
 
 export function persistedTargetsForRecord(record: DeviceRecord): DeviceTarget[] {
-  if (record.target.mock || record.target.temporary || record.target.transport === "serial")
-    return [];
-  return [record.target];
+  const { target } = record;
+  if (target.mock || target.temporary) return [];
+  if (target.transport !== "serial") return [target];
+
+  const devd = target.rememberedChannels?.devd;
+  const http = target.rememberedChannels?.http;
+  if (devd)
+    return [{ ...target, transport: "devd", preferredTransport: "devd", baseUrl: devd.baseUrl }];
+  if (http)
+    return [{ ...target, transport: "http", preferredTransport: "http", baseUrl: http.baseUrl }];
+  return [];
 }
 
 export function persistRecords(records: DeviceRecord[]): void {

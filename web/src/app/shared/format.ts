@@ -1,3 +1,22 @@
+import type { UpsStatus } from "../../api/types";
+
+export function outputPowerW10(status: UpsStatus | null | undefined): number | null {
+  if (!status) return null;
+  let total = 0;
+  for (const channel of [status.output.out_a, status.output.out_b]) {
+    if (!channel.enabled) continue;
+    if (
+      channel.vbus_mv === null ||
+      channel.iout_ma === null ||
+      !Number.isFinite(channel.vbus_mv) ||
+      !Number.isFinite(channel.iout_ma)
+    )
+      return null;
+    total += channel.vbus_mv * Math.abs(channel.iout_ma);
+  }
+  return total / 100_000;
+}
+
 export function formatRemainingMinutes(value: number | null | undefined): string {
   if (typeof value !== "number") return "--";
   if (value <= 0) return "0m";

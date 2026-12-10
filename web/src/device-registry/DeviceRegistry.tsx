@@ -50,7 +50,7 @@ export function DeviceRegistryProvider({
   const wifi = useWifiCommands(core, records, reads);
   const power = usePowerCommands(core, records, reads);
   const alerts = useSerialAlerts(core);
-  const demo = useDemoMode(core, records, seedRef, setActiveDemoSeed, reads.invalidateDeviceReads);
+  const demo = useDemoMode(core, seedRef, setActiveDemoSeed);
 
   useRegistryPersistenceEffect(demoSeed, records);
   useSeedSyncEffect(seedRef, initialDemoSeed, setActiveDemoSeed, core);

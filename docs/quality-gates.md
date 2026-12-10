@@ -43,10 +43,10 @@ The Web UI is formatted and linted by Biome, and its source files have a line bu
 
 - `bun run lint` — Biome format + lint check (`biome.json`)
 - `bun run lint:fix` — apply formatting and safe fixes
-- `bun run check:length` — per-file line budget (default 1200 lines; files above it are baselined in `scripts/file-length-baseline.json` and may shrink but never grow)
-- `bun run check:complexity` — per-function complexity budget; the baseline in `scripts/complexity-baseline.json` is empty and fails on any new violation
+- `bun run check:length` — checks tracked and non-ignored source files against a 1200-line default; exceptions must equal the measured lengths. Remove an exception when its file is removed or fits the default.
+- `bun run check:complexity` — checks per-function budgets; the baseline in `scripts/complexity-baseline.json` is empty, so every new violation fails. Diagnostics showing that a file could not be analyzed also fail.
 
-`just check` runs all three, the `host-tools` CI job runs them before typechecking, and the pre-commit hook formats staged Web files with Biome.
+`just check` runs all three. The `Host tools check` CI job compares PR budgets with the target commit and rejects increases to established limits before typechecking. The pre-commit hook uses the repository-installed Biome to format staged Web source, not Markdown.
 
 Two rules are deliberately configured in `biome.json` rather than followed blindly:
 

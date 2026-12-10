@@ -233,12 +233,14 @@ export function hydrateRememberedChannels(target: DeviceTarget): DeviceTarget {
   const rememberedChannels = mergeRememberedChannels(
     target.rememberedChannels,
     target.transport === "devd"
-      ? {
-          devd: {
-            baseUrl: target.baseUrl,
-            seenAt: target.addedAt,
-          },
-        }
+      ? target.rememberedChannels?.devd
+        ? undefined
+        : {
+            devd: {
+              baseUrl: target.baseUrl,
+              seenAt: target.addedAt,
+            },
+          }
       : target.transport === "http" || target.transport === undefined
         ? {
             http: {

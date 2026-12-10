@@ -859,13 +859,18 @@ export const setDeviceManualChargePrefs = (
 export const getDeviceAlerts = (baseUrl: string, options?: RequestOptions) =>
   requestJson<ActiveAlertsSnapshot>(baseUrl, "/api/v1/alerts", options);
 
-export const muteDeviceAlert = (baseUrl: string, alertId: string, instanceId: number) =>
+export const muteDeviceAlert = (
+  baseUrl: string,
+  alertId: string,
+  instanceId: number,
+  options?: RequestOptions,
+) =>
   requestWithBody<unknown>(
     baseUrl,
     `/api/v1/alerts/${encodeURIComponent(alertId)}/mute`,
     "POST",
     { instance_id: instanceId },
-    { timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS },
+    { timeoutMs: ACTIVE_ALERT_REQUEST_TIMEOUT_MS, ...options },
   );
 
 export const getDevdDeviceAlerts = (baseUrl: string, deviceId: string, options?: RequestOptions) =>
@@ -900,10 +905,10 @@ export const getDevdDeviceChargeControl = (baseUrl: string, deviceId: string) =>
     `/api/v1/devices/${encodeURIComponent(deviceId)}/charge-control`,
     { bridgeAuth: true },
   );
-export const getDevdDeviceDiagSnapshot = (baseUrl: string, deviceId: string) =>
+export const getDevdDeviceDiagSnapshot = (baseUrl: string, deviceId: string, fresh = false) =>
   requestJson<DevdDiagSnapshot>(
     baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/diag-snapshot?package=mcu.runtime`,
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/diag-snapshot?package=mcu.runtime${fresh ? "&fresh=true" : ""}`,
     { bridgeAuth: true },
   );
 export const requestDevdBmsLowVoltagePrecharge = (baseUrl: string, deviceId: string) =>
@@ -1133,16 +1138,15 @@ function isApiError(value: unknown): value is ApiErrorEnvelope["error"] {
   );
 }
 
-export const loadBundledFirmwareCatalog = () =>
-  requestJson<FirmwareCatalog>("", "/firmware/firmware-catalog.json");
 export const loadFirmwareCatalogFromUrl = (url: string) => requestJson<FirmwareCatalog>("", url);
 export const decodeDefmtFrame = (input: { elf_path: string; frame_hex: string }, baseUrl = "") =>
   requestWithBody<DefmtDecodeResult>(baseUrl, "/api/v1/defmt/decode", "POST", input, {
     bridgeAuth: true,
   });
-export const listDevdDevices = (baseUrl = "") =>
+export const listDevdDevices = (baseUrl = "", options?: RequestOptions) =>
   requestJson<{ devices: DevdDevice[] }>(baseUrl, "/api/v1/devices", {
     bridgeAuth: true,
+    ...options,
   });
 export const scanDevdDevices = (baseUrl = "") =>
   requestWithBody<{ devices: DevdDevice[]; scan_trace?: DevdScanTraceEntry[] }>(

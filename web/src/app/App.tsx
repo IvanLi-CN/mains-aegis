@@ -37,7 +37,6 @@ import { buildFleetEntries, resolveSelectedRecord } from "./fleet/discovery";
 import { FleetPage } from "./fleet/fleet-page";
 import {
   ACTIVE_ALERT_REFRESH_MS,
-  activeAlertSeverity,
   alertControlTargets,
   alertErrorClearsSnapshot,
   alertErrorMessage,
@@ -60,6 +59,8 @@ import {
   deviceSections,
   docsHref,
   navigate,
+  navigateAnchor,
+  navigationHref,
   type PagePresentation,
   parseRoute,
   type Route,
@@ -67,7 +68,6 @@ import {
   resolvePagePresentation,
   shouldShowDeviceDataContext,
   stripBasePath,
-  withBasePath,
 } from "./shared/route";
 import { resolveBrandLogoAsset, resolveDemoTheme, resolveDevdTarget } from "./shared/runtime";
 import { streamPresentation } from "./shared/stream";
@@ -236,6 +236,7 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
           hostedHttpServiceApp,
           devdDiscovery,
           activeAlerts,
+          fleetAlerts.snapshots,
         )}
       </main>
       <PwaInstallPrompt
@@ -260,6 +261,7 @@ function renderRoute(
   hostedHttpServiceApp?: boolean,
   devdDiscovery?: SharedDevdDiscovery,
   activeAlerts?: ActiveAlertsViewState,
+  activeAlertsByDevice: Record<string, ActiveAlertsSnapshot> = {},
 ) {
   const pagePresentation = resolvePagePresentation(route.section);
   if (route.section === "connect") {
@@ -272,7 +274,13 @@ function renderRoute(
     );
   }
   if (!route.deviceId && devdDiscovery) {
-    return <FleetPage entries={fleetEntries} discovery={devdDiscovery} />;
+    return (
+      <FleetPage
+        entries={fleetEntries}
+        discovery={devdDiscovery}
+        activeAlertsByDevice={activeAlertsByDevice}
+      />
+    );
   }
   if (
     route.deviceId &&
@@ -301,10 +309,10 @@ function renderRoute(
       content = <DeviceInfoPage record={selected} />;
       break;
     case "firmware":
-      content = <FirmwarePageView record={selected} />;
+      content = <FirmwarePageView key={selected.target.deviceId} record={selected} />;
       break;
     case "settings":
-      content = <SettingsPage record={selected} />;
+      content = <SettingsPage key={selected.target.deviceId} record={selected} />;
       break;
     case "api":
       content = <ApiDebugPage record={selected} />;
@@ -509,12 +517,9 @@ function AppNavLink({ href, active, label }: { href: string; active: boolean; la
   return (
     <a
       className={`app-nav-link${active ? " is-active" : ""}`}
-      href={withBasePath(href)}
+      href={navigationHref(href)}
       aria-current={active ? "page" : undefined}
-      onClick={(event) => {
-        event.preventDefault();
-        navigate(href);
-      }}
+      onClick={(event) => navigateAnchor(event, href)}
     >
       {label}
     </a>
@@ -534,11 +539,8 @@ function DeviceBreadcrumb({
     <nav className="crumbs" aria-label="Breadcrumb">
       <a
         className="crumb-link"
-        href={withBasePath("/")}
-        onClick={(event) => {
-          event.preventDefault();
-          navigate("/");
-        }}
+        href={navigationHref("/")}
+        onClick={(event) => navigateAnchor(event, "/")}
       >
         Fleet
       </a>
@@ -550,11 +552,8 @@ function DeviceBreadcrumb({
       ) : (
         <a
           className="crumb-link crumb-current"
-          href={withBasePath(overviewHref)}
-          onClick={(event) => {
-            event.preventDefault();
-            navigate(overviewHref);
-          }}
+          href={navigationHref(overviewHref)}
+          onClick={(event) => navigateAnchor(event, overviewHref)}
         >
           {record.target.alias}
         </a>
@@ -768,21 +767,20 @@ export function FleetHeader({
 }) {
   const counts = useMemo(() => {
     const severities = records.map((record) =>
-      activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null),
+      deviceSeverity(record, activeAlertsByDevice[record.target.deviceId]),
     );
     return {
       total: records.length,
       online: records.filter((record) => record.connectionState === "online").length,
       critical: severities.filter((severity) => severity === "critical").length,
       warning: severities.filter((severity) => severity === "warning").length,
-      offline: records.filter((record) => deviceSeverity(record) === "offline").length,
+      offline: severities.filter((severity) => severity === "offline").length,
     };
   }, [activeAlertsByDevice, records]);
 
   const alertTargetDeviceId = (severity: "critical" | "warning") =>
     records.find(
-      (record) =>
-        activeAlertSeverity(activeAlertsByDevice[record.target.deviceId] ?? null) === severity,
+      (record) => deviceSeverity(record, activeAlertsByDevice[record.target.deviceId]) === severity,
     )?.target.deviceId ?? null;
   const criticalTarget = alertTargetDeviceId("critical");
   const warningTarget = alertTargetDeviceId("warning");
@@ -822,7 +820,7 @@ export function FleetHeader({
             <button
               type="button"
               className="fleet-count tone-critical"
-              onClick={() => navigate(deviceHref(criticalTarget, "alerts"))}
+              onClick={() => navigate(deviceHref(criticalTarget, "safety"))}
             >
               {counts.critical} critical
             </button>
@@ -831,7 +829,7 @@ export function FleetHeader({
             <button
               type="button"
               className="fleet-count tone-warning"
-              onClick={() => navigate(deviceHref(warningTarget, "alerts"))}
+              onClick={() => navigate(deviceHref(warningTarget, "safety"))}
             >
               {counts.warning} warning
             </button>
@@ -846,6 +844,7 @@ export function FleetHeader({
   );
 }
 
+export { activeAlertSeverity } from "../utils/severity";
 export { ConnectPageHeading } from "./connect/connect-bits";
 export {
   detectBrowserLanCapability,
@@ -864,7 +863,6 @@ export {
 export {
   ACTIVE_ALERT_REFRESH_MS,
   ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
-  activeAlertSeverity,
   audibleAlertCount,
 } from "./pages/alerts-page";
 export { deviceSettingsAvailable } from "./shared/channels";

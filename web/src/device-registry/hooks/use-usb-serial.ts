@@ -26,12 +26,18 @@ import {
   WebSerialTransport,
 } from "../../serial/transport";
 import type { AddDeviceInput, AddDeviceResult } from "../context";
-import type {
-  DeviceOperationContext,
-  DeviceRegistryCore,
-  DeviceRuntimeSnapshot,
+import {
+  DEVD_SERIAL_SESSION_LIMITS,
+  type DeviceOperationContext,
+  type DeviceRegistryCore,
+  type DeviceRuntimeSnapshot,
 } from "../registry-core";
-import { bytesToHex, firmwareMismatchError, recordFromSerialProbe } from "../registry-probes";
+import {
+  acceptsFirmwareMismatch,
+  bytesToHex,
+  firmwareMismatchError,
+  recordFromSerialProbe,
+} from "../registry-probes";
 import { staleAddDeviceResult, upsertRecord } from "../registry-records";
 import { loadUsbProbeSettings, serialLogFromFrame, serialTraceFromEvent } from "../registry-serial";
 import {
@@ -47,7 +53,7 @@ type UsbSerialInput = Pick<AddDeviceInput, "alias" | "location" | "ignoreFirmwar
 
 type SerialConnectSession = {
   core: DeviceRegistryCore;
-  records: DeviceRecord[];
+  generation: number;
   input: UsbSerialInput;
   operationContext?: DeviceOperationContext;
   operationPreviousRecord?: DeviceRecord;
@@ -55,6 +61,7 @@ type SerialConnectSession = {
   previousRuntimeSnapshot?: DeviceRuntimeSnapshot;
   openedTransport: WebSerialTransport | null;
   transportRef: WebSerialTransport | null;
+  disconnected: boolean;
   pendingLogs: SerialLogEntry[];
   pendingTrace: SerialTraceEntry[];
   currentDeviceOperation: DeviceReads["currentDeviceOperation"];
@@ -92,9 +99,10 @@ function serialTransportHandlers(session: SerialConnectSession) {
         ? findSessionDeviceId(session.core, session.transportRef)
         : null;
       if (!deviceId) {
-        if (frame.type === "log") session.pendingLogs.push(serialLogFromFrame(frame));
+        if (frame.type === "log") bufferProbeLog(session, serialLogFromFrame(frame));
         if (frame.type === "error") {
-          session.pendingLogs.push(
+          bufferProbeLog(
+            session,
             serialLogFromFrame({
               type: "log",
               level: "error",
@@ -112,6 +120,8 @@ function serialTransportHandlers(session: SerialConnectSession) {
         ? findSessionDeviceId(session.core, session.transportRef)
         : null;
       if (!deviceId) {
+        if (session.pendingTrace.length === DEVD_SERIAL_SESSION_LIMITS.traceLimit)
+          session.pendingTrace.shift();
         session.pendingTrace.push(serialTraceFromEvent(entry));
         return;
       }
@@ -128,12 +138,13 @@ function serialTransportHandlers(session: SerialConnectSession) {
         ? findSessionDeviceId(session.core, session.transportRef)
         : null;
       if (!deviceId) {
-        session.pendingLogs.push(log);
+        bufferProbeLog(session, log);
         return;
       }
       appendSerialLogToSession(session.core, log, deviceId);
     },
     onClose: (error?: unknown) => {
+      session.disconnected = true;
       if (!session.transportRef) return;
       const deviceId = findSessionDeviceId(session.core, session.transportRef);
       if (!deviceId) return;
@@ -153,22 +164,33 @@ function serialTransportHandlers(session: SerialConnectSession) {
   };
 }
 
+function bufferProbeLog(session: SerialConnectSession, entry: SerialLogEntry) {
+  if (session.pendingLogs.length === DEVD_SERIAL_SESSION_LIMITS.logsLimit)
+    session.pendingLogs.shift();
+  session.pendingLogs.push(entry);
+}
+
 function buildSerialTarget(
   session: SerialConnectSession,
   identity: Identity,
   protocol: string,
 ): DeviceTarget {
+  const known = session.core.recordsRef.current.find(
+    (record) => record.target.deviceId === identity.device_id,
+  )?.target;
+  const now = new Date().toISOString();
   return {
     deviceId: identity.device_id,
     baseUrl: `serial:${identity.device_id}`,
-    alias: session.input.alias?.trim() || identity.hostname,
-    location: session.input.location?.trim() || "USB",
-    addedAt: new Date().toISOString(),
+    alias: session.input.alias?.trim() || known?.alias || identity.hostname,
+    location: session.input.location?.trim() || known?.location || "USB",
+    addedAt: known?.addedAt ?? now,
+    bridgeAuth: known?.bridgeAuth,
     transport: "serial",
     preferredTransport: "serial",
     rememberedChannels: {
       serial: {
-        seenAt: new Date().toISOString(),
+        seenAt: now,
       },
     },
     serialProtocol: protocol,
@@ -178,50 +200,34 @@ function buildSerialTarget(
 async function probeSerialDevice(
   session: SerialConnectSession,
   transport: WebSerialTransport,
-): Promise<{ ok: true; probe: SerialProbe } | { ok: false; result: AddDeviceResult }> {
+): Promise<SerialProbe> {
   const hello = await transport.hello();
   const status = await transport.requestStatus();
   const settings = await loadUsbProbeSettings(hello, transport);
   const identity = hello.identity;
-  const firmwareMatch = await findFirmwareArtifactForIdentity(identity);
-  if (!firmwareMatch && !session.input.ignoreFirmwareMismatch) {
-    await transport.close().catch(() => undefined);
-    session.openedTransport = null;
-    return {
-      ok: false,
-      result: {
-        ok: false,
-        error: firmwareMismatchError(identity),
-      },
-    };
+  if (session.operationContext && session.operationContext.deviceId !== identity.device_id) {
+    throw new Error("The selected USB port belongs to a different device.");
   }
+  const firmwareMatch = await findFirmwareArtifactForIdentity(identity);
+  if (!firmwareMatch && !acceptsFirmwareMismatch(session.input.ignoreFirmwareMismatch, identity))
+    throw { envelope: firmwareMismatchError(identity) };
   const target = buildSerialTarget(session, identity, hello.protocol);
   const decoderArtifact =
     firmwareMatch?.source === "github_release"
       ? await findBundledFirmwareArtifact(identity)
       : firmwareMatch?.artifact;
   const bundledElfPath = decoderArtifact ? firmwareArtifactElfPath(decoderArtifact) : null;
-  return {
-    ok: true,
-    probe: {
-      hello,
-      status,
-      settings,
-      identity,
-      firmwareMatch,
-      target,
-      bundledElfPath,
-    },
-  };
+  return { hello, status, settings, identity, firmwareMatch, target, bundledElfPath };
 }
 
 function serialOperationCurrent(session: SerialConnectSession): boolean {
   return (
-    !session.operationContext ||
-    session.currentDeviceOperation(
-      session.operationContext.deviceId,
-      session.operationContext.token,
-    )
+    session.generation === session.core.lifecycleGeneration.current &&
+    (!session.operationContext ||
+      session.currentDeviceOperation(
+        session.operationContext.deviceId,
+        session.operationContext.token,
+      ))
   );
 }
 
@@ -229,32 +235,21 @@ async function configureSerialSession(
   session: SerialConnectSession,
   transport: WebSerialTransport,
   probe: SerialProbe,
-): Promise<AddDeviceResult | null> {
-  if (
-    session.operationContext &&
-    (session.operationContext.deviceId !== probe.identity.device_id ||
-      !serialOperationCurrent(session))
-  ) {
-    await transport.close().catch(() => undefined);
-    session.openedTransport = null;
-    return staleAddDeviceResult();
-  }
-  const identityPreviousRecord = session.records.find(
+): Promise<void> {
+  if (!serialOperationCurrent(session)) throw new Error("USB connection was superseded");
+  const identityPreviousRecord = session.core.recordsRef.current.find(
     (candidate) => candidate.target.deviceId === probe.identity.device_id,
   );
-  if (identityPreviousRecord && identityPreviousRecord !== session.operationPreviousRecord) {
+  if (session.disconnected) throw new Error("USB CDC disconnected during verification");
+  if (identityPreviousRecord && !session.previousRuntimeClosed) {
     const closedRuntime = await session.closeDeviceRuntime(
       probe.identity.device_id,
       identityPreviousRecord,
     );
-    if (session.operationContext && !serialOperationCurrent(session)) {
-      await transport.close().catch(() => undefined);
-      session.openedTransport = null;
-      session.markClosedRuntimeUnavailable(identityPreviousRecord, closedRuntime);
-      return staleAddDeviceResult();
-    }
+    session.operationPreviousRecord = identityPreviousRecord;
+    session.previousRuntimeSnapshot = closedRuntime;
+    session.previousRuntimeClosed = true;
   }
-  session.core.serialSessions.current.set(probe.identity.device_id, transport);
   transport.setDefmtDecoder(
     probe.bundledElfPath
       ? (frame) =>
@@ -264,13 +259,6 @@ async function configureSerialSession(
           })
       : null,
   );
-  if (session.operationContext && !serialOperationCurrent(session)) {
-    session.core.serialSessions.current.delete(probe.identity.device_id);
-    await transport.close().catch(() => undefined);
-    session.openedTransport = null;
-    return staleAddDeviceResult();
-  }
-  return null;
 }
 
 function buildSerialConnectLogs(
@@ -315,11 +303,13 @@ function buildSerialConnectLogs(
   ];
 }
 
-async function commitSerialRecord(
+function commitSerialRecord(
   session: SerialConnectSession,
   transport: WebSerialTransport,
   probe: SerialProbe,
-): Promise<AddDeviceResult> {
+): AddDeviceResult {
+  if (session.disconnected) throw new Error("USB CDC disconnected during verification");
+  if (!serialOperationCurrent(session)) throw new Error("USB connection was superseded");
   const record = recordFromSerialProbe(
     probe.target,
     {
@@ -332,14 +322,11 @@ async function commitSerialRecord(
     buildSerialConnectLogs(session, probe),
     session.pendingTrace,
   );
-  if (session.operationContext && !serialOperationCurrent(session)) {
-    session.core.serialSessions.current.delete(probe.identity.device_id);
-    await transport.close().catch(() => undefined);
-    session.openedTransport = null;
-    return staleAddDeviceResult();
-  }
   session.invalidateDeviceReads(probe.identity.device_id);
+  session.core.serialSessions.current.set(probe.identity.device_id, transport);
   session.core.setRecords((current) => upsertRecord(current, record));
+  session.pendingLogs = [];
+  session.pendingTrace = [];
   session.openedTransport = null;
   return { ok: true, record };
 }
@@ -349,6 +336,8 @@ async function recoverSerialConnectFailure(
   error: unknown,
 ): Promise<AddDeviceResult> {
   await session.openedTransport?.close().catch(() => undefined);
+  if (session.generation !== session.core.lifecycleGeneration.current)
+    return staleAddDeviceResult();
   const operationStillCurrent = serialOperationCurrent(session);
   if (session.previousRuntimeClosed && session.operationPreviousRecord && operationStillCurrent) {
     const restored = await session.restorePreviousRuntime(
@@ -412,7 +401,7 @@ export function useUsbSerialConnections(
 
       const session: SerialConnectSession = {
         core,
-        records,
+        generation: core.lifecycleGeneration.current,
         input,
         operationContext,
         operationPreviousRecord: operationContext
@@ -421,6 +410,7 @@ export function useUsbSerialConnections(
         previousRuntimeClosed: false,
         openedTransport: null,
         transportRef: null,
+        disconnected: false,
         pendingLogs: [],
         pendingTrace: [],
         currentDeviceOperation,
@@ -432,7 +422,11 @@ export function useUsbSerialConnections(
         invalidateDeviceReads,
       };
       try {
-        if (session.operationPreviousRecord) {
+        // Release devd ownership before asking the browser to open that port.
+        if (
+          session.operationPreviousRecord?.serial?.source === "devd" &&
+          session.operationPreviousRecord.serial.connected
+        ) {
           session.previousRuntimeSnapshot = captureDeviceRuntime(
             session.operationPreviousRecord.target.deviceId,
           );
@@ -453,11 +447,10 @@ export function useUsbSerialConnections(
         const transport = await WebSerialTransport.request(serialTransportHandlers(session));
         session.openedTransport = transport;
         session.transportRef = transport;
-        const probed = await probeSerialDevice(session, transport);
-        if (!probed.ok) return probed.result;
-        const configured = await configureSerialSession(session, transport, probed.probe);
-        if (configured) return configured;
-        return await commitSerialRecord(session, transport, probed.probe);
+        if (!serialOperationCurrent(session)) throw new Error("USB connection was superseded");
+        const probe = await probeSerialDevice(session, transport);
+        await configureSerialSession(session, transport, probe);
+        return commitSerialRecord(session, transport, probe);
       } catch (error) {
         return recoverSerialConnectFailure(session, error);
       }
@@ -491,7 +484,6 @@ export function useUsbSerialConnections(
                 connectionState: "offline",
                 streamState: "idle",
                 serial: record.serial ? { ...record.serial, connected: false } : record.serial,
-                lastUpdated: new Date().toISOString(),
               }
             : record,
         ),

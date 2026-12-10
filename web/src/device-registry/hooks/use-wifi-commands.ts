@@ -31,7 +31,6 @@ import {
 } from "../registry-records";
 import {
   waitForHttpWifiConnected,
-  waitForHttpWifiDisabled,
   waitForSerialWifiConnected,
   waitForSerialWifiDisabled,
   wifiConnectedMessage,
@@ -126,6 +125,7 @@ async function sendHttpWifiConfig(
           httpBaseUrl,
           input.ssid,
           deviceId,
+          () => deps.currentDeviceOperation(deviceId, operationToken),
           onProgress,
         );
         const settings = await getSettings(httpBaseUrl);
@@ -242,7 +242,12 @@ async function sendSerialWifiConfig(
       phase: "connecting",
       message: `Connecting to ${input.ssid} and waiting for an IP address`,
     });
-    const status = await waitForSerialWifiConnected(session, input.ssid, onProgress);
+    const status = await waitForSerialWifiConnected(
+      session,
+      input.ssid,
+      () => deps.currentDeviceOperation(deviceId, operationToken),
+      onProgress,
+    );
     const message = wifiConnectedMessage(input.ssid, status.network);
     onProgress?.({
       phase: status.network.ipv4 ? "connected" : "ip",
@@ -314,33 +319,26 @@ async function clearHttpWifiConfig(
       phase: "clearing",
       message: "Clearing WiFi credentials over LAN",
     });
-    const {
-      value: { status, settings },
-    } = await withRememberedHttpFallback(
-      record,
-      async (httpBaseUrl) => {
-        await clearDeviceWifiConfig(httpBaseUrl);
-        const status = await waitForHttpWifiDisabled(httpBaseUrl, deviceId, onProgress);
-        const settings = await getSettings(httpBaseUrl);
-        return { status, settings };
-      },
-      {
-        allowFallback: false,
-        beforeOperation: () => deps.currentDeviceOperation(deviceId, operationToken),
-      },
-    );
-    const message = wifiDisabledMessage(status.network);
-    onProgress?.({ phase: "disabled", message, network: status.network });
+    await withRememberedHttpFallback(record, clearDeviceWifiConfig, {
+      allowFallback: false,
+      beforeOperation: () => deps.currentDeviceOperation(deviceId, operationToken),
+    });
+    const message = "Device acknowledged clearing WiFi credentials. The LAN connection may drop.";
     if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
     deps.invalidateDeviceReads(deviceId);
     deps.core.setRecords((current) =>
       current.map((candidate) =>
         candidate.target.deviceId === deviceId
-          ? mergeLanDeviceSnapshot(candidate, status, settings, message)
+          ? updateSerialSettings(
+              candidate,
+              { wifi_configured: false, wifi_ssid: null },
+              "lan_http",
+              message,
+            )
           : candidate,
       ),
     );
-    return { ok: true, message, network: status.network };
+    return { ok: true, message };
   } catch (error) {
     const envelope = toErrorEnvelope(error);
     deps.setSerialCommandError(deviceId, envelope, "command", undefined, operationToken);
@@ -418,7 +416,11 @@ async function clearSerialWifiConfig(
       message: "Clearing WiFi credentials from hardware",
     });
     await session.clearWifiConfig();
-    const status = await waitForSerialWifiDisabled(session, onProgress);
+    const status = await waitForSerialWifiDisabled(
+      session,
+      () => deps.currentDeviceOperation(deviceId, operationToken),
+      onProgress,
+    );
     const message = wifiDisabledMessage(status.network);
     onProgress?.({ phase: "disabled", message, network: status.network });
     if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();

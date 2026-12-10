@@ -5,8 +5,7 @@
  *     canvas, the panel and their own pale severity surfaces.
  *   - dark theme: the same tokens sit at L 70-82% so they clear 4.5:1 on the
  *     graphite panel and their own deep severity surfaces.
- * Pale/deep `--color-severity-*-surface` fills are derived tints of those hues,
- * and rules/borders are mixed from them rather than authored separately.
+ * Severity fills and borders are tuned separately for each theme.
  *
  * Band tokens are theme-invariant: a band is a deep graphite-teal slab with
  * light ink in every theme, so it never turns into a light-emitting slab on a

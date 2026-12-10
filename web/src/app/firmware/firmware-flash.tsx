@@ -1,5 +1,5 @@
 import { BadgeInfo, FileDown, Maximize2, Minimize2, WifiOff } from "lucide-react";
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { CSSProperties, RefObject } from "react";
 import type {
   DevdDevice,
   DeviceRecord,
@@ -41,6 +41,7 @@ export function FirmwareFlash({
   devdMessage,
   flash,
   logPanel,
+  buildTrigger,
   onChooseBuild,
 }: {
   record: DeviceRecord;
@@ -53,27 +54,13 @@ export function FirmwareFlash({
   devdMessage: string | null;
   flash: FirmwareFlashController;
   logPanel: FlashLogPanelController;
+  buildTrigger: RefObject<HTMLButtonElement | null>;
   onChooseBuild: () => void;
 }) {
   const selectedImages = selectedArtifact ? firmwareArtifactImageFiles(selectedArtifact) : [];
 
-  function onSectionKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Enter" || !flash.canFlash) return;
-    const target = event.target as HTMLElement | null;
-    // Never start a flash from an interactive control (build picker, log
-    // expand, checkbox, links) that happens to receive Enter.
-    if (target?.closest("button, a, input, textarea, select, label")) return;
-    event.preventDefault();
-    void flash.onFlash();
-  }
-
   return (
-    <section
-      className="firmware-flash"
-      id="firmware-flash"
-      aria-label="Flash firmware"
-      onKeyDown={onSectionKeyDown}
-    >
+    <section className="firmware-flash" id="firmware-flash" aria-label="Flash firmware">
       <header className="firmware-flash-intro">
         <div>
           <h2>Flash firmware</h2>
@@ -88,7 +75,13 @@ export function FirmwareFlash({
             </p>
           ) : null}
         </div>
-        <Button variant="outline" onClick={onChooseBuild}>
+        <Button
+          ref={buildTrigger}
+          variant="outline"
+          type="button"
+          disabled={flash.flashLocked}
+          onClick={onChooseBuild}
+        >
           Choose build
         </Button>
       </header>
@@ -151,7 +144,7 @@ function FlashInfoCard({ method, flash }: { method: FlashMethod; flash: Firmware
               <span>{flash.progress.message}</span>
             </div>
           </div>
-          <Progress value={flash.progress.percent} />
+          <Progress value={flash.progress.percent} aria-label="Firmware flash progress" />
           <div className="firmware-flash-metrics">
             <MetricRow label="Stage" value={flash.progress.stage} />
             <MetricRow label="Task" value={flash.flashState} />
@@ -234,7 +227,7 @@ function FlashLogPanel({
           </Button>
         </div>
       </div>
-      <div className="firmware-log-lines" role="log" aria-live="polite">
+      <div className="firmware-log-lines" role="log" aria-label="Stage log" aria-live="polite">
         {flashLog.map((entry) => (
           <div key={entry.id} className={`firmware-log-line is-${entry.level}`}>
             <span>{entry.level}</span>

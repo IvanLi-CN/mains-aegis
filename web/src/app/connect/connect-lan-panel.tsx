@@ -1,7 +1,7 @@
 import { Globe2, Radio, Search, Server } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
-import { getIdentity, normalizeBaseUrl } from "../../api/client";
+import { getIdentity, normalizeBaseUrl, toErrorEnvelope } from "../../api/client";
 import type { DeviceRecord } from "../../api/types";
 import { useDeviceRegistry } from "../../device-registry/context";
 import {
@@ -133,6 +133,7 @@ export function useLanConnect({
   const [cidr, setCidr] = useState("");
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [busy, setBusy] = useState(false);
+  const operation = useRef<"scan" | "add" | null>(null);
   const [scanState, setScanState] = useState<ScanState>({
     status: "idle",
     cidr: "",
@@ -142,32 +143,40 @@ export function useLanConnect({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (operation.current) return;
     if (publicStaticBuild && !browserLanCapability.supported) {
       setMessage(browserLanCapabilityFeedback(browserLanCapability, runtimeMode));
       return;
     }
+    operation.current = "add";
     setBusy(true);
     setMessage(null);
-    const rememberedHttpChannel = resolveManualHttpRememberedChannel(target);
-    const result = await addDevice({
-      target,
-      alias,
-      location,
-      ...rememberedHttpChannel,
-    });
-    setBusy(false);
-    if (result.ok) {
+    try {
+      const result = await addDevice({
+        target,
+        alias,
+        location,
+        ...resolveManualHttpRememberedChannel(target),
+      });
+      if (!result.ok) {
+        setMessage(errorFeedback(result.error));
+        return;
+      }
       setTarget("");
       setAlias("");
       setLocation("");
       setMessage(successFeedback(`Connected ${result.record.target.alias}`));
-    } else {
-      setMessage(errorFeedback(result.error));
+    } catch (error) {
+      setMessage(errorFeedback(toErrorEnvelope(error)));
+    } finally {
+      operation.current = null;
+      setBusy(false);
     }
   }
 
   async function onScanSubmit(event: FormEvent) {
     event.preventDefault();
+    if (operation.current) return;
     if (!browserLanCapability.supported) {
       const nextMessage = browserLanCapabilityFeedback(browserLanCapability, runtimeMode);
       setScanState((current) => ({
@@ -187,41 +196,59 @@ export function useLanConnect({
       }));
       return;
     }
+    operation.current = "scan";
     setScanState({
       status: "scanning",
       cidr: expanded.normalized,
       message: null,
       candidates: [],
     });
-    const candidates = await scanLanHosts(expanded.hosts, records);
-    setScanState({
-      status: "done",
-      cidr: expanded.normalized,
-      message: scanResultFeedback(expanded.normalized, candidates.length),
-      candidates,
-    });
+    try {
+      const candidates = await scanLanHosts(expanded.hosts, records);
+      setScanState({
+        status: "done",
+        cidr: expanded.normalized,
+        message: scanResultFeedback(expanded.normalized, candidates.length),
+        candidates,
+      });
+    } catch (error) {
+      setScanState({
+        status: "done",
+        cidr: expanded.normalized,
+        candidates: [],
+        message: errorFeedback(toErrorEnvelope(error)),
+      });
+    } finally {
+      operation.current = null;
+    }
   }
 
   async function onScanCandidateAdd(candidate: ScanCandidate) {
+    if (operation.current) return;
+    operation.current = "add";
     setBusy(true);
-    setMessage(null);
-    const result = await addDevice({
-      target: candidate.fallbackBaseUrl ?? candidate.baseUrl,
-      alias: candidate.existingRecord?.target.alias ?? candidate.alias,
-      location: candidate.existingRecord?.target.location ?? location,
-      rememberedHttpBaseUrl: candidate.mdnsBaseUrl,
-      rememberedHttpMdnsHost: candidate.mdnsHost ?? undefined,
-      rememberedHttpFallbackBaseUrl: candidate.fallbackBaseUrl ?? undefined,
-    });
-    setBusy(false);
-    if (result.ok) {
-      setMessage(successFeedback(`Connected ${result.record.target.alias}`));
-      navigate(deviceHref(result.record.target.deviceId, "settings"));
-      return;
+    setScanState((current) => ({ ...current, message: null }));
+    try {
+      const result = await addDevice({
+        target: candidate.fallbackBaseUrl ?? candidate.baseUrl,
+        expectedDeviceId: candidate.deviceId,
+        alias: candidate.existingRecord?.target.alias ?? candidate.alias,
+        location: candidate.existingRecord?.target.location ?? location,
+        rememberedHttpBaseUrl: candidate.mdnsBaseUrl,
+        rememberedHttpMdnsHost: candidate.mdnsHost ?? undefined,
+        rememberedHttpFallbackBaseUrl: candidate.fallbackBaseUrl ?? undefined,
+      });
+      if (result.ok) {
+        navigate(deviceHref(result.record.target.deviceId, "settings"));
+        return;
+      }
+      setScanState((current) => ({ ...current, message: errorFeedback(result.error) }));
+    } catch (error) {
+      setScanState((current) => ({ ...current, message: errorFeedback(toErrorEnvelope(error)) }));
+    } finally {
+      operation.current = null;
+      setBusy(false);
     }
-    // The scan panel owns the result row; the connect form is not rendered
-    // there, so its message would be invisible.
-    setScanState((current) => ({ ...current, message: errorFeedback(result.error) }));
   }
 
   return {
@@ -278,6 +305,10 @@ export function LanConnectPanel({
           {showLanFallback ? "fallback" : "standby"}
         </span>
       </header>
+      {message?.tone === "error" ? (
+        <ConnectionCallout id="lan-connect-message" message={message.message} />
+      ) : null}
+      {message?.tone === "success" ? <FeedbackMessage feedback={message} /> : null}
       {showLanFallback ? (
         <>
           <form className="connect-form compact" onSubmit={onSubmit} autoComplete="off">
@@ -324,13 +355,14 @@ export function LanConnectPanel({
               <button
                 className="primary-button"
                 type="submit"
-                disabled={busy || (publicStaticBuild && !browserLanCapability.supported)}
+                disabled={
+                  busy ||
+                  model.scanState.status === "scanning" ||
+                  (publicStaticBuild && !browserLanCapability.supported)
+                }
               >
                 <ButtonLabel busy={busy} busyText="Connecting" text="Add LAN" />
               </button>
-              {message?.tone === "error" ? (
-                <ConnectionCallout id="lan-connect-message" message={message.message} />
-              ) : null}
               {demoMode ? (
                 <button className="secondary-button" type="button" onClick={resetDemo}>
                   Reset demo fleet
@@ -338,7 +370,6 @@ export function LanConnectPanel({
               ) : null}
             </div>
           </form>
-          {message?.tone === "success" ? <FeedbackMessage feedback={message} /> : null}
           {!browserLanCapability.supported && publicStaticBuild ? (
             <ConnectionCallout
               id="lan-capability-message"
@@ -352,6 +383,7 @@ export function LanConnectPanel({
           <span>devd handles LAN discovery; manual entry stays disabled.</span>
         </div>
       )}
+      {!showLanFallback && message ? <FeedbackMessage feedback={message} /> : null}
     </section>
   );
 }
@@ -390,7 +422,7 @@ export function LanScanPanel({
         </label>
         <ScanActionRow
           busy={scanState.status === "scanning"}
-          disabled={scanState.status === "scanning" || !browserLanCapability.supported}
+          disabled={busy || scanState.status === "scanning" || !browserLanCapability.supported}
           buttonText="Scan LAN"
           busyText="Scanning"
           successFeedback={scanState.message?.tone === "success" ? scanState.message : null}

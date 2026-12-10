@@ -10,7 +10,11 @@ import { PageLayout } from "../shared/page-layout";
 import { envDevdTarget, envRuntimeMode } from "../shared/runtime";
 import type { FleetDiscoveryStatus, SharedDevdDiscovery, UiFeedback } from "../shared/types";
 import { ConnectPageHeading } from "./connect-bits";
-import { DevdDiscoveryPanel, type DevdMessaging } from "./connect-devd-panel";
+import {
+  DevdDiscoveryPanel,
+  type DevdFirmwareOverride,
+  type DevdMessaging,
+} from "./connect-devd-panel";
 import { LanConnectPanel, LanScanPanel, useLanConnect } from "./connect-lan-panel";
 import {
   type BrowserLanCapability,
@@ -208,7 +212,7 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
   const [devdFirmwareOverrideMessage, setDevdFirmwareOverrideMessage] = useState<UiFeedback | null>(
     null,
   );
-  const [devdFirmwareOverrideDeviceId, setDevdFirmwareOverrideDeviceId] = useState<string | null>(
+  const [devdFirmwareOverride, setDevdFirmwareOverride] = useState<DevdFirmwareOverride | null>(
     null,
   );
   const refreshDevdDiscovery = useCallback(
@@ -216,14 +220,12 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
       if (options.clearMessage) {
         setDevdMessage(null);
         setDevdFirmwareOverrideMessage(null);
-        setDevdFirmwareOverrideDeviceId(null);
+        setDevdFirmwareOverride(null);
       }
       if (!sharedDevdDiscovery) return;
-      try {
-        await sharedDevdDiscovery.refresh();
-      } catch (error) {
-        setDevdMessage(errorFeedback(toErrorEnvelope(error)));
-      }
+      const result = await sharedDevdDiscovery.refresh();
+      if (!result.ok && options.clearMessage)
+        setDevdMessage(errorFeedback(toErrorEnvelope(result.error)));
     },
     [sharedDevdDiscovery],
   );
@@ -233,8 +235,8 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
     setDevdMessage,
     devdFirmwareOverrideMessage,
     setDevdFirmwareOverrideMessage,
-    devdFirmwareOverrideDeviceId,
-    setDevdFirmwareOverrideDeviceId,
+    devdFirmwareOverride,
+    setDevdFirmwareOverride,
     visibleDevdMessage,
     refreshDevdDiscovery,
   };

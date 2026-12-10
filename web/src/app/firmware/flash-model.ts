@@ -1,4 +1,4 @@
-import type { DevdDevice, DeviceRecord, FirmwareArtifact } from "../../api/types";
+import type { DevdDevice, DeviceRecord, FirmwareArtifact, Identity } from "../../api/types";
 import {
   firmwareArtifactHasWebFlashImages,
   type ResolvedFirmwareArtifact,
@@ -32,6 +32,17 @@ export type FlashReadiness = {
 
 export function resolveFlashMethod(record: DeviceRecord): FlashMethod {
   return record.target.transport === "devd" ? "devd" : "web_serial";
+}
+
+export function artifactMatchesOutputProfile(
+  artifact: FirmwareArtifact,
+  identity: Identity | null,
+): boolean {
+  const profile = identity?.hardware_capabilities?.output_profile;
+  if (artifact.features.includes("main-vout-19v")) {
+    return profile === "19v" && !artifact.features.includes("main-vout-12v");
+  }
+  return profile === "12v";
 }
 
 export function emptyFlashProgress(): FlashUiProgress {
@@ -100,6 +111,8 @@ export function resolveFlashReadiness(input: {
   const webSerialReady =
     input.method === "web_serial" &&
     webSerialAvailable &&
+    input.record.serial?.source === "web_serial" &&
+    input.record.serial.connected &&
     Boolean(input.selectedArtifact && firmwareArtifactHasWebFlashImages(input.selectedArtifact));
   const devdArtifactLocal = input.selectedEntry?.source !== "github_release";
   const devdReady =
@@ -107,10 +120,15 @@ export function resolveFlashReadiness(input: {
     devdArtifactLocal &&
     input.record.target.transport === "devd" &&
     Boolean(input.currentDevdDevice?.binding && input.currentDevdDevice.connection === "connected");
+  const compatible = Boolean(
+    input.selectedArtifact &&
+      artifactMatchesOutputProfile(input.selectedArtifact, input.record.identity),
+  );
   const canFlash =
+    Boolean(input.selectedArtifact) &&
     input.confirmed &&
     input.flashState !== "running" &&
-    (input.record.target.mock || webSerialReady || devdReady);
+    (input.record.target.mock || (compatible && (webSerialReady || devdReady)));
   const disableReason = flashDisableReason({
     method: input.method,
     selectedArtifact: input.selectedArtifact,
@@ -121,6 +139,7 @@ export function resolveFlashReadiness(input: {
     confirmed: input.confirmed,
     flashState: input.flashState,
     record: input.record,
+    compatible,
   });
   return {
     webSerialAvailable,
@@ -142,16 +161,21 @@ function flashDisableReason(input: {
   confirmed: boolean;
   flashState: FlashRunState;
   record: DeviceRecord;
+  compatible: boolean;
 }): string | null {
   if (!input.selectedArtifact) return "Choose a firmware version from the list.";
   if (!input.confirmed) return "Confirm this device and firmware to enable flashing.";
   if (input.flashState === "running")
     return "Flash is running. Keep this tab open; controls and drawer close are locked until it finishes.";
+  if (input.record.target.mock) return null;
+  if (!input.compatible)
+    return "The firmware output profile does not match the connected device, or the device profile is unavailable.";
   if (input.method === "web_serial") {
     if (!input.webSerialAvailable)
       return "Use Chrome or Edge with Web Serial, or reconnect through devd.";
     if (!firmwareArtifactHasWebFlashImages(input.selectedArtifact))
       return "Choose a Web-flash image artifact, or connect through devd to flash an ELF.";
+    if (!input.webSerialReady) return "Connect this device over Web Serial before flashing.";
     return null;
   }
   if (input.record.target.transport !== "devd")

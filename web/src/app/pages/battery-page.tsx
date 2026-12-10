@@ -23,6 +23,9 @@ import type {
 import {
   devdBaseUrlForRecord,
   devdDeviceIdForRecord,
+  isDevdWriteAvailable,
+  rememberedHttpBaseUrl,
+  withRememberedHttpFallback,
 } from "../../device-registry/registry-channels";
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
@@ -121,31 +124,32 @@ function BatteryHero({ battery }: { battery: UpsStatus["battery"] | undefined })
       <div className="battery-readiness">
         <span className="battery-eyebrow">Readiness</span>
         <div className="battery-chip-row">
-          {battery ? (
-            <>
-              <span className={`battery-chip tone-${battery.no_battery ? "critical" : "ok"}`}>
-                {battery.no_battery ? "No pack detected" : "Pack detected"}
-              </span>
-              <span
-                className={`battery-chip tone-${battery.discharge_ready === false ? "warning" : "ok"}`}
-              >
-                {battery.discharge_ready === false ? "Discharge blocked" : "Discharge ready"}
-              </span>
-              <span
-                className={`battery-chip tone-${battery.recovery_pending ? "warning" : "neutral"}`}
-              >
-                {battery.recovery_pending ? "Recovery pending" : "No recovery pending"}
-              </span>
-            </>
-          ) : (
-            <span className="battery-chip tone-neutral">No battery telemetry</span>
-          )}
+          <BatteryReadiness battery={battery} />
         </div>
         <p className="battery-last-result">
-          Last BMS result <b>{battery?.last_result ?? "none"}</b>
+          Last BMS result <b>{battery ? (battery.last_result ?? "none") : "—"}</b>
         </p>
       </div>
     </section>
+  );
+}
+
+function BatteryReadiness({ battery }: { battery: UpsStatus["battery"] | undefined }) {
+  if (!battery) return <span className="battery-chip tone-neutral">No battery telemetry</span>;
+  const blocked = battery.no_battery || battery.discharge_ready === false;
+  const ready = !blocked && battery.discharge_ready === true;
+  return (
+    <>
+      <span className={`battery-chip tone-${battery.no_battery ? "critical" : "ok"}`}>
+        {battery.no_battery ? "No pack detected" : "Pack detected"}
+      </span>
+      <span className={`battery-chip tone-${blocked ? "warning" : ready ? "ok" : "neutral"}`}>
+        {blocked ? "Discharge blocked" : ready ? "Discharge ready" : "Readiness unknown"}
+      </span>
+      <span className={`battery-chip tone-${battery.recovery_pending ? "warning" : "neutral"}`}>
+        {battery.recovery_pending ? "Recovery pending" : "No recovery pending"}
+      </span>
+    </>
   );
 }
 
@@ -166,6 +170,9 @@ function CellBalancePanel({
   const scaleSpan = scaleHigh - scaleLow;
   const baselinePct = min !== null ? Math.max(4, ((min - scaleLow) / scaleSpan) * 100) : 0;
   const balancingActive = battery?.balance_active === true;
+  const hasTemperatures = battery?.cell_temp_c?.some(
+    (temperature) => typeof temperature === "number",
+  );
   const overPctFor = (value: number | null) =>
     value === null || min === null ? 0 : Math.max(0, ((value - min) / scaleSpan) * 100);
   return (
@@ -179,7 +186,7 @@ function CellBalancePanel({
           Δ {formatMillivolts(model.deltaMv)}
         </span>
       </header>
-      {numeric.length > 0 ? (
+      {numeric.length > 0 || hasTemperatures ? (
         <>
           <div className="battery-cell-chart">
             {model.cells.map((cell, index) => (
@@ -189,15 +196,25 @@ function CellBalancePanel({
                 key={index}
               >
                 <span className="battery-cell-name">C{index + 1}</span>
-                <span className="battery-cell-track-wrap">
+                <span
+                  className="battery-cell-track-wrap"
+                  role="img"
+                  aria-label={
+                    cell.isBalancing && balancingActive
+                      ? `C${index + 1} balancing`
+                      : `C${index + 1} not balancing`
+                  }
+                >
                   <span className="battery-cell-track">
-                    <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
+                    {cell.value !== null ? (
+                      <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
+                    ) : null}
                     <span
                       className={`battery-cell-over tone-${cellOverTone(cell.isBalancing, balancingActive)}`}
                       style={{ width: `${overPctFor(cell.value)}%` }}
                     />
                   </span>
-                  {cell.isBalancing && balancingActive ? (
+                  {cell.value !== null && cell.isBalancing && balancingActive ? (
                     <span
                       className={`battery-cell-spark phase-${index % 4}`}
                       style={{ left: `${baselinePct + overPctFor(cell.value)}%` }}
@@ -242,7 +259,11 @@ function CellBalancePanel({
             <span>{model.balanceLabel}</span>
             <span>Start Δ {formatMillivolts(model.startDeltaMv)}</span>
             <span className={battery?.balance_cfg_match === false ? "is-warning" : ""}>
-              {battery?.balance_cfg_match === false ? "Config mismatch" : "Config matches"}
+              {battery?.balance_cfg_match === false
+                ? "Config mismatch"
+                : battery?.balance_cfg_match === true
+                  ? "Config matches"
+                  : "Config unverified"}
             </span>
             {typeof battery?.balance_cell === "number" ? (
               <span>Bleeding C{battery.balance_cell}</span>
@@ -385,8 +406,8 @@ function PrechargeSection({ precharge }: { precharge: UvPrechargeState }) {
       ) : (
         <p className="battery-precharge-idle">
           {precharge.canRead
-            ? "Armed automatically when the BMS reports cell undervoltage; no request is pending."
-            : "Use the CLI or a devd connection to inspect the precharge policy."}
+            ? "Precharge policy unavailable. Request status could not be verified."
+            : "Connect to a device with precharge diagnostics to inspect the policy."}
         </p>
       )}
       {precharge.canRequest ? (
@@ -468,10 +489,19 @@ function useUvPrecharge(
       : record.serial?.source === "web_serial"
         ? "serial"
         : "http");
-  const baseUrl = devdBaseUrlForRecord(record) || record.target.baseUrl || "";
-  const deviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
-  const canReadPrecharge = baseUrl.length > 0 && (transport === "devd" || transport === "http");
-  const canRequestPrecharge = canReadPrecharge && battery?.issue_detail === "cell_undervoltage";
+  const baseUrl =
+    transport === "devd"
+      ? devdBaseUrlForRecord(record)
+      : transport === "http"
+        ? rememberedHttpBaseUrl(record)
+        : null;
+  const deviceId = transport === "devd" ? devdDeviceIdForRecord(record) : null;
+  const canReadPrecharge = baseUrl !== null && (transport === "http" || deviceId !== null);
+  const canRequestPrecharge =
+    canReadPrecharge &&
+    record.connectionState === "online" &&
+    (transport !== "devd" || isDevdWriteAvailable(record)) &&
+    battery?.issue_detail === "cell_undervoltage";
   const [policy, setPolicy] = useState<UvPrechargePolicy | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -479,17 +509,17 @@ function useUvPrecharge(
   const [error, setError] = useState<string | null>(null);
 
   const refreshPrechargePolicy = useCallback(async () => {
-    if (!canReadPrecharge) return;
+    if (!canReadPrecharge || baseUrl === null) return;
     try {
       const next =
-        transport === "devd"
+        deviceId !== null
           ? await getDevdUvPrechargePolicy(baseUrl, deviceId)
           : await getDirectUvPrechargePolicy(baseUrl);
-      if (next) setPolicy(next);
+      setPolicy(next);
     } catch {
-      // The status stream remains authoritative; a diag read failure is non-fatal.
+      setPolicy(null);
     }
-  }, [baseUrl, canReadPrecharge, deviceId, transport]);
+  }, [baseUrl, canReadPrecharge, deviceId]);
 
   useEffect(() => {
     void refreshPrechargePolicy();
@@ -509,15 +539,19 @@ function useUvPrecharge(
   }, [prechargeActive, refreshPrechargePolicy]);
 
   const start = async () => {
-    if (!canRequestPrecharge) return;
+    if (!canRequestPrecharge || baseUrl === null) return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const response =
-        transport === "devd"
+        deviceId !== null
           ? await requestDevdBmsLowVoltagePrecharge(baseUrl, deviceId)
-          : await requestDirectBmsLowVoltagePrecharge(baseUrl);
+          : (
+              await withRememberedHttpFallback(record, requestDirectBmsLowVoltagePrecharge, {
+                allowFallback: false,
+              })
+            ).value;
       setPolicy(uvPrechargePolicyFromResponse(response));
       setMessage(uvPrechargeResponseText(response));
       setConfirming(false);
@@ -675,22 +709,22 @@ function formatCapacity(
   remainingMah: number | null | undefined,
   fullMah: number | null | undefined,
 ): string {
-  if (typeof remainingMah === "number" && typeof fullMah === "number") {
-    return `${remainingMah} / ${fullMah} mAh`;
-  }
-  const single = remainingMah ?? fullMah;
-  return typeof single === "number" ? `${single} mAh` : "--";
+  return formatRemainingPair(remainingMah, fullMah, "mAh");
 }
 
 function formatEnergy(
   remainingMwh: number | null | undefined,
   fullMwh: number | null | undefined,
 ): string {
-  if (typeof remainingMwh === "number" && typeof fullMwh === "number") {
-    return `${remainingMwh} / ${fullMwh} mWh`;
-  }
-  const single = remainingMwh ?? fullMwh;
-  return typeof single === "number" ? `${single} mWh` : "--";
+  return formatRemainingPair(remainingMwh, fullMwh, "mWh");
+}
+
+function formatRemainingPair(
+  remaining: number | null | undefined,
+  full: number | null | undefined,
+  unit: string,
+) {
+  return remaining == null && full == null ? "--" : `${remaining ?? "—"} / ${full ?? "—"} ${unit}`;
 }
 
 function batteryStateTone(state: string | undefined): string {

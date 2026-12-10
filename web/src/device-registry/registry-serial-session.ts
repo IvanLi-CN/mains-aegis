@@ -16,7 +16,7 @@ export function handleSerialFrame(
   deviceId: string | null,
 ): void {
   if (frame.type === "status") {
-    updateSerialStatus(core, frame, deviceId);
+    appendSerialStatusToSession(core, frame.status, deviceId);
     return;
   }
   if (frame.type === "log") {
@@ -42,28 +42,6 @@ export function findSessionDeviceId(
     if (candidate === session) return deviceId;
   }
   return null;
-}
-
-function updateSerialStatus(
-  core: DeviceRegistryCore,
-  frame: SerialStatusFrame,
-  deviceId: string | null,
-): void {
-  if (!deviceId) return;
-  core.setRecords((current) =>
-    current.map((record) =>
-      record.target.deviceId === deviceId && record.serial?.connected
-        ? {
-            ...record,
-            status: frame.status,
-            connectionState: "online",
-            streamState: "streaming",
-            ...liveStatusErrorState(record),
-            lastUpdated: new Date().toISOString(),
-          }
-        : record,
-    ),
-  );
 }
 
 export function appendSerialLogToSession(
@@ -103,7 +81,7 @@ export function appendSerialStatusToSession(
   status: SerialStatusFrame["status"],
   deviceId: string | null,
 ): void {
-  if (!deviceId) return;
+  if (!deviceId || (status.device_id && status.device_id !== deviceId)) return;
   core.setRecords((current) =>
     current.map((record) =>
       record.target.deviceId === deviceId && record.serial?.connected

@@ -152,7 +152,6 @@ async function refreshSerialDevice(
                 details: null,
               },
               serial: record.serial ? { ...record.serial, connected: false } : record.serial,
-              lastUpdated: new Date().toISOString(),
             }
           : record,
       ),
@@ -358,7 +357,6 @@ function applyHttpRefreshFailure(
             error: envelope,
             errorSource: "transport",
             commandError: record.commandError,
-            lastUpdated: new Date().toISOString(),
           }
         : record,
     ),
@@ -402,7 +400,6 @@ function applySerialReadError(
                     connected: record.serial.connected,
                   }
                 : record.serial,
-            lastUpdated: new Date().toISOString(),
           }
         : record,
     ),
@@ -587,7 +584,6 @@ export function useDeviceReadFences(core: DeviceRegistryCore): ReadFences {
                         : {}),
                     }
                   : record.serial,
-                lastUpdated: new Date().toISOString(),
               }
             : record,
         ),

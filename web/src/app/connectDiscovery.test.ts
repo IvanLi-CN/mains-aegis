@@ -249,6 +249,24 @@ describe("buildFleetEntries", () => {
     expect(entries[0]?.record.target.rememberedChannels?.devd).toBeUndefined();
   });
 
+  test("routes to live LAN when USB is disconnected without forgetting the USB preference", () => {
+    const id = "mains-aegis-a1b2c3";
+    const saved = savedRecord(id);
+    saved.target.preferredTransport = "devd";
+    const usb = { ...usbPendingDevice(id), connection: "disconnected" as const };
+    const lan = lanDevice(id);
+    for (const devices of [
+      [usb, lan],
+      [lan, usb],
+    ]) {
+      const [entry] = buildFleetEntries([saved], devices, "same-origin");
+      expect(entry.record).toMatchObject({
+        connectionState: "online",
+        target: { transport: "http", preferredTransport: "devd", baseUrl: "http://192.168.31.42" },
+      });
+    }
+  });
+
   test("refreshes confirmed companion fallback IP from current LAN discovery", () => {
     const entries = buildFleetEntries(
       [savedRecord("mains-aegis-a1b2c3")],
@@ -425,10 +443,14 @@ describe("resolveSelectedRecord", () => {
     const hydratedRegistry = {
       ...registryShell,
       status: fleetRecord.status,
+      runtimeId: "verified-runtime",
     };
     expect(
       resolveSelectedRecord("mains-aegis-a1b2c3", [hydratedRegistry], fleetEntries, false),
-    ).toBe(fleetRecord);
+    ).toBe(hydratedRegistry);
+    expect(resolveSelectedRecord("mains-aegis-a1b2c3", [hydratedRegistry], [], false)).toBe(
+      hydratedRegistry,
+    );
   });
 
   test("preserves a temporary registry transport failure over an online discovery snapshot", () => {
@@ -447,7 +469,7 @@ describe("resolveSelectedRecord", () => {
         [registryFailure],
         [{ key: "mains-aegis-a1b2c3", record: defined(fleetRecord, "fleet record"), saved: false }],
       ),
-    ).toBe(fleetRecord);
+    ).toBe(registryFailure);
   });
 
   test("keeps an online temporary action failure attached to the current discovery record", () => {

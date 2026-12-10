@@ -90,7 +90,9 @@ export const HostedDevdDiscovery: Story = {
     await expect(await canvas.findByText("mains-aegis-devd-service")).toBeInTheDocument();
     await expect(await canvas.findByText("mock:lab-standby")).toBeInTheDocument();
     await expect(await canvas.findByRole("button", { name: "Add WiFi" })).toBeInTheDocument();
-    await expect(await canvas.findByText("Mock")).toBeInTheDocument();
+    const pending = (await canvas.findByText("Pending USB CDC")).closest("article");
+    if (!pending) throw new Error("Missing USB discovery card");
+    await expect(within(pending).getByText("devd", { exact: true })).toBeInTheDocument();
     await expect(canvas.queryByText("Discovery source")).not.toBeInTheDocument();
     await expect(canvas.queryByLabelText("devd URL")).not.toBeInTheDocument();
     await expect(canvas.queryByLabelText("Target")).not.toBeInTheDocument();
@@ -186,7 +188,9 @@ export const MergedMultiChannelDevice: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("mains-aegis-a1b2c3")).toBeInTheDocument();
-    await expect(canvas.getByText("USB connected / WiFi connected")).toBeInTheDocument();
+    await expect(
+      canvas.getByText(/^(devd connected \/ WiFi connected|WiFi connected \/ devd connected)$/),
+    ).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Bind USB" })).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Add WiFi" })).toBeInTheDocument();
   },
@@ -221,7 +225,7 @@ export const RememberedChannelSwitch: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("button", { name: /^Open .* page$/ })).toBeInTheDocument();
     await expect(await canvas.findByRole("button", { name: "Use WiFi" })).toBeInTheDocument();
-    await expect(await canvas.findByRole("button", { name: "Use USB" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("button", { name: "Use devd USB" })).toBeInTheDocument();
   },
 };
 

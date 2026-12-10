@@ -28,6 +28,7 @@ export function useRegistryState(initialDemoSeed?: DemoSeed): RegistryState {
   const [records, setRecords] = useState<DeviceRecord[]>(() => loadInitialRecords(seedRef.current));
   const recordsRef = useRef(records);
   recordsRef.current = records;
+  const lifecycleGeneration = useRef(0);
   const streams = useRef(new Map<string, StatusStream>());
   const streamBaseUrls = useRef(new Map<string, string>());
   const devdStreams = useRef(new Map<string, DevdSerialEventStream>());
@@ -42,6 +43,7 @@ export function useRegistryState(initialDemoSeed?: DemoSeed): RegistryState {
 
   const core = useMemo<DeviceRegistryCore>(
     () => ({
+      lifecycleGeneration,
       recordsRef,
       setRecords,
       streams,

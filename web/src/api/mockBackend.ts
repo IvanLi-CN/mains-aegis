@@ -7,6 +7,7 @@ import {
   resolvePreTpsVinMv,
 } from "./runtimeModeProfiles";
 import type {
+  ActiveAlert,
   ActiveAlertsSnapshot,
   AdvancedPowerSettings,
   ChargeCapabilities,
@@ -145,12 +146,17 @@ function handleMockSettings(context: MockDevdContext) {
   return mockSettingsForBaseUrl(context.baseUrl);
 }
 
-function handleMockAlerts(context: MockDevdContext) {
-  return mockAlerts(context.baseUrl);
+function mockAlertScope(context: MockDevdContext, path: string): string {
+  const id = /^\/api\/v1\/devices\/([^/]+)\/alerts/.exec(path)?.[1];
+  return id ? `${context.baseUrl}/devices/${id}` : context.baseUrl;
+}
+
+function handleMockAlerts(context: MockDevdContext, request: MockDevdRequest) {
+  return mockAlerts(mockAlertScope(context, request.path));
 }
 
 function handleMockAlertMute(context: MockDevdContext, request: MockDevdRequest) {
-  return muteMockAlert(context.baseUrl, request.path, request.body);
+  return muteMockAlert(mockAlertScope(context, request.path), request.path, request.body);
 }
 
 const MOCK_DEVD_ROUTES: MockDevdRoute[] = [
@@ -226,7 +232,7 @@ const MOCK_DEVD_ROUTES: MockDevdRoute[] = [
     handle: () => mockDiagSnapshotPayload(),
   },
   {
-    matches: (path) => path === "/api/v1/serial/session",
+    matches: (path) => path.split("?", 1)[0] === "/api/v1/serial/session",
     handle: (context) => mockSerialSession(context.baseUrl),
   },
   {
@@ -1039,24 +1045,37 @@ function resetMockAdvancedPower(baseUrl: string) {
 function mockAlerts(baseUrl: string): ActiveAlertsSnapshot {
   const current = mockAlertsByBaseUrl.get(baseUrl);
   if (current) return structuredClone(current);
-  const initial: ActiveAlertsSnapshot = {
-    alerts: [
-      {
-        alert_id: "mains_absent_dc",
-        instance_id: 1,
-        severity: "warning",
-        sound_state: "audible",
-      },
-      {
-        alert_id: "module_fault",
-        instance_id: 2,
-        severity: "critical",
-        sound_state: "system_silent",
-      },
-    ],
-  };
+  const initial = { alerts: initialMockAlerts(baseUrl) };
   mockAlertsByBaseUrl.set(baseUrl, initial);
   return structuredClone(initial);
+}
+
+function initialMockAlerts(baseUrl: string): ActiveAlert[] {
+  const mains: ActiveAlert = {
+    alert_id: "mains_absent_dc",
+    instance_id: 1,
+    severity: "warning",
+    sound_state: "audible",
+  };
+  const fault: ActiveAlert = {
+    alert_id: "module_fault",
+    instance_id: 2,
+    severity: "critical",
+    sound_state: "system_silent",
+  };
+  // The NAS and bridge fixtures exercise active/silenced alerts independently
+  // of the status endpoint. Normal demo devices derive alerts from their mode.
+  if (
+    baseUrl === "mock:lab-assist" ||
+    baseUrl === "mock:alerts-test" ||
+    baseUrl.startsWith("mock:usb") ||
+    baseUrl.startsWith("mock:devd")
+  )
+    return [mains, fault];
+  const status = getMockStatus(baseUrl);
+  if (status.mode === "fault") return [fault];
+  if (!status.input.mains_present) return [mains];
+  return [];
 }
 
 function muteMockAlert(baseUrl: string, path: string, body: unknown): unknown {

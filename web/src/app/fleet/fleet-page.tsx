@@ -1,11 +1,12 @@
 import { AlertTriangle, Loader2, Search, Server } from "lucide-react";
 import { Fragment, useState } from "react";
+import type { ActiveAlertsSnapshot } from "../../api/types";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { formatPercent, timeAgo } from "../../utils/format";
 import { deviceSeverity, modeLabel, type Severity, severityRank } from "../../utils/severity";
 import { activeRecordTransport, channelBadgeLabel } from "../shared/channels";
 import { PageLayout } from "../shared/page-layout";
-import { deviceHref, navigate, withBasePath } from "../shared/route";
+import { deviceHref, navigate, navigateAnchor, navigationHref } from "../shared/route";
 import { streamPresentation } from "../shared/stream";
 import {
   attentionSummary,
@@ -19,9 +20,11 @@ import type { FleetDeviceEntry, SharedDevdDiscovery } from "../shared/types";
 export function FleetPage({
   entries,
   discovery,
+  activeAlertsByDevice,
 }: {
   entries: FleetDeviceEntry[];
   discovery: SharedDevdDiscovery;
+  activeAlertsByDevice: Record<string, ActiveAlertsSnapshot>;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Severity | "all">("all");
@@ -30,18 +33,20 @@ export function FleetPage({
   const showRefreshingHint =
     discovery.isRefreshing && entries.length > 0 && discovery.devdTarget !== null;
   const devdUnavailable = discovery.status === "unavailable";
+  const entrySeverity = (entry: FleetDeviceEntry) =>
+    deviceSeverity(entry.record, activeAlertsByDevice[entry.record.target.deviceId]);
   const filtered = entries
     .filter((entry) => {
       const record = entry.record;
       const haystack =
         `${record.target.alias} ${record.target.location} ${record.identity?.hostname ?? record.target.deviceId}`.toLowerCase();
       const matchesQuery = haystack.includes(query.toLowerCase());
-      const matchesFilter = filter === "all" || deviceSeverity(record) === filter;
+      const matchesFilter = filter === "all" || entrySeverity(entry) === filter;
       return matchesQuery && matchesFilter;
     })
     .sort(
       (left, right) =>
-        severityRank(deviceSeverity(left.record)) - severityRank(deviceSeverity(right.record)) ||
+        severityRank(entrySeverity(left)) - severityRank(entrySeverity(right)) ||
         left.record.target.alias.localeCompare(right.record.target.alias),
     );
 
@@ -97,7 +102,11 @@ export function FleetPage({
         ) : filtered.length > 0 ? (
           <ul className="fleet-grid">
             {filtered.map((entry) => (
-              <FleetCard key={entry.key} entry={entry} />
+              <FleetCard
+                key={entry.key}
+                entry={entry}
+                alerts={activeAlertsByDevice[entry.record.target.deviceId]}
+              />
             ))}
           </ul>
         ) : (
@@ -171,9 +180,15 @@ export function FleetEmptyState({
   );
 }
 
-export function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
+export function FleetCard({
+  entry,
+  alerts,
+}: {
+  entry: FleetDeviceEntry;
+  alerts?: ActiveAlertsSnapshot;
+}) {
   const { record, saved } = entry;
-  const severity = deviceSeverity(record);
+  const severity = deviceSeverity(record, alerts);
   const status = record.status;
   const stream = streamPresentation(record);
   const channel = activeRecordTransport(record);
@@ -194,14 +209,7 @@ export function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
           <span className={`status-dot ${record.connectionState}`} aria-hidden="true" />
           <div className="fleet-card-identity">
             <h2 className="fleet-card-alias">
-              <a
-                href={withBasePath(href)}
-                onClick={(event) => {
-                  event.preventDefault();
-                  navigate(href);
-                }}
-                aria-label={`Open ${record.target.alias}`}
-              >
+              <a href={navigationHref(href)} onClick={(event) => navigateAnchor(event, href)}>
                 {record.target.alias}
               </a>
             </h2>
@@ -230,7 +238,7 @@ export function FleetCard({ entry }: { entry: FleetDeviceEntry }) {
               ["Source", powerSourceLabel(record)],
               ["Load", loadSummary(record)],
               ["Battery", batterySummary(record)],
-              ["Attention", attentionSummary(record)],
+              ["Attention", attentionSummary(record, alerts)],
               ["Connection", connectionSummary(record)],
             ] as const
           ).map(([label, value]) => (

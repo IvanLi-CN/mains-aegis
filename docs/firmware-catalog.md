@@ -78,6 +78,8 @@ builds from the same commit do not mask each other.
 
 `mains-aegis-devd` compares connected device firmware identity with the selected artifact. Only exact `build_id`, build profile, and feature-set matches mark monitor output as `verified`; `git_sha` is provenance only because different profiles/features can share the same commit. All other cases remain `unverified` and must not be treated as a trusted defmt decode.
 
+Web flash also checks the output profile reported by the connected UPS against the build's feature set: `main-vout-19v` selects 19 V; `main-vout-12v` or no selector selects the firmware's 12 V default. Conflicting selectors, unavailable device profile, or a mismatch block flashing. Debug/release/dev is a build profile, not an output-voltage profile.
+
 ## GitHub Release flow
 
 The firmware workflow builds release variants, generates manifests with this same schema, uploads them as workflow artifacts, and publishes the generated catalog plus artifact files to GitHub Releases on `push` to `main`. The Web App consumes catalogs rather than hard-coded artifact URLs.

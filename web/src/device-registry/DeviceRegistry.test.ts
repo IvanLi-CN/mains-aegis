@@ -12,6 +12,7 @@ import {
   sameDeviceRuntime,
   waitForPendingDevdLeaseRelease,
 } from "./DeviceRegistry";
+import { persistedTargetsForRecord } from "./registry-storage";
 
 function defined<T>(value: T | null | undefined, what: string): T {
   if (value == null) throw new Error(`expected ${what}`);
@@ -478,6 +479,25 @@ describe("sameDeviceRuntime", () => {
     error: null,
     lastUpdated: "2026-06-07T00:00:00.000Z",
   };
+
+  test("retains a saved HTTP endpoint when the device is using Web Serial", () => {
+    const http = "http://mains-aegis-a1b2c3.local";
+    const record: DeviceRecord = {
+      ...baseRecord,
+      target: {
+        ...baseRecord.target,
+        baseUrl: "serial:mains-aegis-a1b2c3",
+        transport: "serial",
+        preferredTransport: "serial",
+        rememberedChannels: {
+          http: { baseUrl: http, seenAt: baseRecord.target.addedAt },
+        },
+      },
+    };
+    expect(persistedTargetsForRecord(record)).toEqual([
+      { ...record.target, transport: "http", preferredTransport: "http", baseUrl: http },
+    ]);
+  });
 
   test("rejects a successor record before its stream effect installs", () => {
     expect(

@@ -9,12 +9,7 @@ import {
 } from "react";
 
 import { buildAdvancedPowerDefaults } from "../../api/runtimeModeProfiles";
-import type {
-  AdvancedPowerSettings,
-  DeviceRecord,
-  DeviceSettings,
-  UpsStatus,
-} from "../../api/types";
+import type { AdvancedPowerSettings, DeviceRecord, DeviceSettings } from "../../api/types";
 import type { WifiProvisioningProgress } from "../../device-registry/context";
 import { useDeviceRegistry } from "../../device-registry/context";
 import { activeRecordTransport, deviceSettingsAvailable } from "../shared/channels";
@@ -36,6 +31,7 @@ import { navigate } from "../shared/route";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
 
 type SettingsBusy = "wifi-save" | "wifi-clear" | "advanced-power" | "advanced-power-reset" | null;
+type WifiOutcome = "connected" | "disabled" | "saved" | "cleared" | null;
 
 type SettingsPageModel = {
   ssid: string;
@@ -46,6 +42,7 @@ type SettingsPageModel = {
   setAdvancedPowerDraft: Dispatch<SetStateAction<AdvancedPowerSettings>>;
   message: UiFeedback | null;
   wifiMessage: UiFeedback | null;
+  wifiOutcome: WifiOutcome;
   wifiProgress: WifiProvisioningProgress | null;
   busy: SettingsBusy;
   transportLabel: string;
@@ -66,11 +63,15 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
   const settings = record.settings;
   const [ssid, setSsid] = useState(settings?.wifi.ssid ?? "");
   const [psk, setPsk] = useState("");
-  const [advancedPower, setAdvancedPowerDraft] = useState<AdvancedPowerSettings>(
-    settings?.advanced_power ?? defaultAdvancedPowerSettings(),
-  );
+  const [powerDraft, setPowerDraft] = useState<AdvancedPowerSettings | null>(null);
+  const advancedPower = powerDraft ?? settings?.advanced_power ?? defaultAdvancedPowerSettings();
+  const setAdvancedPowerDraft: SettingsPageModel["setAdvancedPowerDraft"] = (action) =>
+    setPowerDraft((draft) =>
+      typeof action === "function" ? action(draft ?? advancedPower) : action,
+    );
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [wifiMessage, setWifiMessage] = useState<UiFeedback | null>(null);
+  const [wifiOutcome, setWifiOutcome] = useState<WifiOutcome>(null);
   const [wifiProgress, setWifiProgress] = useState<WifiProvisioningProgress | null>(null);
   const [busy, setBusy] = useState<SettingsBusy>(null);
   const activeTransport = activeRecordTransport(record);
@@ -92,10 +93,6 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     .join(" ");
 
   const lastSyncedSsid = useRef<string | null>(null);
-  const lastSyncedAdvancedPower = useRef<string | null>(null);
-  // Polls re-create the settings object even when nothing changed; only
-  // resync a draft when the persisted value actually differs so unsaved
-  // edits survive.
   useEffect(() => {
     if (!settings) return;
     const nextSsid = settings.wifi.ssid ?? "";
@@ -103,34 +100,30 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
       lastSyncedSsid.current = nextSsid;
       if (nextSsid) setSsid(nextSsid);
     }
-    const nextAdvancedPower = JSON.stringify(settings.advanced_power);
-    if (lastSyncedAdvancedPower.current !== nextAdvancedPower) {
-      lastSyncedAdvancedPower.current = nextAdvancedPower;
-      setAdvancedPowerDraft(settings.advanced_power);
-    }
   }, [settings]);
-
-  useEffect(() => {
-    if ((busy !== "wifi-save" && busy !== "wifi-clear") || !record.status?.network) return;
-    setWifiProgress(wifiProgressFromStatusNetwork(record.status.network, busy, ssid));
-  }, [busy, record.status?.network, ssid]);
 
   async function onWifiSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy("wifi-save");
     setMessage(null);
     setWifiMessage(null);
+    setWifiOutcome(null);
     setWifiProgress({
       phase: "saving",
       message: "Writing WiFi credentials to hardware",
     });
-    const result = await sendWifiConfig(record.target.deviceId, { ssid, psk }, setWifiProgress);
+    let connected: string | undefined;
+    const result = await sendWifiConfig(record.target.deviceId, { ssid, psk }, (progress) => {
+      if (progress.phase === "connected") connected = progress.message;
+      setWifiProgress(progress);
+    });
     setBusy(null);
     setPsk("");
     setWifiProgress(null);
+    if (result.ok) setWifiOutcome(connected || result.network?.ipv4 ? "connected" : "saved");
     setWifiMessage(
       result.ok
-        ? successFeedback(result.message ?? `WiFi connected to ${ssid}`)
+        ? successFeedback(result.message ?? connected ?? "WiFi credentials saved")
         : errorFeedback(result.error),
     );
   }
@@ -139,18 +132,29 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     setBusy("wifi-clear");
     setMessage(null);
     setWifiMessage(null);
+    setWifiOutcome(null);
     setWifiProgress({
       phase: "clearing",
       message: "Clearing WiFi credentials from hardware",
     });
-    const result = await clearWifiConfig(record.target.deviceId, setWifiProgress);
+    let disabled = false;
+    const result = await clearWifiConfig(record.target.deviceId, (progress) => {
+      disabled = progress.phase === "disabled";
+      setWifiProgress(progress);
+    });
     setBusy(null);
     setWifiProgress(null);
     if (result.ok) {
       setSsid("");
       setPsk("");
+      setWifiOutcome(disabled || result.network?.state === "disabled" ? "disabled" : "cleared");
       setWifiMessage(
-        successFeedback(result.message ?? "WiFi credentials cleared and WiFi disconnected"),
+        successFeedback(
+          result.message ??
+            (disabled
+              ? "WiFi credentials cleared and WiFi disconnected"
+              : "Device acknowledged clearing WiFi credentials."),
+        ),
       );
     } else {
       setWifiMessage(errorFeedback(result.error));
@@ -162,6 +166,7 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     setBusy("advanced-power");
     setMessage(null);
     const result = await setAdvancedPower(record.target.deviceId, advancedPower);
+    if (result.ok) setPowerDraft(null);
     setBusy(null);
     setMessage(
       result.ok ? successFeedback("Advanced power settings updated") : errorFeedback(result.error),
@@ -172,6 +177,7 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     setBusy("advanced-power-reset");
     setMessage(null);
     const result = await resetAdvancedPower(record.target.deviceId);
+    if (result.ok) setPowerDraft(null);
     setBusy(null);
     setMessage(
       result.ok ? successFeedback("Advanced power settings reset") : errorFeedback(result.error),
@@ -187,6 +193,7 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     setAdvancedPowerDraft,
     message,
     wifiMessage,
+    wifiOutcome,
     wifiProgress,
     busy,
     transportLabel,
@@ -250,6 +257,7 @@ function WifiProvisioningPanel({ model }: { model: SettingsPageModel }) {
     setPsk,
     busy,
     wifiMessage,
+    wifiOutcome,
     wifiProgress,
     transportLabel,
     wifiValidationMessage,
@@ -318,6 +326,7 @@ function WifiProvisioningPanel({ model }: { model: SettingsPageModel }) {
                 id="wifi-provisioning-message"
                 progress={wifiProgress}
                 feedback={wifiMessage}
+                outcome={wifiOutcome}
               />
             ) : null}
           </span>
@@ -526,49 +535,4 @@ function AdvancedPowerField({
       </span>
     </label>
   );
-}
-
-function wifiProgressFromStatusNetwork(
-  network: UpsStatus["network"],
-  busy: "wifi-save" | "wifi-clear",
-  ssid: string,
-): WifiProvisioningProgress {
-  if (busy === "wifi-clear") {
-    return network.state === "disabled"
-      ? {
-          phase: "disabled",
-          message: "WiFi credentials cleared and WiFi disconnected",
-          network,
-        }
-      : {
-          phase: "clearing",
-          message: "Disconnecting WiFi and clearing runtime credentials",
-          network,
-        };
-  }
-  if (network.state === "connected") {
-    return network.ipv4
-      ? {
-          phase: "connected",
-          message: `WiFi connected to ${ssid} at ${network.ipv4}`,
-          network,
-        }
-      : {
-          phase: "ip",
-          message: "WiFi link is up. Waiting for an IP address",
-          network,
-        };
-  }
-  if (network.state === "connecting") {
-    return {
-      phase: "connecting",
-      message: `Connecting to ${ssid} and waiting for an IP address`,
-      network,
-    };
-  }
-  return {
-    phase: "starting",
-    message: "Starting WiFi with the saved credentials",
-    network,
-  };
 }

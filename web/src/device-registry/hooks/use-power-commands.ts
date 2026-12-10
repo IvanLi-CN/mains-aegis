@@ -832,9 +832,14 @@ export function useManualChargeControlCommand(
         );
       if (!record.target.mock)
         return controlManualChargeSerial(deps, deviceId, input, operationToken, successMessage);
-      const detail = await getDeviceChargeControl(record.target.baseUrl, undefined, {
-        expectedDeviceId: record.target.deviceId,
-      });
+      let detail: ChargeControlDetail;
+      try {
+        detail = await setDeviceManualChargeControl(record.target.baseUrl, input, {
+          expectedDeviceId: record.target.deviceId,
+        });
+      } catch (error) {
+        return chargeControlCommandFailure(deps, deviceId, operationToken, toErrorEnvelope(error));
+      }
       if (!currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
       applyManualChargeSuccess(deps, deviceId, detail, successMessage);
       return { ok: true, message: successMessage, detail };

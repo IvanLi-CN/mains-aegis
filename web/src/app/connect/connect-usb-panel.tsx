@@ -1,7 +1,8 @@
 import { Terminal, Usb } from "lucide-react";
 import { useState } from "react";
 
-import { useDeviceRegistry } from "../../device-registry/context";
+import { type FirmwareMismatchConsent, useDeviceRegistry } from "../../device-registry/context";
+import { mismatchConsentFromError } from "../../device-registry/registry-probes";
 import { isWebSerialSupported } from "../../serial/transport";
 import {
   ButtonLabel,
@@ -20,9 +21,10 @@ export function UsbConnectPanel({ demoMode }: { demoMode: boolean }) {
   const [usbLocation, setUsbLocation] = useState("");
   const [usbMessage, setUsbMessage] = useState<UiFeedback | null>(null);
   const [usbBusy, setUsbBusy] = useState(false);
-  const [usbFirmwareOverridePending, setUsbFirmwareOverridePending] = useState(false);
+  const [usbFirmwareOverridePending, setUsbFirmwareOverridePending] =
+    useState<FirmwareMismatchConsent>();
 
-  async function onUsbConnect(ignoreFirmwareMismatch = false) {
+  async function onUsbConnect(ignoreFirmwareMismatch?: FirmwareMismatchConsent) {
     setUsbBusy(true);
     setUsbMessage(null);
     const result = await connectUsbSerialDevice({
@@ -32,13 +34,13 @@ export function UsbConnectPanel({ demoMode }: { demoMode: boolean }) {
     });
     setUsbBusy(false);
     if (result.ok) {
-      setUsbFirmwareOverridePending(false);
+      setUsbFirmwareOverridePending(undefined);
       setUsbAlias("");
       setUsbLocation("");
       setUsbMessage(successFeedback(`USB connected ${result.record.target.alias}`));
       navigate(deviceHref(result.record.target.deviceId, "settings"));
     } else {
-      setUsbFirmwareOverridePending(result.error?.code === "firmware_artifact_mismatch");
+      setUsbFirmwareOverridePending(mismatchConsentFromError(result.error ?? null));
       setUsbMessage(errorFeedback(result.error));
     }
   }
@@ -112,7 +114,7 @@ export function UsbConnectPanel({ demoMode }: { demoMode: boolean }) {
             <button
               className="secondary-button danger-action"
               type="button"
-              onClick={() => void onUsbConnect(true)}
+              onClick={() => void onUsbConnect(usbFirmwareOverridePending)}
               disabled={usbBusy}
             >
               Ignore warning and connect

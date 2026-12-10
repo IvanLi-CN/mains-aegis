@@ -3,13 +3,14 @@ import { Fragment } from "react";
 
 import type { ActiveAlert, ActiveAlertsSnapshot, DeviceRecord, UpsStatus } from "../../api/types";
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
-import { alertCopy } from "../shared/alert-copy";
+import { getAlertCopy } from "../shared/alert-copy";
 import { batteryIssueGuidance } from "../shared/battery-issues";
-import { formatPowerWatts, formatRemainingMinutes } from "../shared/format";
+import { formatPowerWatts, formatRemainingMinutes, outputPowerW10 } from "../shared/format";
 import { hardwareCapabilityHeadline, resolveUpsHardwareCapability } from "../shared/hardware";
 import { overviewInputSourceLabel } from "../shared/overview";
 import { PageLayout } from "../shared/page-layout";
-import { deviceSectionHref, navigate, withBasePath } from "../shared/route";
+import { deviceSectionHref, navigateAnchor, navigationHref } from "../shared/route";
+import { thermalStateTone } from "../shared/thermal";
 import type { ActiveAlertsViewState, OverviewTone } from "../shared/types";
 
 export type OverviewAttentionItem = {
@@ -25,17 +26,14 @@ export function overviewAttentionItems(
   snapshot: ActiveAlertsSnapshot | null,
 ): OverviewAttentionItem[] {
   const items: OverviewAttentionItem[] = [];
-  const alerts = [...(snapshot?.alerts ?? [])].sort(
-    (left, right) =>
-      (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1),
-  );
-  const primary = alerts[0];
+  const alerts = snapshot?.alerts;
+  const primary = alerts?.find((alert) => alert.severity === "critical") ?? alerts?.[0];
   if (primary) {
-    const copy = alertCopy[primary.alert_id];
+    const copy = getAlertCopy(primary);
     items.push({
       key: `alert:${primary.alert_id}:${primary.instance_id}`,
-      title: copy?.title ?? primary.alert_id,
-      detail: primary.summary ?? copy?.summary ?? "",
+      title: copy.title,
+      detail: primary.summary ?? copy.summary,
       href: deviceSectionHref(record, "safety"),
       tone: primary.severity,
     });
@@ -47,32 +45,18 @@ export function overviewAttentionItems(
       key: `issue:${issue}`,
       title: guidance.title,
       detail: guidance.cause,
-      href: `${deviceSectionHref(record, "battery")}#issue-detail`,
+      href: deviceSectionHref(record, "battery"),
       tone: "warning",
     });
   }
   return items;
 }
 
-export function overviewOutputPowerW10(status: UpsStatus | null | undefined): number | null {
-  if (!status) return null;
-  let totalW10 = 0;
-  let seen = false;
-  for (const channel of [status.output.out_a, status.output.out_b]) {
-    if (!channel.enabled) continue;
-    if (typeof channel.vbus_mv !== "number" || typeof channel.iout_ma !== "number") {
-      continue;
-    }
-    totalW10 += Math.round((channel.vbus_mv * Math.abs(channel.iout_ma)) / 100_000);
-    seen = true;
-  }
-  return seen ? totalW10 : null;
-}
-
 export function overviewBackupWord(status: UpsStatus | null | undefined): string {
   if (!status) return "Unknown";
   if (status.battery.no_battery) return "No pack";
   if (status.battery.discharge_ready === false) return "Not ready";
+  if (status.battery.discharge_ready !== true) return "Unknown";
   const soc = status.battery.soc_pct;
   if (typeof soc !== "number") return "Unknown";
   return soc < 25 ? "Low" : "Ready";
@@ -138,8 +122,14 @@ function powerPathInputNode(
     detail: `${formatVoltage(status?.input.input_vbus_mv)} · ${formatCurrent(
       status?.input.input_ibus_ma,
     )}`,
-    state: offline ? "unknown" : mainsPresent === false ? "absent" : "present",
-    tone: offline ? "offline" : mainsPresent === false ? "warning" : "ok",
+    state: offline || mainsPresent === undefined ? "unknown" : mainsPresent ? "present" : "absent",
+    tone: offline
+      ? "offline"
+      : mainsPresent === undefined
+        ? "neutral"
+        : mainsPresent
+          ? "ok"
+          : "warning",
     href: deviceSectionHref(record, "power"),
   };
 }
@@ -171,14 +161,24 @@ function powerPathOutputNode(
       ? "Both live"
       : status?.output.active === "out_a" || status?.output.active === "out_b"
         ? "One live"
-        : "Off";
+        : status?.output.active === "none"
+          ? "Off"
+          : "Unknown";
   return {
     key: "output",
     label: "Load outputs",
     value: outputLive,
-    detail: formatPowerWatts(overviewOutputPowerW10(status)),
-    state: outputLive === "Off" ? "not supplying" : "supplying",
-    tone: status?.output.active === "none" ? "warning" : status?.mode === "backup" ? "info" : "ok",
+    detail: formatPowerWatts(outputPowerW10(status)),
+    state:
+      outputLive === "Unknown" ? "unknown" : outputLive === "Off" ? "not supplying" : "supplying",
+    tone:
+      outputLive === "Unknown"
+        ? "neutral"
+        : outputLive === "Off"
+          ? "warning"
+          : status?.mode === "backup"
+            ? "info"
+            : "ok",
     href: deviceSectionHref(record, "power"),
   };
 }
@@ -261,9 +261,12 @@ function alertsReadoutGroup(
         value: alerts?.error ? "Unavailable" : alerts?.snapshot ? String(alertList.length) : "—",
         tone: alertTone,
       },
-      { label: "Critical", value: String(criticalAlerts) },
-      { label: "Warning", value: String(warningAlerts) },
-      { label: "Sound", value: overviewAlertSoundWord(alertList) },
+      {
+        label: "Critical",
+        value: alerts?.snapshot && !alerts.error ? String(criticalAlerts) : "—",
+      },
+      { label: "Warning", value: alerts?.snapshot && !alerts.error ? String(warningAlerts) : "—" },
+      { label: "Sound", value: alerts?.error ? "—" : overviewAlertSoundWord(alertList) },
     ],
   };
 }
@@ -272,13 +275,12 @@ function thermalReadoutGroup(
   record: DeviceRecord,
   status: UpsStatus | null | undefined,
   thermalMax: number | null,
-  thermalHot: boolean,
-  thermalWarm: boolean,
+  tone: OverviewTone,
 ): OverviewReadoutGroup {
   return {
     key: "thermal",
     title: "Thermal",
-    tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
+    tone,
     href: deviceSectionHref(record, "safety"),
     rows: [
       {
@@ -292,7 +294,7 @@ function thermalReadoutGroup(
       {
         label: "Peak",
         value: formatTemp(thermalMax),
-        tone: thermalHot ? "critical" : thermalWarm ? "warning" : "ok",
+        tone,
       },
     ],
   };
@@ -308,9 +310,17 @@ function overviewReadoutGroups(
   const criticalAlerts = alertList.filter((alert) => alert.severity === "critical").length;
   const warningAlerts = alertList.length - criticalAlerts;
   const thermalMax = maxTemp(status);
-  const thermalHot = status?.thermal.tmp_a_state === "hot" || status?.thermal.tmp_b_state === "hot";
-  const thermalWarm =
-    status?.thermal.tmp_a_state === "warm" || status?.thermal.tmp_b_state === "warm";
+  const thermalTones = [
+    thermalStateTone(status?.thermal?.tmp_a_state),
+    thermalStateTone(status?.thermal?.tmp_b_state),
+  ];
+  const thermalTone = thermalTones.includes("critical")
+    ? "critical"
+    : thermalTones.includes("warning")
+      ? "warning"
+      : thermalMax !== null && thermalTones.every((tone) => tone === "ok")
+        ? "ok"
+        : "neutral";
   const batteryTone: OverviewTone =
     status?.battery.no_battery || status?.battery.discharge_ready === false
       ? "critical"
@@ -329,7 +339,7 @@ function overviewReadoutGroups(
   return [
     batteryReadoutGroup(record, status, soc, batteryTone),
     alertsReadoutGroup(record, alerts, alertList, criticalAlerts, warningAlerts, alertTone),
-    thermalReadoutGroup(record, status, thermalMax, thermalHot, thermalWarm),
+    thermalReadoutGroup(record, status, thermalMax, thermalTone),
   ];
 }
 
@@ -337,13 +347,7 @@ export function OverviewGroupSection({ group }: { group: OverviewReadoutGroup })
   return (
     <section className="overview-group" key={group.key}>
       <h2 className="overview-group-title">
-        <a
-          href={withBasePath(group.href)}
-          onClick={(event) => {
-            event.preventDefault();
-            navigate(group.href);
-          }}
-        >
+        <a href={navigationHref(group.href)} onClick={(event) => navigateAnchor(event, group.href)}>
           {group.title}
         </a>
         <ChevronRight size={14} aria-hidden="true" className="overview-group-chevron" />
@@ -397,11 +401,8 @@ export function DeviceOverviewPage({
             ) : null}
             <a
               className={`power-path-node tone-${node.tone}`}
-              href={withBasePath(node.href)}
-              onClick={(event) => {
-                event.preventDefault();
-                navigate(node.href);
-              }}
+              href={navigationHref(node.href)}
+              onClick={(event) => navigateAnchor(event, node.href)}
             >
               <span className="power-path-label">{node.label}</span>
               <strong className="power-path-value">{node.value}</strong>
@@ -420,11 +421,8 @@ export function DeviceOverviewPage({
               <li key={item.key}>
                 <a
                   className={`attention-row tone-${item.tone}`}
-                  href={withBasePath(item.href)}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    navigate(item.href);
-                  }}
+                  href={navigationHref(item.href)}
+                  onClick={(event) => navigateAnchor(event, item.href)}
                 >
                   <span className="attention-row-mark">
                     <AlertTriangle size={18} aria-hidden="true" />
@@ -456,11 +454,8 @@ export function DeviceOverviewPage({
             return (
               <a
                 key={tool.id}
-                href={withBasePath(href)}
-                onClick={(event) => {
-                  event.preventDefault();
-                  navigate(href);
-                }}
+                href={navigationHref(href)}
+                onClick={(event) => navigateAnchor(event, href)}
               >
                 {tool.label}
               </a>

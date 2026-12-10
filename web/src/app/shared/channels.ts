@@ -122,10 +122,14 @@ export function channelBadgeLabel(transport: DeviceChannelTransport): string {
   return "USB";
 }
 
-export function channelActionLabel(transport: DeviceChannelTransport): string {
+export function channelActionLabel(
+  transport: DeviceChannelTransport,
+  record?: DeviceRecord,
+): string {
   if (transport === "http") return "WiFi";
-  if (transport === "devd") return "USB";
-  return "USB";
+  if (transport === "devd")
+    return record?.target.rememberedChannels?.devd?.transport === "lan" ? "devd LAN" : "devd USB";
+  return "Web Serial";
 }
 
 export function channelDiscoverActionText(transport: DeviceChannelTransport): string {
@@ -136,8 +140,12 @@ export function channelDiscoverBusyText(transport: DeviceChannelTransport): stri
   return transport === "http" ? "Adding" : "Binding";
 }
 
-export function channelUseText(transport: DeviceChannelTransport, active = false): string {
-  return `${active ? "Using" : "Use"} ${channelActionLabel(transport)}`;
+export function channelUseText(
+  transport: DeviceChannelTransport,
+  active = false,
+  record?: DeviceRecord,
+): string {
+  return `${active ? "Using" : "Use"} ${channelActionLabel(transport, record)}`;
 }
 
 export function channelOpenText(transport: DeviceChannelTransport): string {

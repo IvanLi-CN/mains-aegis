@@ -4,8 +4,8 @@ pre-commit:
       run: scripts/format_staged.sh
       stage_fixed: true
     web-format:
-      glob: "*.{ts,tsx,js,mjs,css,json}"
-      run: bun run biome check --write --staged --no-errors-on-unmatched
+      glob: "*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,css,json,jsonc}"
+      run: ./node_modules/.bin/biome check --write --no-errors-on-unmatched -- {staged_files}
       stage_fixed: true
 
 commit-msg:

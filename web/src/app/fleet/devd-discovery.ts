@@ -1,95 +1,120 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
-import { listDevdDevices, normalizeBaseUrl, subscribeDevdDeviceEvents } from "../../api/client";
+import {
+  type DevdSerialEventStream,
+  listDevdDevices,
+  normalizeBaseUrl,
+  subscribeDevdDeviceEvents,
+} from "../../api/client";
 import type { DevdDevice } from "../../api/types";
-import type { FleetDiscoveryStatus } from "../shared/types";
+import type { DiscoveryRefreshResult, SharedDevdDiscovery } from "../shared/types";
 import { isMainsAegisLanDevice } from "./discovery";
+
+type Refresh = SharedDevdDiscovery["refresh"];
+type DiscoverySnapshot = Omit<SharedDevdDiscovery, "refresh">;
+
+function initialSnapshot(devdTarget: string | null): DiscoverySnapshot {
+  return {
+    devdTarget,
+    devdDevices: [],
+    status: devdTarget ? "checking" : "idle",
+    isRefreshing: devdTarget !== null,
+    lastUpdated: null,
+  };
+}
 
 export function useFleetDevdDiscovery(
   devdTarget: string | null,
   rememberDiscoveredChannels: (devdBaseUrl: string, devices: DevdDevice[]) => void,
-) {
-  const [devdDevices, setDevdDevices] = useState<DevdDevice[]>([]);
-  const [status, setStatus] = useState<FleetDiscoveryStatus>(devdTarget ? "checking" : "idle");
-  const [isRefreshing, setIsRefreshing] = useState(Boolean(devdTarget));
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
-  const hasDiscoverySnapshot = useRef(false);
-  const discoveryRequestGeneration = useRef(0);
-
-  const filterDevices = useCallback(
-    (devices: DevdDevice[]) =>
-      devices.filter((device) => device.transport !== "lan" || isMainsAegisLanDevice(device)),
+): SharedDevdDiscovery {
+  const [snapshot, setSnapshot] = useState(() => initialSnapshot(devdTarget));
+  const refreshRef = useRef<Refresh | null>(null);
+  const refresh = useCallback<Refresh>(
+    () => refreshRef.current?.() ?? Promise.resolve({ ok: true }),
     [],
   );
 
-  const applyDiscoverySnapshot = useCallback(
-    (devdBaseUrl: string, devices: DevdDevice[]) => {
-      const filteredDevices = filterDevices(devices);
-      setDevdDevices(filteredDevices);
-      rememberDiscoveredChannels(devdBaseUrl, filteredDevices);
-      hasDiscoverySnapshot.current = true;
-      setStatus("available");
-      setLastUpdated(new Date().toISOString());
-    },
-    [filterDevices, rememberDiscoveredChannels],
-  );
-
-  const refreshDiscovery = useCallback(async () => {
-    const requestGeneration = discoveryRequestGeneration.current + 1;
-    discoveryRequestGeneration.current = requestGeneration;
-    if (!devdTarget) {
-      hasDiscoverySnapshot.current = false;
-      setDevdDevices([]);
-      setStatus("idle");
-      setIsRefreshing(false);
-      setLastUpdated(null);
-      return;
-    }
-    const devdBaseUrl = normalizeBaseUrl(devdTarget);
-    setIsRefreshing(true);
-    try {
-      const devices = await listDevdDevices(devdBaseUrl);
-      if (requestGeneration !== discoveryRequestGeneration.current) return;
-      applyDiscoverySnapshot(devdBaseUrl, devices.devices);
-    } catch {
-      if (requestGeneration !== discoveryRequestGeneration.current) return;
-      setStatus(hasDiscoverySnapshot.current ? "available" : "unavailable");
-      if (!hasDiscoverySnapshot.current) {
-        setDevdDevices([]);
-        setLastUpdated(null);
-      }
-    } finally {
-      if (requestGeneration === discoveryRequestGeneration.current) setIsRefreshing(false);
-    }
-  }, [applyDiscoverySnapshot, devdTarget]);
-
   useEffect(() => {
-    hasDiscoverySnapshot.current = false;
-    void refreshDiscovery();
-  }, [refreshDiscovery]);
+    setSnapshot(initialSnapshot(devdTarget));
+    if (!devdTarget) return;
+    const baseUrl = normalizeBaseUrl(devdTarget);
+    let active = true;
+    let failureCount = 0;
+    let timer: number | undefined;
+    let stream: DevdSerialEventStream | undefined;
+    let inFlight: Promise<DiscoveryRefreshResult> | undefined;
+    let queued: Promise<DiscoveryRefreshResult> | undefined;
 
-  useEffect(() => {
-    if (!devdTarget) return undefined;
-    const interval = window.setInterval(() => void refreshDiscovery(), 10000);
-    return () => window.clearInterval(interval);
-  }, [devdTarget, refreshDiscovery]);
+    const read: Refresh = () => {
+      if (!active)
+        return Promise.resolve({ ok: false, error: new Error("Discovery target changed") });
+      if (inFlight) return inFlight;
+      window.clearTimeout(timer);
+      setSnapshot((current) => ({ ...current, isRefreshing: true }));
+      inFlight = listDevdDevices(baseUrl, { timeoutMs: 4000 })
+        .then(({ devices }) => {
+          if (!active) return { ok: false as const, error: new Error("Discovery target changed") };
+          failureCount = 0;
+          const filtered = devices.filter(
+            (device) => device.transport !== "lan" || isMainsAegisLanDevice(device),
+          );
+          rememberDiscoveredChannels(baseUrl, filtered);
+          setSnapshot({
+            devdTarget,
+            devdDevices: filtered,
+            status: "available",
+            isRefreshing: false,
+            lastUpdated: new Date().toISOString(),
+          });
+          stream ??= subscribeDevdDeviceEvents(baseUrl, {
+            onEvent: () => void requestRefresh(),
+            onError: () => void read(),
+          });
+          return { ok: true as const };
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            failureCount++;
+            stream?.close();
+            stream = undefined;
+            setSnapshot((current) => ({
+              ...current,
+              devdDevices: [],
+              status: "unavailable",
+              isRefreshing: false,
+            }));
+          }
+          return { ok: false as const, error };
+        })
+        .finally(() => {
+          inFlight = undefined;
+          if (active && !queued) {
+            const delay = Math.min(60_000, 10_000 * 2 ** Math.max(0, failureCount - 1));
+            timer = window.setTimeout(() => void read(), delay);
+          }
+        });
+      return inFlight;
+    };
 
-  useEffect(() => {
-    if (!devdTarget || status !== "available") return undefined;
-    const devdBaseUrl = normalizeBaseUrl(devdTarget);
-    const stream = subscribeDevdDeviceEvents(devdBaseUrl, {
-      onEvent: () => void refreshDiscovery(),
-      onError: () => undefined,
-    });
-    return () => stream.close();
-  }, [devdTarget, refreshDiscovery, status]);
+    const requestRefresh: Refresh = () => {
+      if (!inFlight) return read();
+      queued ??= inFlight.then(() => {
+        queued = undefined;
+        return read();
+      });
+      return queued;
+    };
+    refreshRef.current = requestRefresh;
+    void read();
+    return () => {
+      active = false;
+      refreshRef.current = null;
+      window.clearTimeout(timer);
+      stream?.close();
+    };
+  }, [devdTarget, rememberDiscoveredChannels]);
 
   return {
-    devdTarget,
-    devdDevices,
-    status,
-    isRefreshing,
-    lastUpdated,
-    refresh: refreshDiscovery,
+    ...(snapshot.devdTarget === devdTarget ? snapshot : initialSnapshot(devdTarget)),
+    refresh,
   };
 }

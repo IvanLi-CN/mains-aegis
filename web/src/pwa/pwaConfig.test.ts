@@ -95,7 +95,7 @@ describe("PWA workbox contract", () => {
     ).toBe(true);
     expect(
       options.workbox?.navigateFallbackDenylist?.some((pattern) =>
-        pattern.test("/mains-aegis/connect"),
+        pattern.test("/mains-aegis/devices/demo/api?demo=true"),
       ),
     ).toBe(false);
   });
@@ -103,6 +103,11 @@ describe("PWA workbox contract", () => {
   test("keeps absolute deployment bases on the app shell fallback", () => {
     const options = createPwaOptions("/mains-aegis/");
     expect(options.workbox?.navigateFallback).toBe("index.html");
+    const denied = (path: string) =>
+      options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test(path));
+    expect(denied("/mains-aegis/api/v1/status?fresh=true")).toBe(true);
+    expect(denied("/mains-aegis/events?device=demo")).toBe(true);
+    expect(denied("/mains-aegis/devices/demo/api?demo=true")).toBe(false);
   });
 });
 

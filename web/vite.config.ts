@@ -41,8 +41,12 @@ function resolvePwaUrl(base: string, path: string): string {
   return `${base}${normalizedPath}`;
 }
 
-function createNavigationFallbackDenylist(): RegExp[] {
-  return [/(?:^|\/)api(?:\/|$)/, /(?:^|\/)events(?:\/|$)/, /(?:^|\/)docs(?:\/|$)/];
+function createNavigationFallbackDenylist(base: string): RegExp[] {
+  const scope =
+    base === "./"
+      ? "/(?:(?!devices/|connect/)[^/?]+/)*"
+      : base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return ["api", "events", "docs"].map((segment) => new RegExp(`^${scope}${segment}(?:/|\\?|$)`));
 }
 
 export function createPwaManifest(base: string = appBase): Partial<ManifestOptions> {
@@ -103,7 +107,7 @@ export function createPwaOptions(base: string = appBase): Partial<VitePWAOptions
       importScripts: ["pwa-navigation-fallback.js"],
       maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
       navigateFallback: "index.html",
-      navigateFallbackDenylist: createNavigationFallbackDenylist(),
+      navigateFallbackDenylist: createNavigationFallbackDenylist(base),
     },
   };
 }

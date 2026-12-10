@@ -58,10 +58,15 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Lint web
         run: bun run lint
-      - name: Check file length
-        run: bun run check:length
-      - name: Check complexity budget
-        run: bun run check:complexity
+      - name: Check Web budgets
+        env:
+          WEB_BUDGET_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$WEB_BUDGET_BASE" ]]; then
+            git fetch --no-tags --depth=1 origin "$WEB_BUDGET_BASE"
+          fi
+          bun run check:length
+          bun run check:complexity
       - name: Check Web types
         run: bun run web:check
       - name: Test Web app

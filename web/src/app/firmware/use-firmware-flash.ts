@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flashDevdDevice, selectDevdArtifact } from "../../api/client";
 import type { DevdDevice, DeviceRecord, FirmwareArtifact } from "../../api/types";
 import type { DeviceRegistryContextValue } from "../../device-registry/context";
@@ -7,6 +7,7 @@ import { flashArtifactWithWebSerial } from "../../firmware/webSerialFlasher";
 import { setNavigationLock } from "../shared/route";
 import {
   appendFlashLog,
+  artifactMatchesOutputProfile,
   emptyFlashProgress,
   type FlashLogEntry,
   type FlashMethod,
@@ -57,10 +58,28 @@ type FlashRunContext = {
   entry: ResolvedFirmwareArtifact;
   devdArtifactLocal: boolean;
   reporter: FlashReporter;
+  isCurrent: () => boolean;
 };
 
 export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
-  const [confirmed, setConfirmed] = useState(false);
+  const confirmationKey = JSON.stringify([
+    input.record.target.deviceId,
+    input.record.runtimeId,
+    input.record.target.baseUrl,
+    input.record.serial?.leaseId,
+    input.selectedArtifactId,
+    input.method,
+  ]);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const currentKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    currentKey.current = confirmationKey;
+    return () => {
+      currentKey.current = null;
+    };
+  }, [confirmationKey]);
+  const confirmed = confirmedKey === confirmationKey;
+  const runInProgress = useRef(false);
   const [flashState, setFlashState] = useState<FlashRunState>("idle");
   const [progress, setProgress] = useState<FlashUiProgress>(emptyFlashProgress);
   const [message, setMessage] = useState<string | null>(null);
@@ -68,7 +87,8 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
   const flashLocked = flashState === "running";
 
   const reset = useCallback(() => {
-    setConfirmed(false);
+    if (runInProgress.current) return;
+    setConfirmedKey(null);
     setMessage(null);
     setFlashState("idle");
     setProgress(emptyFlashProgress());
@@ -77,7 +97,7 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
 
   useEffect(() => {
     reset();
-  }, [input.selectedArtifactId, input.method, reset]);
+  }, [confirmationKey, reset]);
 
   useFlashLockGuard(flashLocked);
 
@@ -94,8 +114,11 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
   const onFlash = async () => {
     const artifact = input.selectedArtifact;
     const entry = input.selectedEntry;
-    if (!artifact || !entry) return;
+    if (runInProgress.current || !artifact || !entry || !readiness.canFlash) return;
+    runInProgress.current = true;
+    setNavigationLock(true);
     setFlashState("running");
+    setProgress(emptyFlashProgress());
     setMessage(null);
     setFlashLog([
       makeFlashLogEntry(
@@ -107,24 +130,25 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
       progress: (next) => setProgress(next),
       log: (level, text) => setFlashLog((current) => appendFlashLog(current, level, text)),
     };
-    if (input.record.target.mock) {
-      await runMockFlash((next) => {
-        reporter.progress(next);
-        reporter.log("info", next.message);
-      });
-      setFlashState("success");
-      setMessage("Mock flash completed");
-      setFlashLog((current) => appendFlashLog(current, "success", "Mock flash completed."));
-      return;
-    }
     const context: FlashRunContext = {
       input,
       artifact,
       entry,
       devdArtifactLocal: readiness.devdArtifactLocal,
       reporter,
+      isCurrent: () => currentKey.current === confirmationKey,
     };
     try {
+      if (input.record.target.mock) {
+        await runMockFlash((next) => {
+          reporter.progress(next);
+          reporter.log("info", next.message);
+        });
+        setFlashState("success");
+        setMessage("Mock flash completed");
+        setFlashLog((current) => appendFlashLog(current, "success", "Mock flash completed."));
+        return;
+      }
       if (input.method === "web_serial") {
         await runWebSerialFlash(context);
       } else {
@@ -135,24 +159,28 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Firmware flash failed";
       setFlashState("error");
-      setProgress(
+      setProgress((current) =>
         makeFlashUiProgress(
           input.method,
           "error",
           errorMessage,
-          progress.percent,
-          progress.written,
-          progress.total,
+          current.percent,
+          current.written,
+          current.total,
         ),
       );
       setMessage(errorMessage);
       setFlashLog((current) => appendFlashLog(current, "error", errorMessage));
+    } finally {
+      runInProgress.current = false;
+      setConfirmedKey(null);
+      setNavigationLock(false);
     }
   };
 
   return {
     confirmed,
-    setConfirmed,
+    setConfirmed: (value) => setConfirmedKey(value ? confirmationKey : null),
     flashState,
     flashLocked,
     progress,
@@ -168,17 +196,13 @@ export function useFirmwareFlash(input: FlashInput): FirmwareFlashController {
 }
 
 async function runWebSerialFlash(context: FlashRunContext): Promise<void> {
-  const { input, artifact, entry, reporter } = context;
-  const port = await input.registry.prepareWebSerialFlashPort(input.record.target.deviceId);
-  if (!port) {
-    throw new Error(
-      "The current Web Serial connection is not available. Connect USB before flashing.",
-    );
-  }
+  const { input, entry, reporter, isCurrent } = context;
   await flashArtifactWithWebSerial({
-    artifact,
     artifactMatch: entry,
-    port,
+    preparePort: () =>
+      isCurrent()
+        ? input.registry.prepareWebSerialFlashPort(input.record.target.deviceId)
+        : Promise.resolve(null),
     onProgress: (next) => {
       reporter.progress({ ...next, source: "web_serial" });
       reporter.log("info", next.message);
@@ -187,15 +211,20 @@ async function runWebSerialFlash(context: FlashRunContext): Promise<void> {
 }
 
 async function runDevdFlash(context: FlashRunContext): Promise<void> {
-  const { input, artifact, entry, devdArtifactLocal, reporter } = context;
+  const { input, artifact, entry, devdArtifactLocal, reporter, isCurrent } = context;
   if (!devdArtifactLocal) {
     throw new Error(
       "devd flashing requires a bundled artifact because the daemon reads firmware files from local disk.",
     );
   }
-  const currentDevice = input.currentDevdDevice ?? (await input.resolveCurrentDevdDevice());
-  if (!currentDevice?.binding) {
+  const currentDevice = await input.resolveCurrentDevdDevice();
+  if (!isCurrent())
+    throw new Error("The devd flash target changed. Confirm the current device again.");
+  if (!currentDevice?.binding || currentDevice.connection !== "connected") {
     throw new Error("Open Connect, bind the devd device, then return here to flash.");
+  }
+  if (!artifactMatchesOutputProfile(artifact, currentDevice.identity ?? null)) {
+    throw new Error("Firmware output profile could not be verified for the current devd device.");
   }
   reporter.progress(makeFlashUiProgress("devd", "verify", "Selecting devd artifact", 12, 0, 0));
   reporter.log("info", "Selecting devd artifact.");
@@ -215,6 +244,8 @@ async function runDevdFlash(context: FlashRunContext): Promise<void> {
     { artifact_id: artifact.artifact_id, dry_run: true },
     input.record.target.baseUrl,
   );
+  if (!isCurrent())
+    throw new Error("The devd flash target changed. Confirm the current device again.");
   reporter.progress(makeFlashUiProgress("devd", "write", "devd flash running", 58, 0, 0));
   reporter.log("info", "Writing firmware through devd.");
   await flashDevdDevice(
@@ -228,16 +259,14 @@ async function runDevdFlash(context: FlashRunContext): Promise<void> {
 
 function useFlashLockGuard(flashLocked: boolean) {
   useEffect(() => {
-    setNavigationLock(flashLocked);
-    return () => setNavigationLock(false);
-  }, [flashLocked]);
-  useEffect(() => {
     if (!flashLocked) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
-    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+    };
   }, [flashLocked]);
 }

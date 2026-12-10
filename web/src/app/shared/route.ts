@@ -8,6 +8,7 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
+import type { MouseEvent } from "react";
 
 import type { DeviceRecord } from "../../api/types";
 import { activeRecordTransport, preferredRecordTransport } from "./channels";
@@ -160,6 +161,7 @@ export function withBasePath(path: string): string {
 }
 
 export function parseRoute(path: string): Route {
+  path = path.replace(/\/+$/, "") || "/";
   if (path === "/connect") return { path, deviceId: null, section: "connect" };
   const match = path.match(/^\/devices\/([^/]+)(?:\/([^/]+))?$/);
   if (match) {
@@ -177,25 +179,56 @@ function safeDecodeUriComponent(value: string): string | null {
   }
 }
 
-let navigationLocked = false;
+let lockedLocation: { href: string; state: unknown } | null = null;
+
+function keepLockedLocation(event: PopStateEvent) {
+  if (!lockedLocation || window.location.href === lockedLocation.href) return;
+  window.history.pushState(lockedLocation.state, "", lockedLocation.href);
+  event.stopImmediatePropagation();
+}
 
 export function setNavigationLock(locked: boolean) {
-  navigationLocked = locked;
+  if (locked && !lockedLocation) {
+    lockedLocation = { href: window.location.href, state: window.history.state };
+    window.addEventListener("popstate", keepLockedLocation, true);
+  } else if (!locked && lockedLocation) {
+    lockedLocation = null;
+    window.removeEventListener("popstate", keepLockedLocation, true);
+  }
 }
 
 export function navigate(path: string) {
   // A running firmware write owns the device; route changes must not
   // unmount the page mid-flash.
-  if (navigationLocked) return;
+  if (lockedLocation) return;
+  window.history.pushState(null, "", navigationHref(path));
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+export function navigationHref(path: string): string {
+  if (typeof window === "undefined") return withBasePath(path);
   const next = new URL(withBasePath(path), window.location.origin);
   const currentSearch = new URLSearchParams(window.location.search);
   if (currentSearch.get("demo") === "true") {
     if (!next.searchParams.get("demo")) next.searchParams.set("demo", "true");
-    const theme = currentSearch.get("theme")?.trim();
-    if (theme && !next.searchParams.get("theme")) next.searchParams.set("theme", theme);
   }
-  window.history.pushState(null, "", `${next.pathname}${next.search}${next.hash}`);
-  window.dispatchEvent(new PopStateEvent("popstate"));
+  const theme = currentSearch.get("theme");
+  if (theme && !next.searchParams.has("theme")) next.searchParams.set("theme", theme);
+  return `${next.pathname}${next.search}${next.hash}`;
+}
+
+export function navigateAnchor(event: MouseEvent<HTMLAnchorElement>, path: string): void {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  event.preventDefault();
+  navigate(path);
 }
 
 export function deviceHref(deviceId: string, section: string) {
@@ -216,7 +249,5 @@ export function deviceSectionHref(
   record: DeviceRecord,
   section: Exclude<Route["section"], "fleet" | "connect">,
 ): string {
-  const href = `/devices/${encodeURIComponent(record.target.deviceId)}/${section}`;
-  const search = new URLSearchParams(window.location.search);
-  return search.get("demo") === "true" ? `${href}?demo=true` : href;
+  return deviceHref(record.target.deviceId, section);
 }

@@ -44,15 +44,17 @@ export function WifiProvisioningCallout({
   id,
   progress,
   feedback,
+  outcome,
 }: {
   id: string;
   progress?: WifiProvisioningProgress | null;
   feedback?: UiFeedback | null;
+  outcome?: "connected" | "disabled" | "saved" | "cleared" | null;
 }) {
   const isError = feedback?.tone === "error";
   const message = feedback?.message ?? progress?.message ?? "Waiting for hardware WiFi status";
-  const [code, body] = splitErrorMessage(message);
-  const title = wifiProvisioningTitle(isError, feedback, progress, message);
+  const [code, body] = isError ? splitErrorMessage(message) : ["", message];
+  const title = wifiProvisioningTitle(isError, progress, outcome);
 
   return (
     <aside
@@ -86,15 +88,14 @@ export function WifiProvisioningCallout({
 
 function wifiProvisioningTitle(
   isError: boolean,
-  feedback: UiFeedback | null | undefined,
   progress: WifiProvisioningProgress | null | undefined,
-  message: string,
+  outcome: "connected" | "disabled" | "saved" | "cleared" | null | undefined,
 ): string {
   if (isError) return "WiFi failed";
-  if (feedback?.tone === "success")
-    return message.toLowerCase().includes("cleared") ? "WiFi disabled" : "WiFi connected";
-  if (progress?.phase === "connected") return "WiFi connected";
-  if (progress?.phase === "disabled") return "WiFi disabled";
+  if (outcome === "saved") return "WiFi credentials saved";
+  if (outcome === "cleared") return "WiFi clear acknowledged";
+  if (outcome === "connected" || progress?.phase === "connected") return "WiFi connected";
+  if (outcome === "disabled" || progress?.phase === "disabled") return "WiFi disabled";
   if (progress?.phase === "ip") return "Getting IP address";
   if (progress?.phase === "clearing") return "Clearing WiFi";
   return "Connecting WiFi";
@@ -104,8 +105,7 @@ export function FeedbackMessage({ feedback }: { feedback: UiFeedback }) {
   return (
     <p
       className={`form-message ${feedback.tone === "error" ? "is-error" : "is-success"}`}
-      role="status"
-      aria-live="polite"
+      role={feedback.tone === "error" ? "alert" : "status"}
     >
       {feedback.message}
     </p>

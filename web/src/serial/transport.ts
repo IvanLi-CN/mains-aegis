@@ -214,8 +214,8 @@ export class WebSerialTransport {
     return result as Identity;
   }
 
-  async requestStatus(): Promise<UpsStatus> {
-    const result = await this.request("get_status");
+  async requestStatus(timeoutMs?: number): Promise<UpsStatus> {
+    const result = await this.request("get_status", undefined, timeoutMs);
     return result as UpsStatus;
   }
 
@@ -297,11 +297,16 @@ export class WebSerialTransport {
     return response.result;
   }
 
-  private async request(op: string, payload: Record<string, unknown> = {}): Promise<unknown> {
+  private async request(
+    op: string,
+    payload: Record<string, unknown> = {},
+    timeoutMs?: number,
+  ): Promise<unknown> {
     const requestId = nextRequestId();
     const response = await this.sendAndWait<SerialResponseFrame>(
       { type: "request", request_id: requestId, op, ...payload },
       requestId,
+      timeoutMs,
     );
     return response.result;
   }
@@ -322,8 +327,16 @@ export class WebSerialTransport {
         timer,
       });
     });
-    await this.writeFrame(frame);
-    return (await waiter) as TFrame;
+    try {
+      const [response] = await Promise.all([waiter, this.writeFrame(frame)]);
+      return response as TFrame;
+    } finally {
+      const pending = this.pending.get(requestId);
+      if (pending) {
+        window.clearTimeout(pending.timer);
+        this.pending.delete(requestId);
+      }
+    }
   }
 
   private async writeFrame(frame: Record<string, unknown>): Promise<void> {

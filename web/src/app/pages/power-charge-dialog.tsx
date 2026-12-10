@@ -21,7 +21,9 @@ export function ChargeRequestDialog({
   manual: ManualChargePrefsState;
   dialog: ChargeRequestDialogState;
 }) {
-  const requestDetail = dialog.previewDetail ?? manual.liveDetail;
+  const requestDetail = manual.liveDetail?.summary.manual_active
+    ? manual.liveDetail
+    : dialog.previewDetail;
   return (
     <Dialog.Root
       open={dialog.requestDialogOpen}
@@ -32,14 +34,22 @@ export function ChargeRequestDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="pwa-update-dialog-overlay" />
-        <Dialog.Content className="pwa-update-dialog charge-request-dialog">
+        <Dialog.Content
+          className="pwa-update-dialog charge-request-dialog"
+          onCloseAutoFocus={(event) => {
+            const trigger = dialog.triggerRef.current;
+            if (!trigger) return;
+            event.preventDefault();
+            trigger.focus();
+          }}
+        >
           <Dialog.Title className="pwa-update-dialog-title">Request manual charge</Dialog.Title>
           <Dialog.Description className="pwa-update-dialog-description">
             Choose the target, charge current, timer, and preferred power path. The preview and
             every explanation below come from the device's formal charge-control contract.
           </Dialog.Description>
           <div className="settings-form">
-            <ChargeRequestFields manual={manual} />
+            <ChargeRequestFields manual={manual} disabled={dialog.busy !== null} />
             <ChargeRequestEvidence
               manual={manual}
               requestDetail={requestDetail}
@@ -59,12 +69,19 @@ export function ChargeRequestDialog({
   );
 }
 
-function ChargeRequestFields({ manual }: { manual: ManualChargePrefsState }) {
+function ChargeRequestFields({
+  manual,
+  disabled,
+}: {
+  manual: ManualChargePrefsState;
+  disabled: boolean;
+}) {
   const { manualPrefs, setManualPrefs } = manual;
   return (
     <>
       <SettingsSegmentedControl
         label="Charge target"
+        disabled={disabled}
         value={manualPrefs.target}
         options={[
           ["pack_3v7", "3.7V"],
@@ -80,6 +97,7 @@ function ChargeRequestFields({ manual }: { manual: ManualChargePrefsState }) {
       />
       <SettingsSegmentedControl
         label="Charge speed"
+        disabled={disabled}
         value={manualPrefs.speed}
         options={[
           ["ma_100", "100mA"],
@@ -94,6 +112,7 @@ function ChargeRequestFields({ manual }: { manual: ManualChargePrefsState }) {
       />
       <SettingsSegmentedControl
         label="Timer"
+        disabled={disabled}
         value={String(manualPrefs.timer_h)}
         options={[
           ["1", "1h"],
@@ -109,6 +128,7 @@ function ChargeRequestFields({ manual }: { manual: ManualChargePrefsState }) {
       />
       <SettingsSegmentedControl
         label="Power path"
+        disabled={disabled}
         value={manualPrefs.power_path ?? "auto"}
         options={[
           ["auto", "Auto"],
@@ -236,12 +256,11 @@ function ChargeRequestDialogActions({
         disabled={
           busy !== null ||
           dialog.previewBusy ||
-          requestDetail?.readiness.action === "none" ||
+          (requestDetail?.readiness.action !== "start" &&
+            requestDetail?.readiness.action !== "confirm_loop") ||
           manual.liveDetail?.summary.manual_active === true
         }
-        onClick={() =>
-          void dialog.onRequestDialogStart(requestDetail?.readiness.state === "confirm_required")
-        }
+        onClick={() => void dialog.onRequestDialogStart()}
       >
         <ButtonLabel
           busy={busy === "request-start" || busy === "confirm"}
@@ -259,11 +278,13 @@ function ChargeRequestDialogActions({
 
 function SettingsSegmentedControl<T extends string>({
   label,
+  disabled,
   value,
   options,
   onChange,
 }: {
   label: string;
+  disabled: boolean;
   value: T;
   options: Array<[T, string]>;
   onChange: (value: T) => void;
@@ -273,6 +294,7 @@ function SettingsSegmentedControl<T extends string>({
       <span>{label}</span>
       <SegmentedControl
         label={label}
+        disabled={disabled}
         value={value}
         options={options}
         onChange={onChange}

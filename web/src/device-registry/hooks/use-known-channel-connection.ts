@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { scanDevdDevices } from "../../api/client";
+import { scanDevdDevices, toErrorEnvelope } from "../../api/client";
 import type { DeviceRecord } from "../../api/types";
 import type { AddDeviceInput, AddDeviceResult, DeviceChannelTransport } from "../context";
 import {
@@ -53,13 +53,17 @@ async function connectKnownDevdChannel(
   if (!devdChannel || devdChannel.baseUrl === undefined) return unavailableChannelError("devd");
   let devdDeviceId = devdChannel.devdDeviceId ?? null;
   if (!devdDeviceId) {
-    const scan = await scanDevdDevices(devdChannel.baseUrl);
-    const matches = scan.devices.filter(
-      (device) =>
-        isManageableDevdDevice(device) && devdLogicalDeviceId(device) === record.target.deviceId,
-    );
-    if (matches.length !== 1) return unavailableChannelError("devd");
-    devdDeviceId = matches[0].id;
+    try {
+      const scan = await scanDevdDevices(devdChannel.baseUrl);
+      const matches = scan.devices.filter(
+        (device) =>
+          isManageableDevdDevice(device) && devdLogicalDeviceId(device) === record.target.deviceId,
+      );
+      if (matches.length !== 1) return unavailableChannelError("devd");
+      devdDeviceId = matches[0].id;
+    } catch (error) {
+      return { ok: false, error: toErrorEnvelope(error) };
+    }
   }
   return addDevdDevice(
     {

@@ -74,11 +74,10 @@ export const Overview: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
-    await expect(await canvas.findByText("Protection active")).toBeInTheDocument();
     await expect(canvas.queryByText("OUT A")).not.toBeInTheDocument();
     await expect(canvas.queryByText("Charger")).not.toBeInTheDocument();
-    await userEvent.click(await canvas.findByText("Critical"));
-    await expect(await canvas.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole("button", { name: /^\d+ critical$/ }));
+    await expect(await canvas.findByRole("heading", { name: "Safety" })).toBeInTheDocument();
   },
 };
 
@@ -93,9 +92,7 @@ export const Mobile: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
-    await expect((await canvas.findAllByRole("link", { name: /^Open / })).length).toBeGreaterThan(
-      0,
-    );
+    await expect(await canvas.findByRole("link", { name: "Lab rack A" })).toBeInTheDocument();
   },
 };
 
@@ -162,7 +159,9 @@ export const LiveDevdDiscovery: Story = {
     await expect(await canvas.findByRole("heading", { name: "UPS Fleet" })).toBeInTheDocument();
     await expect(await canvas.findByText("mains-aegis-a1b2c3")).toBeInTheDocument();
     await expect(await canvas.findByText("devd record")).toBeInTheDocument();
-    await expect(await canvas.findByRole("link", { name: /^Open / })).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("link", { name: "mains-aegis-a1b2c3" }),
+    ).toBeInTheDocument();
   },
 };
 
@@ -187,6 +186,6 @@ export const SavedAndLiveMerged: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "Lab rack A" })).toBeInTheDocument();
-    await expect(await canvas.findByRole("link", { name: /^Open / })).toBeInTheDocument();
+    await expect(await canvas.findByRole("link", { name: "Lab rack A" })).toBeInTheDocument();
   },
 };

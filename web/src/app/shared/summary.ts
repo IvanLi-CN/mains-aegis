@@ -1,5 +1,5 @@
-import type { DeviceRecord } from "../../api/types";
-import { deviceSeverity } from "../../utils/severity";
+import type { ActiveAlertsSnapshot, DeviceRecord } from "../../api/types";
+import { activeAlertSeverity, deviceSeverity } from "../../utils/severity";
 import {
   activeRecordTransport,
   availableRecordChannels,
@@ -41,10 +41,12 @@ export function batterySummary(record: DeviceRecord): string {
   return "Ready";
 }
 
-export function attentionSummary(record: DeviceRecord): string {
+export function attentionSummary(record: DeviceRecord, alerts?: ActiveAlertsSnapshot): string {
   const status = record.status;
-  const severity = deviceSeverity(record);
+  const severity = deviceSeverity(record, alerts);
   if (severity === "offline") return "Reconnect device";
+  if (activeAlertSeverity(alerts) === "critical") return "Critical alert";
+  if (activeAlertSeverity(alerts) === "warning" && severity !== "critical") return "Active warning";
   if (!status) return record.error?.message ?? "--";
   if (status.output.gate_reason && status.output.gate_reason !== "none") return "Protection active";
   if (status.thermal?.tmp_a_state === "hot" || status.thermal?.tmp_b_state === "hot")

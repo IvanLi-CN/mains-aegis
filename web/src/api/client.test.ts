@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  getDevdDeviceAlerts,
   getDevdDeviceDiagSnapshot,
   getDeviceAlerts,
   getDeviceChargeControl,
@@ -8,6 +9,7 @@ import {
   getStatus,
   isTransportErrorEnvelope,
   MainsAegisApiError,
+  muteDevdDeviceAlert,
   muteDeviceAlert,
   previewDeviceChargeControl,
   releaseDevdTpsEnableInterlock,
@@ -113,6 +115,15 @@ function baseLanStatus(): UpsStatus {
 }
 
 describe("active alerts", () => {
+  test("keeps devd mute state scoped to the device endpoint", async () => {
+    const baseUrl = "mock:devd-multi";
+    const first = "fixture-alert-isolation-first";
+    const second = "fixture-alert-isolation-second";
+    await muteDevdDeviceAlert(baseUrl, first, "mains_absent_dc", 1);
+    expect((await getDevdDeviceAlerts(baseUrl, first)).alerts[0]?.sound_state).toBe("muted");
+    expect((await getDevdDeviceAlerts(baseUrl, second)).alerts[0]?.sound_state).toBe("audible");
+  });
+
   test("mutes one mock alert instance and returns the authoritative reread", async () => {
     const baseUrl = "mock:alerts-test";
     const before = await getDeviceAlerts(baseUrl);

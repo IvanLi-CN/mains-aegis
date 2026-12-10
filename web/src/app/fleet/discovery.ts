@@ -43,6 +43,9 @@ export function resolveSelectedRecord(
   const fleetRecord =
     fleetEntries.find((entry) => entry.record.target.deviceId === deviceId)?.record ?? null;
   if (!registryRecord) return fleetRecord;
+  if (registryRecord.target.temporary && registryRecord.runtimeId !== undefined) {
+    return registryRecord;
+  }
   if (!fleetRecord) {
     return registryRecord.target.temporary && !allowTemporaryRegistry ? null : registryRecord;
   }
@@ -56,7 +59,6 @@ export function resolveSelectedRecord(
   ) {
     return fleetRecord;
   }
-  if (registryRecord.target.temporary) return fleetRecord;
   if (registryRecord.target.temporary && !registryRecord.status && fleetRecord.status) {
     return fleetRecord;
   }
@@ -65,6 +67,13 @@ export function resolveSelectedRecord(
 
 export function devdLogicalDeviceId(device: DevdDevice): string | null {
   return device.binding?.logical_device_id ?? device.identity?.device_id ?? null;
+}
+
+function preferDiscoveredChannel(next: DevdDevice, current?: DevdDevice): boolean {
+  if (!current) return true;
+  const rank = (device: DevdDevice) =>
+    device.connection === "connected" ? 2 : device.connection === "busy" ? 1 : 0;
+  return rank(next) === rank(current) ? next.id < current.id : rank(next) > rank(current);
 }
 
 export function bindTargetLabel(record: DeviceRecord): string {
@@ -87,11 +96,26 @@ export function discoveryHttpChannel(device: DevdDevice): DevdDevice | null {
   };
 }
 
+function preferLanObservation(
+  next: DevdDevice,
+  nextDirect: boolean,
+  current: DevdDevice | undefined,
+  currentDirect: boolean,
+): boolean {
+  if (!current) return true;
+  const live = (channel: DevdDevice) =>
+    channel.connection === "connected" && !channel.lan_conflict_addresses?.length;
+  if (live(next) !== live(current)) return live(next);
+  if (nextDirect !== currentDirect) return nextDirect;
+  return preferDiscoveredChannel(next, current);
+}
+
 export function buildDiscoveredLogicalDevices(
   devices: DevdDevice[],
   records: DeviceRecord[],
 ): DiscoveredLogicalDevice[] {
   const grouped = new Map<string, DiscoveredLogicalDevice>();
+  const directLan = new Set<string>();
   for (const device of devices) {
     const deviceId = devdLogicalDeviceId(device);
     const key = deviceId ?? `pending:${device.id}`;
@@ -101,8 +125,18 @@ export function buildDiscoveredLogicalDevices(
     } as DiscoveredLogicalDevice["channels"];
     const usbChannel = discoveryUsbChannel(device);
     const httpChannel = discoveryHttpChannel(device);
-    if (usbChannel) nextChannels.devd = usbChannel;
-    if (httpChannel) nextChannels.http = httpChannel;
+    if (usbChannel && preferDiscoveredChannel(usbChannel, nextChannels.devd)) {
+      nextChannels.devd = usbChannel;
+    }
+    const isDirect = device.transport === "lan";
+    if (
+      httpChannel &&
+      preferLanObservation(httpChannel, isDirect, nextChannels.http, directLan.has(key))
+    ) {
+      nextChannels.http = httpChannel;
+      if (isDirect) directLan.add(key);
+      else directLan.delete(key);
+    }
     const primaryDevice = nextChannels.devd ?? nextChannels.http ?? device;
     const existingRecord = deviceId
       ? (records.find((record) => record.target.deviceId === deviceId) ??
@@ -256,9 +290,18 @@ function buildFleetEntryTarget(
   deviceId: string,
   channels: FleetEntryChannels,
 ): DeviceRecord["target"] {
-  const hasDevdChannel = Boolean(channels.devdDevice);
-  const targetTransport = hasDevdChannel ? "devd" : "http";
-  const targetBaseUrl = hasDevdChannel
+  const preferred =
+    existingRecord?.target.preferredTransport ??
+    (existingRecord ? preferredRecordTransport(existingRecord) : null);
+  const lanConnected =
+    channels.httpDevice?.connection === "connected" &&
+    !channels.httpDevice.lan_conflict_addresses?.length &&
+    Boolean(channels.httpBaseUrl);
+  const useDevd =
+    Boolean(channels.devdDevice) &&
+    (!lanConnected || (channels.devdDevice?.connection === "connected" && preferred !== "http"));
+  const targetTransport = useDevd ? "devd" : "http";
+  const targetBaseUrl = useDevd
     ? devdBaseUrl
     : (channels.httpBaseUrl ?? existingRecord?.target.baseUrl ?? devdBaseUrl);
   const devdRecordId =
@@ -272,8 +315,8 @@ function buildFleetEntryTarget(
     alias: existingRecord?.target.alias ?? channels.identity?.hostname ?? discovered.displayName,
     location: existingRecord?.target.location ?? "devd records",
     addedAt: existingRecord?.target.addedAt ?? new Date().toISOString(),
-    transport: targetTransport as "devd" | "http",
-    preferredTransport: targetTransport as "devd" | "http",
+    transport: targetTransport,
+    preferredTransport: preferred ?? targetTransport,
     rememberedChannels: {
       ...existingRecord?.target.rememberedChannels,
       ...(channels.httpDevice
@@ -379,20 +422,28 @@ function buildFleetEntryRecord(
   const channels = resolveFleetEntryChannels(discovered, existingRecord);
   const connection = resolveFleetEntryConnection(discovered, existingRecord);
   const currentStatus = channels.httpDevice?.status ?? channels.devdDevice?.status ?? null;
+  const useRegistrySample =
+    existingRecord?.connectionState === "online" &&
+    Boolean(existingRecord.status && existingRecord.lastUpdated);
   return {
     target: buildFleetEntryTarget(discovered, existingRecord, devdBaseUrl, deviceId, channels),
     identity: channels.identity,
     network: channels.identity?.network ?? existingRecord?.network ?? null,
     settings: existingRecord?.settings ?? null,
-    status:
-      currentStatus ??
-      (connection.recoveredTransportFailure ? null : (existingRecord?.status ?? null)),
+    status: useRegistrySample
+      ? (existingRecord?.status ?? null)
+      : (currentStatus ??
+        (connection.recoveredTransportFailure ? null : (existingRecord?.status ?? null))),
     connectionState: fleetEntryConnectionState(connection, existingRecord),
     streamState: fleetEntryStreamState(connection, existingRecord, currentStatus),
     error: connection.recoveredTransportFailure ? null : (existingRecord?.error ?? null),
     errorSource: connection.recoveredTransportFailure ? undefined : existingRecord?.errorSource,
     commandError: existingRecord?.commandError,
-    lastUpdated: new Date().toISOString(),
+    // devd discovery does not provide a timestamp for its cached status.
+    lastUpdated:
+      useRegistrySample || (!currentStatus && !connection.recoveredTransportFailure)
+        ? (existingRecord?.lastUpdated ?? null)
+        : null,
     serial: buildFleetEntrySerial(channels.devdDevice, devdBaseUrl, existingRecord),
   };
 }

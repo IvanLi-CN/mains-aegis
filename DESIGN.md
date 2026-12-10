@@ -28,7 +28,7 @@ colors:
   severity-critical-surface: "#ffe5e0"
   severity-info-surface: "#e0ecfc"
   severity-offline-surface: "#e7eaed"
-  coral: "#cd5537"
+  coral: "#9d2602"
   code-surface: "#14191e"
   code-text: "#e1eaeb"
 

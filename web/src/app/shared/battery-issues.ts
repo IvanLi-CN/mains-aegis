@@ -129,7 +129,11 @@ export function batteryIssueGuidance(
 ): BatteryIssueGuidance {
   const batteryCurrent = formatCurrent(status?.battery.current_ma);
   const input = inputSourceSummary(status);
-  const inputReady = Boolean(status?.input.input_vbus_mv && status.input.input_vbus_mv > 0);
+  const inputReady =
+    status?.input.mains_present === true &&
+    status.mode !== "backup" &&
+    status.mode !== "fault" &&
+    status.mode !== "off";
   const inputNote = input.detail.replace(/\.\s*$/, "");
   const inputClaim = inputReady ? `${input.title} is available` : `${input.title}: ${inputNote}`;
   const inputRunClaim = inputReady
@@ -219,11 +223,16 @@ export function inputSourceSummary(status: UpsStatus | null | undefined): {
           ? "Automatic input"
           : "No confirmed input";
   const vbus = formatVoltage(status.input.input_vbus_mv);
-  if (status.input.input_vbus_mv && status.input.input_vbus_mv > 0) {
+  if (
+    status.input.mains_present &&
+    status.mode !== "backup" &&
+    status.mode !== "fault" &&
+    status.mode !== "off"
+  ) {
     return {
       title: `${source} active`,
       detail: `${vbus} is feeding the system; battery current is ${formatCurrent(status.battery.current_ma)}.`,
     };
   }
-  return { title: source, detail: "No usable input voltage is reported." };
+  return { title: source, detail: "Input is not confirmed to be feeding the system." };
 }

@@ -1,5 +1,5 @@
 import { Cable, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { toErrorEnvelope } from "../../api/client";
 import type { DeviceRecord } from "../../api/types";
@@ -36,11 +36,14 @@ export function SavedDevicesPanel({
   const [savedDeviceMessage, setSavedDeviceMessage] = useState<UiFeedback | null>(null);
   const [savedDeviceSwitchTarget, setSavedDeviceSwitchTarget] =
     useState<SavedDeviceSwitchTarget | null>(null);
+  const switching = useRef(false);
 
   async function onSavedDeviceChannelSwitch(
     record: DeviceRecord,
     transport: DeviceChannelTransport,
   ) {
+    if (switching.current) return;
+    switching.current = true;
     setSavedDeviceSwitchTarget({ deviceId: record.target.deviceId, transport });
     setSavedDeviceMessage(null);
     try {
@@ -59,6 +62,7 @@ export function SavedDevicesPanel({
     } catch (error) {
       setSavedDeviceMessage(errorFeedback(toErrorEnvelope(error)));
     } finally {
+      switching.current = false;
       setSavedDeviceSwitchTarget(null);
     }
   }
@@ -186,7 +190,7 @@ function SavedDeviceChannelActions({
     switchTarget.transport === recommendedTransport;
   const recommendedActive =
     activeRecordTransport(record) === recommendedTransport && record.connectionState === "online";
-  const switchBusy = switchTarget?.deviceId === record.target.deviceId;
+  const switchBusy = switchTarget !== null;
   const otherOptions = channels.slice(1).map((transport) => {
     const isBusy =
       switchTarget?.deviceId === record.target.deviceId && switchTarget.transport === transport;
@@ -194,7 +198,7 @@ function SavedDeviceChannelActions({
       activeRecordTransport(record) === transport && record.connectionState === "online";
     return {
       value: transport,
-      label: channelUseText(transport, isActive),
+      label: channelUseText(transport, isActive, record),
       disabled: switchBusy || isBusy || isActive,
     };
   });
@@ -209,7 +213,7 @@ function SavedDeviceChannelActions({
         <ButtonLabel
           busy={Boolean(recommendedBusy)}
           busyText="Switching"
-          text={channelUseText(recommendedTransport, recommendedActive)}
+          text={channelUseText(recommendedTransport, recommendedActive, record)}
         />
       </button>
       {otherOptions.map((option) => (

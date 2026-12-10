@@ -12,8 +12,10 @@
 
 | 界面 | 数据入口 | 说明 |
 | --- | --- | --- |
-| Web App | `GET /api/v1/identity`、`/network`、`/status`（含 SSE）、`/settings`、`/charge-control`、`/alerts`、`/diag-snapshot` | 走设备本体 HTTP API 或 devd HTTP 桥；`diag-snapshot` 按 package 显式请求，属于诊断工具而非状态源 |
-| 硬件屏幕 | 固件内部 `SelfCheckUiSnapshot`、`DashboardLiveData`、`DashboardDetailSnapshot` | 直接读器件与内部状态，不经过 HTTP 序列化，因此能拿到大量未上线的量（风扇、板温、电芯温度、REMCAP/FCC 等） |
+| Web · 设备 HTTP | `GET /api/v1/identity`、`/network`、`/status`（含 SSE）、`/settings`、`/charge-control`、`/alerts`、`/diag-snapshot` | 设备端状态与配置；逐节温度、REMCAP/FCC 和能量在状态快照内 |
+| Web · devd | `/api/v1/serial/session`、`/api/v1/serial/events`，以及 `/api/v1/devices/{device}/…` | USB 会话提供状态、设置和日志；设备级路由提供告警与按 package 请求的诊断。诊断不是周期状态源 |
+| Web · Web Serial | USB CDC JSONL 的 `hello`、`get_status`、`get_settings`、`get_charge_control`、`get_alerts` 和推送帧 | 浏览器直连的身份、状态、设置与告警；依设备能力读取，不假定具备 devd 诊断路由 |
+| 硬件屏幕 | 固件内部 `SelfCheckUiSnapshot`、`DashboardLiveData`、`DashboardDetailSnapshot` | 不经过 HTTP。风扇、板温等仅由屏幕使用；逐节温度和 REMCAP/FCC 与 Web 的状态快照共享 |
 
 由此产生三类事实：仅屏幕可见、仅 Web 可见、两边都不可见。第 5 节汇总。
 
@@ -171,7 +173,7 @@
 | --- | --- |
 | `mode`、严重级 | 结论行（结论词 + 严重级徽标） |
 | `host.power_profile` | 事实行（`host <profile>`） |
-| `input.source`、`input_vbus_mv`、`input.ibus_ma` | 结论行事实尾、功率路径 Mains input 节点（值 + 电压/电流 + `present` / `absent`） |
+| `input.source`、`input.input_vbus_mv`、`input.input_ibus_ma` | 结论行事实尾、功率路径 Mains input 节点（值 + 电压/电流 + `present` / `absent`） |
 | `output.active`、`output.out_a/out_b.{vbus_mv,iout_ma}` | 结论行事实尾（`Both outputs live` / `One output live` / `Output off`）、功率路径 Load outputs 节点（状态词 + 合计输出功率） |
 | `battery.soc_pct`、`battery.pack_mv`、`battery.current_ma` | 结论行事实尾（`<n>% battery`）、功率路径 Battery 节点（SOC + 电压/电流 + 状态词）、Battery 组 State of charge / Pack / Current 行 |
 | `battery.discharge_ready`、`no_battery` | 功率路径 Battery 节点状态词、Battery 组 Backup 行（`Ready` / `Low` / `Not ready` / `No pack`） |
@@ -259,10 +261,10 @@
 
 安全、保护与温度同页；`/alerts` 旧链接解析到本页。
 
-- **`Alerts` 面板**：`alerts[].{alert_id,severity,sound_state,summary}` 全量呈现，支持静音（`POST /api/v1/alerts/{alert_id}/mute`，devd 路径为 `POST /api/v1/devices/{device}/alerts/{alert_id}/mute`）；2 秒轮询刷新。9 类告警与固件 `AlertId` 一一对应。
+- **`Alerts` 面板**：呈现告警 ID 对应的名称、`severity`、`sound_state` 与 `summary`。静音使用读到告警的连接，HTTP 请求为 `POST /api/v1/alerts/{alert_id}/mute` 或 devd 的 `POST /api/v1/devices/{device}/alerts/{alert_id}/mute`，body 为 `{"instance_id": <当前告警实例>}`。2 秒轮询刷新；缺失的快照不表示零告警。
 - **`Protection` 面板**：顶部是保护判定（`Clear` / `Blocked` / `Recovering` / `No pack` / `No data`，由充电与放电通路的放行结果、`battery.issue_detail` 与 `recovery_pending` 推出）；其下三行路径，每行是「标签 + 状态链 + 右对齐放行徽标」：`Charge`（`charger.state` → `charge_fet_on` → `allowed` / `blocked`）、`Discharge`（`discharge_fet_on` → `output.gate_reason` → `allowed` / `blocked`）、`Precharge`（`precharge_fet_on` → `idle` / `active`）。电池包存在性（`no_battery`）与 `discharge_ready` 参与判定和放行结果，阻断原因写在判定说明句里。
 - **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
-- **`TPS enable interlock` 面板**：顶部为联锁判定（`Released` / `Inhibited` / `Unavailable`）与来源说明（`mcu_i2c_retry_exhausted` / `external_or_unknown` / `released`）；其下状态链 `THERM_KILL_N → MCU drive → TPS_EN`；断言/释放时刻以设备运行时间呈现（`s` / `min s`）；存在失败通道时追加 `Last TPS failure` 行；`Release MCU TPS_EN` 仅在 MCU 保持低电平时可用，禁用时说明原因。
+- **`TPS enable interlock` 面板**：顶部为联锁判定（`Released` / `Inhibited` / `Unavailable`）与来源说明（`mcu_i2c_retry_exhausted` / `external_or_unknown` / `released`）；其下状态链 `THERM_KILL_N → MCU drive → TPS_EN`；断言/释放时刻以设备运行时间呈现（`s` / `min s`）；存在失败通道时追加 `Last TPS failure` 行。释放必须有当前设备的有效 devd USB 租约，且提交前实时读回的 MCU 保持与用户确认的一致。
 
 | 数据 | 位置 |
 | --- | --- |
@@ -376,17 +378,17 @@
 | 需交叉解读 | 单看会误判，必须配合其他字段 | `charge_fet_on/discharge_fet_on/precharge_fet_on`、`xchg/xdsg`、`balance_mask` 原始位 |
 | 诊断原料 | 寄存器与原始位域 | `diag-snapshot` 全部 package、`bq40.manufacturing` raw status |
 | 体量不可控 | 长度随运行时间增长 | `serial.logs`、`serial.trace` |
-| 一次性/事件性 | 非当前态 | `battery.last_result`、`recovery_pending`（仅在 issue 上下文附带） |
+| 一次性/事件性 | 非当前态，不进总览 | `battery.last_result` 在 Battery 的 Readiness 块显示；`battery.recovery_pending` 是同一块内的状态标签 |
 | 空间约束 | 屏幕或移动端像素不足 | `cell_mv[4]` 与逐节温度在 Web Overview 不出现；移动端只留 6 项 |
 | 契约缺失 | 固件未暴露字段 | 风扇、板温、MAC |
 | 敏感 | 不回显 | WiFi PSK（提交后清空，trace 脱敏） |
 
 ## 7. 待补齐项
 
-- Web `UpsStatus` 已补 `host.power_profile`、`backup_reason`、`assist_power_stage`；`assist_target_vout_mv`、`boot.*`、`front_panel.*` 仍未解析。
+- `assist_target_vout_mv`、`boot.*`、`front_panel.*` 不在 Web 的状态呈现模型内。
 - 屏幕 BACKUP 页补 `POL --` / `SAVER / BAL / PERF` 标签，使规格与实现一致。
 - 若要在 Web 展示风扇与板温，需要先扩展 `status` 契约（当前仅屏幕可见）。
-- 若要在一屏 Overview 中展示 REMCAP/FCC 与逐节温度（当前仅 Battery 页呈现），需要允许 Overview 请求 `bq40.core`，但后者与"秒级限频 + 重负载"的诊断定位冲突。
+- REMCAP/FCC 与逐节温度都来自状态快照；不进 Overview 是信息层级取舍，不需要额外请求 `bq40.core`。逐节温度还在 Safety 中作为附加信息呈现。
 - `log_level` 需要在 Settings 页提供控件，或明确保留为仅 API 能力。
 
 ## 8. 维护规则

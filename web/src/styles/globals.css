@@ -4,7 +4,6 @@
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
   overflow-x: hidden;
   background: var(--color-canvas);
@@ -1599,6 +1598,7 @@ textarea::placeholder {
 
 .inline-companion-title-trigger {
   display: inline-flex;
+  cursor: pointer;
   align-items: center;
   min-height: 0;
   padding: 0;
@@ -1636,12 +1636,6 @@ textarea::placeholder {
   color: var(--color-muted);
   font-size: 12px;
   line-height: 1.35;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-2px);
-  transition:
-    opacity 120ms ease-out,
-    transform 120ms ease-out;
 }
 
 .inline-companion-target {
@@ -1679,13 +1673,6 @@ textarea::placeholder {
 .inline-companion-title-popover strong {
   color: var(--color-primary-strong);
   font-size: 12px;
-}
-
-.inline-companion-title-help:hover .inline-companion-title-popover,
-.inline-companion-title-help:focus-within .inline-companion-title-popover {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
 }
 
 .devd-bind-target-select {
@@ -5773,11 +5760,6 @@ textarea::placeholder {
 }
 
 @media (max-width: 520px) {
-  .main-surface.connect-adapt-command {
-    width: 100vw;
-    max-width: 100vw;
-  }
-
   .firmware-stat-strip {
     grid-template-columns: 1fr;
   }
@@ -5796,9 +5778,7 @@ textarea::placeholder {
 
   .connect-adapt-command .connect-wide {
     gap: 14px;
-    width: 100%;
-    max-width: 100%;
-    overflow-x: hidden;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .connect-adapt-command .connect-grid {
@@ -5833,7 +5813,7 @@ textarea::placeholder {
     align-items: flex-start;
   }
 
-  .devd-device-meta,
+  .connect-adapt-command .devd-discovery-panel .devd-device-meta,
   .scan-candidate-meta {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 4px 14px;
@@ -5841,6 +5821,20 @@ textarea::placeholder {
 
   .connect-adapt-command .devd-device-actions {
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .connect-adapt-command .devd-device-actions:has(.devd-bind-target-select) {
+    flex-wrap: nowrap;
+  }
+
+  .connect-adapt-command .devd-bind-target-select {
+    max-width: 100%;
+  }
+
+  .connect-adapt-command .devd-bind-target-select .ui-select-trigger {
+    width: 220px;
+    min-width: 0;
   }
 
   .primary-button.small.split-action-trigger {
@@ -7298,6 +7292,10 @@ textarea::placeholder {
   /* Saved device rows: one compact line. The row itself opens the
    * device, so the duplicate Open button is dropped on phones; the
    * name truncates instead of pushing the actions. */
+  .connect-adapt-command .table-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .connect-adapt-command .table-row {
     gap: 12px;
   }
@@ -7308,7 +7306,7 @@ textarea::placeholder {
   }
 
   .connect-adapt-command .table-row-main strong,
-  .connect-adapt-command .table-row-detail {
+  .connect-adapt-command .table-row-main > span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -7319,6 +7317,11 @@ textarea::placeholder {
     flex-wrap: nowrap;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  .connect-adapt-command .row-actions:has(.channel-switch-actions) {
+    max-width: 62%;
+    flex-wrap: wrap;
   }
 
   .connect-adapt-command .row-actions > .secondary-button {

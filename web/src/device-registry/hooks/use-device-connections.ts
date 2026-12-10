@@ -42,6 +42,7 @@ import {
   waitForPendingDevdLeaseRelease,
 } from "../registry-core";
 import {
+  acceptsFirmwareMismatch,
   assertProbeResultIdentity,
   firmwareMismatchError,
   recordFromDevdProbe,
@@ -73,6 +74,7 @@ export type ConnectionContext = {
 
 type DevdAddSession = {
   deps: ConnectionContext;
+  generation: number;
   input: AddDeviceInput;
   baseUrl: string;
   operationContext?: DeviceOperationContext;
@@ -155,7 +157,10 @@ async function addHttpDeviceFromTarget(
     };
   }
   const result = await probeDevice(baseUrl);
-  assertProbeResultIdentity(result, result.identity.device_id);
+  assertProbeResultIdentity(
+    result,
+    input.expectedDeviceId ?? operationContext?.deviceId ?? result.identity.device_id,
+  );
   const persistedHttpChannel = resolveManualHttpChannelPersistence({
     baseUrl,
     rememberedHttpBaseUrl: input.rememberedHttpBaseUrl,
@@ -232,11 +237,10 @@ async function releasePendingLease(session: DevdAddSession): Promise<void> {
 }
 
 async function scanAndSelectDevdDevice(session: DevdAddSession): Promise<DevdSelection> {
-  const { deps, baseUrl, operationContext, input } = session;
+  const { baseUrl, input } = session;
   const bridgeAuth = bridgeAuthToken(baseUrl) !== null;
   const scan = await scanDevdDevices(baseUrl);
-  if (operationContext && !operationCurrent(deps, operationContext))
-    return { ok: false, result: staleAddDeviceResult() };
+  if (!devdAddIsCurrent(session)) return { ok: false, result: staleAddDeviceResult() };
   const manageableDevices = scan.devices.filter((device) => isManageableDevdDevice(device));
   const selectedDevice = input.devdDeviceId
     ? manageableDevices.find((device) => device.id === input.devdDeviceId)
@@ -264,6 +268,13 @@ async function scanAndSelectDevdDevice(session: DevdAddSession): Promise<DevdSel
   return { ok: true, device: selectedDevice, bridgeAuth };
 }
 
+function devdAddIsCurrent(session: DevdAddSession): boolean {
+  return (
+    session.deps.core.lifecycleGeneration.current === session.generation &&
+    operationCurrent(session.deps, session.operationContext)
+  );
+}
+
 async function addDevdLanDevice(
   session: DevdAddSession,
   selectedDevice: DevdDevice,
@@ -284,6 +295,7 @@ async function addDevdLanDevice(
     };
   }
   const result = await probeDevice(lanBaseUrl);
+  if (!devdAddIsCurrent(session)) return staleAddDeviceResult();
   assertProbeResultIdentity(result, identity.device_id);
   const target: DeviceTarget = {
     deviceId: result.identity.device_id,
@@ -487,10 +499,15 @@ async function acquireDevdLease(
   selectedDevice: DevdDevice,
 ): Promise<DevdLeaseAcquisition> {
   const { reusableLease } = await resolveDevdLease(session, selectedDevice);
+  if (!devdAddIsCurrent(session)) return { ok: false, result: staleAddDeviceResult() };
   if (reusableLease) return { ok: true, lease: reusableLease, reusableLease: true };
   const created = await createDevdLeaseWithRecovery(session, selectedDevice);
   if (!created.ok) return created;
   registerPendingDevdLease(session, selectedDevice, created.lease);
+  if (!devdAddIsCurrent(session)) {
+    await releasePendingLease(session).catch(() => undefined);
+    return { ok: false, result: staleAddDeviceResult() };
+  }
   return created;
 }
 
@@ -512,7 +529,7 @@ async function probeDevdAdd(
     session.existingOperationRecord?.target.deviceId ?? result.identity.device_id,
   );
   const firmwareMatch = await findFirmwareArtifactForIdentity(result.identity);
-  if (!firmwareMatch && !input.ignoreFirmwareMismatch) {
+  if (!firmwareMatch && !acceptsFirmwareMismatch(input.ignoreFirmwareMismatch, result.identity)) {
     if (!reusableLease) await releasePendingLease(session).catch(() => undefined);
     return {
       ok: false,
@@ -599,7 +616,7 @@ async function commitDevdAdd(
       return staleAddDeviceResult();
     }
   }
-  if (operationContext && !operationCurrent(deps, operationContext)) {
+  if (!devdAddIsCurrent(session)) {
     if (!reusableLease) await releasePendingLease(session).catch(() => undefined);
     return staleAddDeviceResult();
   }
@@ -616,7 +633,8 @@ async function recoverDevdAddFailure(
 ): Promise<AddDeviceResult> {
   const { deps, operationContext, existingOperationRecord } = session;
   await releasePendingLease(session).catch(() => undefined);
-  const operationStillCurrent = operationCurrent(deps, operationContext);
+  if (session.generation !== deps.core.lifecycleGeneration.current) return staleAddDeviceResult();
+  const operationStillCurrent = devdAddIsCurrent(session);
   if (session.existingRuntimeClosed && existingOperationRecord && operationStillCurrent) {
     const restored = await deps.restoreDevdRuntime(existingOperationRecord, operationContext);
     const operationStillCurrentAfterRestore = operationCurrent(deps, operationContext);
@@ -783,6 +801,7 @@ export function useAddDevdDeviceConnection(
       const baseUrl = normalizeBaseUrl(input.target);
       const session: DevdAddSession = {
         deps,
+        generation: deps.core.lifecycleGeneration.current,
         input,
         baseUrl,
         operationContext,
@@ -811,7 +830,7 @@ export function useAddDevdDeviceConnection(
         const selection = await scanAndSelectDevdDevice(session);
         if (!selection.ok) return selection.result;
         if (selection.device.transport === "lan")
-          return addDevdLanDevice(session, selection.device);
+          return await addDevdLanDevice(session, selection.device);
         await acquireUnscopedDevdAddLock(session, selection.device);
         const acquired = await acquireDevdLease(session, selection.device);
         if (!acquired.ok) return acquired.result;

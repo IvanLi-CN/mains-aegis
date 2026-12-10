@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Cpu, Globe2, PlugZap, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   getDevdDeviceDiagSnapshot,
@@ -39,7 +39,7 @@ export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
         <span className="battery-chip tone-neutral">API {identity?.api_version ?? "--"}</span>
       </section>
       <div className="detail-grid three">
-        <NetworkCard network={network} />
+        <NetworkCard network={network} live={record.status?.network} />
         <FirmwareCard identity={identity} />
         <HardwareCard hardware={hardware} />
       </div>
@@ -47,12 +47,19 @@ export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
   );
 }
 
-function NetworkCard({ network }: { network: NetworkSummary | null | undefined }) {
-  const state = network?.state ?? null;
+function NetworkCard({
+  network,
+  live,
+}: {
+  network: NetworkSummary | null | undefined;
+  live?: Pick<NetworkSummary, "state" | "ipv4">;
+}) {
+  const state = live?.state ?? network?.state ?? null;
+  const ipv4 = live ? live.ipv4 : network?.ipv4;
   return (
     <InfoPanel title="Network" icon={Globe2}>
       <div className="device-primary-row">
-        <b className="device-primary">{network?.ipv4 ?? "No address"}</b>
+        <b className="device-primary">{ipv4 ?? "No address"}</b>
         <span className={`severity-badge severity-${networkStateTone(state)}`}>
           {state ?? "unknown"}
         </span>
@@ -141,8 +148,8 @@ function networkStateTone(
   }
 }
 
-export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
-  const target = useMemo(
+function useInterlockTarget(record: DeviceRecord) {
+  return useMemo(
     () => devdTpsEnableTarget(record),
     [
       record.serial?.baseUrl,
@@ -156,22 +163,50 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
       record.target.transport,
     ],
   );
+}
+
+function useInterlockControl(record: DeviceRecord) {
+  const target = useInterlockTarget(record);
   const [interlock, setInterlock] = useState<TpsEnableInterlock | null>(null);
   const [feedback, setFeedback] = useState<UiFeedback | null>(null);
   const [releaseFeedback, setReleaseFeedback] = useState<UiFeedback | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const leaseReady = hasInterlockWriteLease(record);
   const targetKey = target
-    ? `${target.baseUrl}\u0000${target.deviceId}\u0000${target.leaseId ?? ""}`
+    ? JSON.stringify([
+        target.baseUrl,
+        target.deviceId,
+        target.leaseId,
+        record.runtimeId,
+        record.serial?.connected,
+        record.connectionState,
+      ])
     : null;
-  const currentTargetKey = useRef(targetKey);
-  currentTargetKey.current = targetKey;
+  const currentTargetKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    currentTargetKey.current = targetKey;
+    return () => {
+      currentTargetKey.current = null;
+    };
+  }, [targetKey]);
+  const readSequence = useRef(0);
+  const confirmedHold = useRef<TpsEnableInterlock | null>(null);
+  const canConfirm = leaseReady && sameHold(interlock, confirmedHold.current);
+  const releaseTrigger = useRef<HTMLButtonElement>(null);
+  const verdictRef = useRef<HTMLDivElement>(null);
+  const releasing = useRef(false);
 
   const refresh = useCallback(
-    async (isActive: () => boolean = () => true) => {
+    async (isActive: () => boolean = () => true, fresh = false) => {
+      if (!fresh && releasing.current) return;
       const refreshTarget = target;
       const refreshTargetKey = targetKey;
-      const isCurrent = () => isActive() && currentTargetKey.current === refreshTargetKey;
+      const sequence = ++readSequence.current;
+      const isCurrent = () =>
+        isActive() &&
+        currentTargetKey.current === refreshTargetKey &&
+        readSequence.current === sequence;
       if (!refreshTarget || record.target.mock) {
         if (isCurrent()) {
           setInterlock(null);
@@ -183,12 +218,14 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
         const snapshot = await getDevdDeviceDiagSnapshot(
           refreshTarget.baseUrl,
           refreshTarget.deviceId,
+          fresh,
         );
         if (!isCurrent()) return;
         const next = snapshot.packages["mcu.runtime"]?.payload?.tps_enable_interlock;
         if (next) {
           setInterlock(next);
           setFeedback(null);
+          return next;
         } else {
           setInterlock(null);
           setFeedback({
@@ -212,6 +249,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
     setReleaseFeedback(null);
     setDialogOpen(false);
     setBusy(false);
+    releasing.current = false;
     void refresh(() => active);
     // A hold asserted after the page loads must still surface; poll while
     // the panel is mounted.
@@ -225,9 +263,22 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
   async function release() {
     const releaseTarget = target;
     const releaseTargetKey = targetKey;
-    if (!releaseTarget?.leaseId) return;
+    if (!canConfirm || releasing.current || !releaseTarget?.leaseId) return;
+    releasing.current = true;
     setBusy(true);
     try {
+      const currentHold = await refresh(undefined, true);
+      if (currentTargetKey.current !== releaseTargetKey) return;
+      if (!sameHold(currentHold, confirmedHold.current)) {
+        setDialogOpen(false);
+        setReleaseFeedback({
+          tone: "error",
+          message:
+            "The MCU hold changed or could not be verified. Review current diagnostics before releasing it.",
+        });
+        return;
+      }
+      readSequence.current++;
       const result = await releaseDevdTpsEnableInterlock(
         releaseTarget.baseUrl,
         releaseTarget.deviceId,
@@ -248,16 +299,66 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
             ),
       );
       setDialogOpen(false);
-      await refresh();
+      await refresh(undefined, true);
     } catch (error) {
       if (currentTargetKey.current !== releaseTargetKey) return;
       setFeedback(errorFeedback(toErrorEnvelope(error)));
     } finally {
-      if (currentTargetKey.current === releaseTargetKey) setBusy(false);
+      if (currentTargetKey.current === releaseTargetKey) {
+        releasing.current = false;
+        setBusy(false);
+      }
     }
   }
 
-  const leaseReady = Boolean(target?.leaseId);
+  function openConfirmation() {
+    confirmedHold.current = interlock;
+    void refresh();
+    setDialogOpen(true);
+  }
+
+  return {
+    interlock,
+    feedback,
+    releaseFeedback,
+    dialogOpen,
+    setDialogOpen,
+    busy,
+    leaseReady,
+    canConfirm,
+    releaseTrigger,
+    verdictRef,
+    release,
+    openConfirmation,
+  };
+}
+
+function hasInterlockWriteLease(record: DeviceRecord): boolean {
+  return Boolean(
+    record.target.rememberedChannels?.devd?.devdDeviceId &&
+      record.target.transport === "devd" &&
+      record.connectionState === "online" &&
+      record.serial?.source === "devd" &&
+      record.serial.connected &&
+      record.serial.leaseId,
+  );
+}
+
+export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
+  const {
+    interlock,
+    feedback,
+    releaseFeedback,
+    dialogOpen,
+    setDialogOpen,
+    busy,
+    leaseReady,
+    canConfirm,
+    releaseTrigger,
+    verdictRef,
+    release,
+    openConfirmation,
+  } = useInterlockControl(record);
   const verdict = interlockVerdict(interlock);
   const releaseHint =
     interlock && !interlock.mcu_drive_low
@@ -267,20 +368,18 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
         : null;
   return (
     <InfoPanel title="TPS enable interlock" icon={ShieldAlert}>
-      <div className={`panel-verdict tone-${verdict.tone}`}>
+      <div className={`panel-verdict tone-${verdict.tone}`} ref={verdictRef} tabIndex={-1}>
         <b>{verdict.word}</b>
         <span>{verdict.caption}</span>
       </div>
       <InterlockState interlock={interlock} />
       <div className="tps-enable-interlock-actions">
         <button
+          ref={releaseTrigger}
           className="secondary-button danger-action tps-enable-interlock-release"
           type="button"
           disabled={!leaseReady || busy || !interlock?.mcu_drive_low}
-          onClick={() => {
-            void refresh();
-            setDialogOpen(true);
-          }}
+          onClick={openConfirmation}
         >
           <ButtonLabel
             icon={RefreshCw}
@@ -293,10 +392,24 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
       </div>
       {feedback ? <FeedbackMessage feedback={feedback} /> : null}
       {releaseFeedback ? <FeedbackMessage feedback={releaseFeedback} /> : null}
-      <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog.Root
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (!busy) setDialogOpen(open);
+        }}
+      >
         <Dialog.Portal>
           <Dialog.Overlay className="pwa-update-dialog-overlay" />
-          <Dialog.Content className="pwa-update-dialog">
+          <Dialog.Content
+            className="pwa-update-dialog"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              (releaseTrigger.current?.disabled
+                ? verdictRef.current
+                : releaseTrigger.current
+              )?.focus();
+            }}
+          >
             <Dialog.Title className="pwa-update-dialog-title">
               Release MCU TPS_EN inhibit
             </Dialog.Title>
@@ -313,7 +426,7 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
               <button
                 className="primary-button"
                 type="button"
-                disabled={busy}
+                disabled={busy || !canConfirm}
                 onClick={() => void release()}
               >
                 <ButtonLabel
@@ -328,6 +441,18 @@ export function TpsEnableInterlockPanel({ record }: { record: DeviceRecord }) {
         </Dialog.Portal>
       </Dialog.Root>
     </InfoPanel>
+  );
+}
+
+function sameHold(
+  current: TpsEnableInterlock | null | undefined,
+  confirmed: TpsEnableInterlock | null,
+): boolean {
+  return (
+    current?.mcu_drive_low === true &&
+    confirmed?.mcu_drive_low === true &&
+    current.asserted_at_ms === confirmed.asserted_at_ms &&
+    current.last_release_at_ms === confirmed.last_release_at_ms
   );
 }
 

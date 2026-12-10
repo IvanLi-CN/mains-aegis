@@ -84,7 +84,6 @@ export function markClosedRuntimeUnavailableRecord(
         : candidate.serial?.source === "web_serial"
           ? { ...candidate.serial, connected: false }
           : candidate.serial,
-    lastUpdated: new Date().toISOString(),
   };
 }
 
@@ -148,13 +147,14 @@ export function mergeDevdSerial(
   session: DevdSerialSession,
   lease?: DevdLeaseSnapshot,
 ): DeviceRecord {
-  const liveError = session.connected
-    ? liveStatusErrorState(record)
-    : {
-        error: record.error,
-        errorSource: record.errorSource,
-        commandError: record.commandError,
-      };
+  const liveError =
+    session.connected && record.error?.code !== "devd_stream_failed"
+      ? liveStatusErrorState(record)
+      : {
+          error: record.error,
+          errorSource: record.errorSource,
+          commandError: record.commandError,
+        };
   return {
     ...record,
     target: {
@@ -172,7 +172,7 @@ export function mergeDevdSerial(
     },
     connectionState: session.connected ? "online" : record.connectionState,
     ...liveError,
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: session.status ? new Date().toISOString() : record.lastUpdated,
     status: session.status ?? record.status,
     settings: session.settings,
     network:
@@ -379,7 +379,6 @@ export function updateSerialSettings(
   const nextRecord: DeviceRecord = {
     ...record,
     settings: nextSettings,
-    lastUpdated: new Date().toISOString(),
   };
   if (!record.serial) return nextRecord;
   return appendSerialLog(
@@ -415,7 +414,6 @@ export function patchSerialStatusRecord(
     error: clearError ? null : record.error,
     errorSource: clearError ? undefined : record.errorSource,
     commandError: clearError ? undefined : record.commandError,
-    lastUpdated: new Date().toISOString(),
   };
   if (!record.serial) return nextRecord;
   return appendSerialLog(
@@ -455,7 +453,6 @@ export function recoverReadRecord(
           : undefined
         : record.errorSource,
     commandError: record.commandError,
-    lastUpdated: new Date().toISOString(),
     serial:
       record.serial && (transport === "serial" || transport === "devd")
         ? {
@@ -510,7 +507,7 @@ export function mergeLanDeviceSnapshot(
     error: null,
     errorSource: undefined,
     commandError: undefined,
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: status ? new Date().toISOString() : record.lastUpdated,
   };
   if (!record.serial) return nextRecord;
   return appendSerialLog(
@@ -528,7 +525,7 @@ function mergeDeviceSettings(current: DeviceSettings, patch: DeviceSettingsPatch
   return {
     wifi: {
       configured: patch.wifi_configured ?? current.wifi.configured,
-      ssid: patch.wifi_ssid ?? current.wifi.ssid,
+      ssid: patch.wifi_ssid === undefined ? current.wifi.ssid : patch.wifi_ssid,
     },
     log_level: patch.log_level ?? current.log_level,
     manual_charge: patch.manual_charge ?? current.manual_charge,

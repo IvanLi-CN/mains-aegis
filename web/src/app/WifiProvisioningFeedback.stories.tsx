@@ -78,7 +78,7 @@ function FeedbackGallery({ scenarios }: { scenarios: FeedbackScenario[] }) {
 
 const success: UiFeedback = {
   tone: "success",
-  message: "WiFi connected to LabNet at 192.168.31.42",
+  message: "WiFi connected to cleared:LabNet at 192.168.31.42",
 };
 
 const saveFailure: UiFeedback = {
@@ -186,7 +186,9 @@ const scenarios: FeedbackScenario[] = [
     body: (
       <WifiFormPreview
         busy={null}
-        callout={<WifiProvisioningCallout id="story-save-success" feedback={success} />}
+        callout={
+          <WifiProvisioningCallout id="story-save-success" feedback={success} outcome="connected" />
+        }
       />
     ),
   },
@@ -218,6 +220,10 @@ export const StateGallery: Story = {
     await expect(canvas.getByText("Connect failure bubble")).toBeInTheDocument();
     await expect(canvas.getByText("wifi_disconnect_timeout")).toBeInTheDocument();
     await expect(canvas.getByText("wifi_connect_failed")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("WiFi connected to cleared:LabNet at 192.168.31.42"),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText("WiFi connected", { exact: true })).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Saving" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Clearing" })).toBeDisabled();
   },

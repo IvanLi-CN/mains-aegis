@@ -1,6 +1,6 @@
 import type { ActiveAlert } from "../../api/types";
 
-export const alertCopy: Record<ActiveAlert["alert_id"], { title: string; summary: string }> = {
+const alertCopy: Record<string, { title: string; summary: string }> = {
   mains_absent_dc: { title: "Mains absent", summary: "DC input power is unavailable." },
   high_stress: { title: "High stress", summary: "The system is operating under thermal stress." },
   battery_low_no_mains: { title: "Battery low", summary: "Battery is low with no mains input." },
@@ -26,3 +26,9 @@ export const alertCopy: Record<ActiveAlert["alert_id"], { title: string; summary
     summary: "The battery protection path is active.",
   },
 };
+
+export function getAlertCopy(alert: ActiveAlert): { title: string; summary: string } {
+  return Object.hasOwn(alertCopy, alert.alert_id)
+    ? alertCopy[alert.alert_id]
+    : { title: alert.alert_id, summary: alert.summary ?? "" };
+}

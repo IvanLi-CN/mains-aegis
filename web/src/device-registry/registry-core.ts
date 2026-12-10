@@ -52,6 +52,7 @@ export async function waitForPendingDevdLeaseRelease(
 }
 
 export type DeviceRegistryCore = {
+  lifecycleGeneration: MutableRefObject<number>;
   recordsRef: MutableRefObject<DeviceRecord[]>;
   setRecords: Dispatch<SetStateAction<DeviceRecord[]>>;
   streams: MutableRefObject<Map<string, StatusStream>>;

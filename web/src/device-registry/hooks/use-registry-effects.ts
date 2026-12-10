@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import {
   type DevdSerialEvent,
   type DevdSerialEventStream,
@@ -9,7 +9,6 @@ import {
 import { type StatusStream, subscribeStatusStream } from "../../api/statusStream";
 import type { DeviceRecord, UpsStatus } from "../../api/types";
 import type { DemoSeed } from "../../fixtures/mockDevices";
-import { makeMockRecords } from "../../fixtures/mockDevices";
 import {
   rememberedHttpBaseUrl,
   rememberedHttpBaseUrls,
@@ -46,7 +45,7 @@ type DevdStreamMeta = {
   baseUrl: string;
   leaseId: string;
   attempts: number;
-  lastAttemptAt: number;
+  retryTimer?: number;
 };
 
 const DEVD_STREAM_MAX_ATTEMPTS = 6;
@@ -65,13 +64,21 @@ function devdStreamBackoffMs(attempts: number): number {
   return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempts - 1));
 }
 
-function resetSeedRuntime(core: DeviceRegistryCore): void {
+function forgetDevdStream(core: DeviceRegistryCore, deviceId: string): void {
+  const meta = getDevdStreamMeta(core);
+  window.clearTimeout(meta.get(deviceId)?.retryTimer);
+  meta.delete(deviceId);
+  core.devdStreams.current.get(deviceId)?.close();
+  core.devdStreams.current.delete(deviceId);
+}
+
+export function resetRegistryRuntime(core: DeviceRegistryCore): void {
+  core.lifecycleGeneration.current += 1;
+  for (const record of core.recordsRef.current) releaseDevdLeaseForRecord(record, true);
   for (const stream of core.streams.current.values()) stream.close();
   core.streams.current.clear();
   core.streamBaseUrls.current.clear();
-  for (const stream of core.devdStreams.current.values()) stream.close();
-  core.devdStreams.current.clear();
-  getDevdStreamMeta(core).clear();
+  for (const deviceId of getDevdStreamMeta(core).keys()) forgetDevdStream(core, deviceId);
   for (const heartbeat of core.devdLeaseHeartbeats.current.values())
     window.clearInterval(heartbeat);
   core.devdLeaseHeartbeats.current.clear();
@@ -103,12 +110,8 @@ function syncSeedFromUrl(
   if (seedRef.current === nextSeed) return;
   seedRef.current = nextSeed;
   setActiveDemoSeed(nextSeed);
-  resetSeedRuntime(core);
-  if (!nextSeed) {
-    core.setRecords(loadInitialRecords(null));
-    return;
-  }
-  core.setRecords(makeMockRecords(nextSeed));
+  resetRegistryRuntime(core);
+  core.setRecords(loadInitialRecords(nextSeed));
 }
 
 export function useRegistryPersistenceEffect(
@@ -165,13 +168,7 @@ function handleDevdStreamEvent(
   // A live event means the stream recovered; the next failure starts from
   // the first backoff step again (keep the identity for the cleanup check).
   const meta = getDevdStreamMeta(core).get(record.target.deviceId);
-  if (meta && meta.attempts > 0) {
-    getDevdStreamMeta(core).set(record.target.deviceId, {
-      ...meta,
-      attempts: 0,
-      lastAttemptAt: 0,
-    });
-  }
+  if (meta) meta.attempts = 0;
   if (event.kind === "serial_trace" && event.payload.trace)
     appendSerialTraceToSession(core, event.payload.trace, record.target.deviceId);
   if (event.kind === "serial_log" && event.payload.log)
@@ -183,14 +180,13 @@ function handleDevdStreamEvent(
       candidate.target.deviceId === record.target.deviceId &&
       candidate.target.transport === "devd" &&
       candidate.serial?.source === "devd" &&
-      candidate.serial.baseUrl === devdBaseUrl &&
+      (candidate.serial.baseUrl ?? "") === devdBaseUrl &&
       candidate.serial.leaseId === leaseId
         ? {
             ...candidate,
             streamState: "streaming",
             connectionState: "online",
             ...liveStatusErrorState(candidate),
-            lastUpdated: new Date().toISOString(),
           }
         : candidate,
     ),
@@ -209,14 +205,11 @@ function handleDevdStreamError(
   const operationToken = core.deviceOperationGenerations.current.get(record.target.deviceId);
   core.devdStreams.current.get(record.target.deviceId)?.close();
   core.devdStreams.current.delete(record.target.deviceId);
-  const meta = getDevdStreamMeta(core);
-  const attempts = (meta.get(record.target.deviceId)?.attempts ?? 0) + 1;
-  meta.set(record.target.deviceId, {
-    baseUrl: devdBaseUrl,
-    leaseId,
-    attempts,
-    lastAttemptAt: Date.now(),
-  });
+  const deviceId = record.target.deviceId;
+  const states = getDevdStreamMeta(core);
+  const meta = states.get(deviceId);
+  if (!meta) return;
+  const attempts = ++meta.attempts;
   const exhausted = attempts >= DEVD_STREAM_MAX_ATTEMPTS;
   // Reconnect with bounded backoff; surface the failure instead of silently
   // re-subscribing with the same broken lease.
@@ -225,7 +218,7 @@ function handleDevdStreamError(
       candidate.target.deviceId === record.target.deviceId &&
       candidate.target.transport === "devd" &&
       candidate.serial?.source === "devd" &&
-      candidate.serial.baseUrl === devdBaseUrl &&
+      (candidate.serial.baseUrl ?? "") === devdBaseUrl &&
       candidate.serial.leaseId === leaseId
         ? {
             ...candidate,
@@ -236,7 +229,7 @@ function handleDevdStreamError(
                 ? "The devd serial event stream stopped after repeated failures."
                 : "The devd serial event stream failed; reconnecting with backoff.",
               retryable: true,
-              details: { baseUrl: devdBaseUrl, leaseId, attempts },
+              details: { attempts },
             },
             errorSource: "transport",
           }
@@ -244,11 +237,13 @@ function handleDevdStreamError(
     ),
   );
   if (!exhausted) {
-    window.setTimeout(() => {
+    meta.retryTimer = window.setTimeout(() => {
+      meta.retryTimer = undefined;
+      if (states.get(deviceId) !== meta) return;
       const current = core.recordsRef.current.find(
-        (candidate) => candidate.target.deviceId === record.target.deviceId,
+        (candidate) => candidate.target.deviceId === deviceId,
       );
-      if (current?.serial?.source !== "devd" || !current.serial.connected) return;
+      if (!current || !matchesDevdStream(current, meta)) return;
       subscribeDevdRecordStream(core, reads, current);
     }, devdStreamBackoffMs(attempts));
   }
@@ -262,43 +257,50 @@ function handleDevdStreamError(
     .catch(() => undefined);
 }
 
+function matchesDevdStream(record: DeviceRecord, meta: DevdStreamMeta): boolean {
+  return (
+    record.target.transport === "devd" &&
+    record.serial?.source === "devd" &&
+    record.serial.connected &&
+    (record.serial.baseUrl ?? "") === meta.baseUrl &&
+    record.serial.leaseId === meta.leaseId
+  );
+}
+
 function subscribeDevdRecordStream(
   core: DeviceRegistryCore,
   reads: DevdStreamReads,
   record: DeviceRecord,
 ): void {
-  const devdBaseUrl = record.serial?.source === "devd" ? record.serial.baseUrl : null;
-  const leaseId = record.serial?.leaseId;
-  if (!devdBaseUrl || !leaseId || !record.serial?.connected) return;
-  const meta = getDevdStreamMeta(core);
-  const existingMeta = meta.get(record.target.deviceId);
-  const existing = core.devdStreams.current.get(record.target.deviceId);
-  if (existing && existingMeta?.baseUrl === devdBaseUrl && existingMeta.leaseId === leaseId) return;
-  if (existing) {
-    // A lease or base URL change invalidates the old subscription.
-    existing.close();
-    core.devdStreams.current.delete(record.target.deviceId);
+  if (
+    record.target.transport !== "devd" ||
+    record.serial?.source !== "devd" ||
+    !record.serial.leaseId ||
+    !record.serial.connected
+  )
+    return;
+  const { leaseId, baseUrl: devdBaseUrl = "" } = record.serial;
+  const baseUrl = devdBaseUrl ?? "";
+  const deviceId = record.target.deviceId;
+  const states = getDevdStreamMeta(core);
+  let meta = states.get(deviceId);
+  if (!meta || !matchesDevdStream(record, meta)) {
+    forgetDevdStream(core, deviceId);
+    meta = { baseUrl, leaseId, attempts: 0 };
+    states.set(deviceId, meta);
   }
   if (
-    existingMeta &&
-    existingMeta.attempts > 0 &&
-    (existingMeta.attempts >= DEVD_STREAM_MAX_ATTEMPTS ||
-      Date.now() - existingMeta.lastAttemptAt < devdStreamBackoffMs(existingMeta.attempts))
+    core.devdStreams.current.has(deviceId) ||
+    meta.retryTimer !== undefined ||
+    meta.attempts >= DEVD_STREAM_MAX_ATTEMPTS
   )
     return;
   let subscription: DevdSerialEventStream;
-  subscription = subscribeDevdSerialEvents(devdBaseUrl, leaseId, {
-    onEvent: (event) =>
-      handleDevdStreamEvent(core, record, devdBaseUrl, leaseId, subscription, event),
-    onError: () => handleDevdStreamError(core, reads, record, devdBaseUrl, leaseId, subscription),
+  subscription = subscribeDevdSerialEvents(baseUrl, leaseId, {
+    onEvent: (event) => handleDevdStreamEvent(core, record, baseUrl, leaseId, subscription, event),
+    onError: () => handleDevdStreamError(core, reads, record, baseUrl, leaseId, subscription),
   });
-  core.devdStreams.current.set(record.target.deviceId, subscription);
-  meta.set(record.target.deviceId, {
-    baseUrl: devdBaseUrl,
-    leaseId,
-    attempts: existingMeta?.attempts ?? 0,
-    lastAttemptAt: existingMeta?.lastAttemptAt ?? 0,
-  });
+  core.devdStreams.current.set(deviceId, subscription);
 }
 
 export function useDevdStreamsEffect(
@@ -309,24 +311,15 @@ export function useDevdStreamsEffect(
 ): void {
   const { beginDeviceRead, updateDevdSerialSnapshot } = reads;
   useEffect(() => {
-    if (demoSeed) return;
     const streamReads: DevdStreamReads = { beginDeviceRead, updateDevdSerialSnapshot };
-    for (const record of records) subscribeDevdRecordStream(core, streamReads, record);
-    for (const [deviceId, stream] of core.devdStreams.current.entries()) {
-      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
-      const meta = getDevdStreamMeta(core).get(deviceId);
-      const identityMatches =
-        record &&
-        record.serial?.source === "devd" &&
-        record.serial.connected &&
-        record.serial.baseUrl === meta?.baseUrl &&
-        record.serial.leaseId === meta?.leaseId;
-      if (!identityMatches) {
-        stream.close();
-        core.devdStreams.current.delete(deviceId);
-        getDevdStreamMeta(core).delete(deviceId);
-      }
+    for (const [deviceId, meta] of getDevdStreamMeta(core)) {
+      const record = demoSeed
+        ? undefined
+        : records.find((candidate) => candidate.target.deviceId === deviceId);
+      if (!record || !matchesDevdStream(record, meta)) forgetDevdStream(core, deviceId);
     }
+    if (!demoSeed)
+      for (const record of records) subscribeDevdRecordStream(core, streamReads, record);
   }, [beginDeviceRead, core, demoSeed, records, updateDevdSerialSnapshot]);
 }
 
@@ -349,7 +342,7 @@ function handleHttpStreamStatus(
   )
     return;
   const expectedDeviceId = currentRecord.identity?.device_id ?? currentRecord.target.deviceId;
-  if (!status.device_id) {
+  if (status.device_id !== expectedDeviceId) {
     subscription.close();
     core.streams.current.delete(record.target.deviceId);
     core.streamBaseUrls.current.delete(record.target.deviceId);
@@ -365,7 +358,6 @@ function handleHttpStreamStatus(
     void reads.refreshDevice(record.target.deviceId);
     return;
   }
-  if (status.device_id !== expectedDeviceId) return;
   core.setRecords((current) =>
     current.map((candidate) =>
       candidate.target.deviceId === record.target.deviceId &&
@@ -401,7 +393,6 @@ function handleHttpStreamHeartbeat(
         ? {
             ...candidate,
             streamState: "streaming",
-            lastUpdated: new Date().toISOString(),
           }
         : candidate,
     ),
@@ -495,7 +486,6 @@ function handleHttpStreamRecoveryFailure(
             error: envelope,
             errorSource: "transport",
             commandError: candidate.commandError,
-            lastUpdated: new Date().toISOString(),
           }
         : candidate,
     ),
@@ -629,27 +619,12 @@ export function useRegistryTeardownEffects(
       for (const record of records) releaseDevdLeaseForRecord(record, true);
     };
     window.addEventListener("pagehide", releaseLeases);
-    window.addEventListener("beforeunload", releaseLeases);
-    return () => {
-      window.removeEventListener("pagehide", releaseLeases);
-      window.removeEventListener("beforeunload", releaseLeases);
-    };
+    return () => window.removeEventListener("pagehide", releaseLeases);
   }, [records]);
 
-  const initialRecordsRef = useRef(records);
   useEffect(() => {
     return () => {
-      for (const stream of core.streams.current.values()) stream.close();
-      core.streams.current.clear();
-      core.streamBaseUrls.current.clear();
-      for (const stream of core.devdStreams.current.values()) stream.close();
-      core.devdStreams.current.clear();
-      for (const heartbeat of core.devdLeaseHeartbeats.current.values())
-        window.clearInterval(heartbeat);
-      core.devdLeaseHeartbeats.current.clear();
-      for (const record of initialRecordsRef.current) releaseDevdLeaseForRecord(record, true);
-      for (const session of core.serialSessions.current.values()) void session.close();
-      core.serialSessions.current.clear();
+      resetRegistryRuntime(core);
     };
   }, [core]);
 }

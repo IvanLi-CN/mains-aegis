@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { ChargeControlDetail, DeviceRecord, DeviceSettings } from "../../api/types";
 import { formatCurrent } from "../../utils/format";
 import { powerReasonLabel } from "../shared/battery-issues";
@@ -20,11 +20,12 @@ export type ChargeRequestDialogState = {
   setRequestDialogOpen: Dispatch<SetStateAction<boolean>>;
   previewBusy: boolean;
   previewDetail: ChargeControlDetail | null;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   dialogFeedback: UiFeedback | null;
   busy: "request-save" | "request-start" | "stop" | "confirm" | null;
   openRequestDialog: () => void;
   onRequestDialogSaveDefaults: () => Promise<void>;
-  onRequestDialogStart: (confirmLoop?: boolean) => Promise<void>;
+  onRequestDialogStart: () => Promise<void>;
   onRequestDialogStop: () => Promise<void>;
 };
 

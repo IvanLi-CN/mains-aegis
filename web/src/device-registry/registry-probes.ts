@@ -125,6 +125,29 @@ export function firmwareMismatchError(identity: Identity): DeviceRecord["error"]
   };
 }
 
+export function mismatchConsentFromError(error: DeviceRecord["error"]) {
+  if (error?.code !== "firmware_artifact_mismatch") return undefined;
+  const details = error.details;
+  if (
+    !details ||
+    typeof details !== "object" ||
+    !("device_id" in details) ||
+    !("build_id" in details)
+  )
+    return undefined;
+  const { device_id: deviceId, build_id: buildId } = details;
+  return typeof deviceId === "string" && typeof buildId === "string"
+    ? { deviceId, buildId }
+    : undefined;
+}
+
+export function acceptsFirmwareMismatch(
+  consent: { deviceId: string; buildId: string } | undefined,
+  identity: Identity,
+): boolean {
+  return consent?.deviceId === identity.device_id && consent.buildId === identity.firmware.build_id;
+}
+
 export function assertProbeResultIdentity(result: ProbeResult, expectedDeviceId: string): void {
   if (
     result.identity.device_id !== expectedDeviceId ||

@@ -61,6 +61,10 @@ export const BatteryDetail: Story = {
     await expect(await canvas.findByText("Cell detail")).toBeInTheDocument();
     await expect(await canvas.findByText("Δ 13 mV")).toBeInTheDocument();
     await expect(await canvas.findByText("BAL C2, C4")).toBeInTheDocument();
+    await expect(canvas.getByRole("img", { name: "C1 not balancing" })).toBeInTheDocument();
+    await expect(canvas.getByRole("img", { name: "C2 balancing" })).toBeInTheDocument();
+    await expect(canvas.getByRole("img", { name: "C3 not balancing" })).toBeInTheDocument();
+    await expect(canvas.getByRole("img", { name: "C4 balancing" })).toBeInTheDocument();
     await expect(await canvas.findByText("Start Δ 3 mV")).toBeInTheDocument();
     await expect(await canvas.findByText("C1")).toBeInTheDocument();
     await expect(await canvas.findByText("3.81 V")).toBeInTheDocument();
@@ -98,26 +102,17 @@ export const PowerDetail: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "Charging" })).toBeInTheDocument();
     await expect(await canvas.findByRole("heading", { name: "Discharging" })).toBeInTheDocument();
-    await expect(await canvas.findByText("Input")).toBeInTheDocument();
-    await expect(await canvas.findByText("Output gate")).toBeInTheDocument();
-    await expect(await canvas.findByText("Policy target")).toBeInTheDocument();
-    await expect(await canvas.findByText("Limit reason")).toBeInTheDocument();
-    await expect(await canvas.findByText("headroom")).toBeInTheDocument();
-    await expect(await canvas.findByText("500 mA")).toBeInTheDocument();
-    await expect(await canvas.findByText("42 mA / 100 mA")).toBeInTheDocument();
-    const chargeStatus = canvasElement.querySelector(
-      '[data-evidence-target="charge-control"] .charge-control-status',
+    await expect(await canvas.findByRole("heading", { name: "Input" })).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
+    await expect(await canvas.findByText(/reason none · TPS 42 mA \/ 100 mA/)).toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole("button", { name: "Request manual charge" }));
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "Request manual charge" }),
     );
-    const chargeBadge = canvasElement.querySelector(
-      '[data-evidence-target="charge-control"] .charge-control-status .severity-badge',
-    );
-    expect(chargeStatus).not.toBeNull();
-    expect(chargeBadge).not.toBeNull();
-    const statusWidth = chargeStatus?.getBoundingClientRect().width ?? 0;
-    const badgeWidth = chargeBadge?.getBoundingClientRect().width ?? 0;
-    expect(statusWidth).toBeGreaterThan(0);
-    expect(badgeWidth).toBeGreaterThan(0);
-    expect(badgeWidth).toBeLessThan(statusWidth * 0.5);
+    await expect(dialog.getByRole("group", { name: "Charge target" })).toBeInTheDocument();
+    await expect(dialog.getByRole("group", { name: "Charge speed" })).toBeInTheDocument();
+    await expect(dialog.getByRole("group", { name: "Timer" })).toBeInTheDocument();
+    await expect(dialog.getByRole("button", { name: "Save defaults" })).toBeInTheDocument();
   },
 };
 
@@ -126,9 +121,7 @@ export const PowerWatch: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/power", "power-watch"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("watch")).toBeInTheDocument();
-    await expect(await canvas.findByText("vin_drop_watch")).toBeInTheDocument();
-    await expect(await canvas.findByText("300 mA")).toBeInTheDocument();
+    await expect(await canvas.findByText(/reason VIN drop watch · TPS/)).toBeInTheDocument();
   },
 };
 
@@ -137,12 +130,9 @@ export const PowerLimited: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/power", "power-limited"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("limited")).toBeInTheDocument();
-    await expect(await canvas.findByText("TPS output current")).toBeInTheDocument();
     await expect(
-      await canvas.findByText("Stopped: TPS output current 128 mA > 100 mA"),
+      await canvas.findByText(/reason TPS output current · TPS 128 mA \/ 100 mA/),
     ).toBeInTheDocument();
-    await expect(await canvas.findByText("100 mA")).toBeInTheDocument();
   },
 };
 
@@ -151,12 +141,10 @@ export const PowerCooldown: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/power", "power-cooldown"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("cooldown")).toBeInTheDocument();
     await expect(await canvas.findByText("Cooldown retry wait")).toBeInTheDocument();
     await expect(
-      await canvas.findByText("Stopped: TPS output current 116 mA > 100 mA"),
+      await canvas.findByText(/reason TPS output current · TPS 116 mA \/ 100 mA/),
     ).toBeInTheDocument();
-    await expect(await canvas.findByText("0 mA")).toBeInTheDocument();
   },
 };
 
@@ -180,26 +168,6 @@ export const SettingsAdvancedPower: Story = {
     await expect(
       await canvas.findByRole("button", { name: "Reset to device default" }),
     ).toBeInTheDocument();
-    const applyPrefsButton = await canvas.findByRole("button", {
-      name: "Apply prefs",
-    });
-    expect(applyPrefsButton.getBoundingClientRect().height).toBeLessThanOrEqual(80);
-    const manualPrefsForm = applyPrefsButton.closest("form");
-    expect(manualPrefsForm).not.toBeNull();
-    const manualPreferenceControls = Array.from(
-      manualPrefsForm?.querySelectorAll(".ui-segmented-control.is-compact") ?? [],
-    );
-    expect(manualPreferenceControls).toHaveLength(3);
-    for (const control of manualPreferenceControls) {
-      expect(control.getBoundingClientRect().height).toBeLessThanOrEqual(38);
-    }
-    const manualPreferenceRows = Array.from(
-      manualPrefsForm?.querySelectorAll(".control-row") ?? [],
-    );
-    expect(manualPreferenceRows).toHaveLength(3);
-    for (const row of manualPreferenceRows) {
-      expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(120);
-    }
   },
 };
 
@@ -208,13 +176,7 @@ export const DeviceHardwareCapabilities: Story = {
   render: () => renderApp("/devices/mains-aegis-a1b2c3/device"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByRole("heading", { name: "Hardware capabilities" }),
-    ).toBeInTheDocument();
-    await expect(await canvas.findByText("output_profile")).toBeInTheDocument();
-    await expect(await canvas.findByText("19v")).toBeInTheDocument();
-    await expect(await canvas.findByText("rated_vout_mv")).toBeInTheDocument();
-    await expect(await canvas.findByText("19000 mV")).toBeInTheDocument();
-    await expect(await canvas.findByText("Hardware identity")).toBeInTheDocument();
+    await expect(await canvas.findByRole("heading", { name: "Hardware" })).toBeInTheDocument();
+    await expect(await canvas.findByText("19v profile · Hardware identity")).toBeInTheDocument();
   },
 };

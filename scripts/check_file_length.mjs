@@ -2,88 +2,68 @@
 // Per-file line budget. Biome caps functions, not files, so this keeps a
 // ratchet on the few files that are still large: a baselined file may shrink
 // but never grow, and any new file must stay under the default budget.
-import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFile, stat } from "node:fs/promises";
+import { readBudgetBaseline } from "./web-budget-baseline.mjs";
 
-const ROOT = process.cwd();
 const DEFAULT_MAX_LINES = 1200;
-const TARGETS = ["web/src", "docs-site/src", "scripts"];
-const EXTENSIONS = [".ts", ".tsx", ".css", ".mjs", ".js"];
-const SKIP_DIRS = new Set(["node_modules", "dist", "public", ".impeccable", "storybook-static"]);
-
-const baseline = JSON.parse(
-  await readFile(join(ROOT, "scripts/file-length-baseline.json"), "utf8"),
-);
-
-async function walk(dir) {
-  const entries = await readdir(join(ROOT, dir), { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await walk(path)));
-    else if (EXTENSIONS.some((extension) => entry.name.endsWith(extension))) files.push(path);
-  }
-  return files;
-}
+const TARGETS = ["web/src", "docs-site/src", "docs-site/docs", "scripts"];
+const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx|css)$/;
+const GENERATED = /(?:^|\/)(?:node_modules|dist|public|\.impeccable|storybook-static)\/|\.min\./;
 
 function countLines(text) {
   if (text.length === 0) return 0;
-  const newlines = text.split("\n").length - 1;
+  let newlines = 0;
+  for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1))
+    newlines += 1;
   return text.endsWith("\n") ? newlines : newlines + 1;
 }
 
-const files = [];
-const missingTargets = [];
+const { current: baseline, previous } = await readBudgetBaseline(
+  "scripts/file-length-baseline.json",
+);
 for (const target of TARGETS) {
-  try {
-    files.push(...(await walk(target)));
-  } catch (error) {
-    // Only a missing target is a skip; anything else must fail the gate.
-    if (error?.code === "ENOENT") {
-      missingTargets.push(target);
-      continue;
-    }
-    throw error;
-  }
+  if (!(await stat(target)).isDirectory()) throw new Error(`Missing budget directory: ${target}`);
 }
 
-if (missingTargets.length > 0) {
-  console.error("File length budget targets are missing (renamed or removed?):");
-  for (const target of missingTargets) console.error(`  ${target}`);
-  process.exit(1);
-}
-
+const candidates = new Set(
+  execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...TARGETS],
+    { encoding: "utf8" },
+  )
+    .split("\0")
+    .filter((file) => SOURCE.test(file) && !GENERATED.test(file)),
+);
+const exceptions = new Set(Object.keys(baseline));
 const violations = [];
-const tightenable = [];
-for (const file of files.sort()) {
-  const lines = countLines(await readFile(join(ROOT, file), "utf8"));
+let checked = 0;
+for (const file of [...candidates].sort()) {
+  const source = await readFile(file, "utf8").catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (source === null) continue;
+  checked += 1;
+  const lines = countLines(source);
   const cap = baseline[file] ?? DEFAULT_MAX_LINES;
-  if (lines > cap) violations.push({ file, lines, cap });
-  else if (baseline[file] !== undefined && lines < cap) tightenable.push({ file, lines, cap });
+  if (exceptions.delete(file) && lines > DEFAULT_MAX_LINES && lines < cap)
+    violations.push(`${file}: lower baseline from ${cap} to ${lines}`);
+  if (lines > cap) violations.push(`${file}: ${lines} lines (cap ${cap})`);
+  else if (Object.hasOwn(baseline, file) && lines <= DEFAULT_MAX_LINES)
+    violations.push(`${file}: remove exception; within default cap`);
 }
 
-// A baseline entry whose file disappeared must surface so the stale cap is
-// removed instead of silently granting headroom.
-for (const file of Object.keys(baseline)) {
-  if (!files.includes(file)) tightenable.push({ file, lines: 0, cap: baseline[file] });
-}
-
-if (violations.length > 0) {
-  console.error("File length budget exceeded:");
-  for (const { file, lines, cap } of violations) {
-    console.error(`  ${relative(ROOT, file)}: ${lines} lines (cap ${cap})`);
+for (const file of exceptions) violations.push(`${file}: remove stale exception`);
+if (previous) {
+  for (const [file, cap] of Object.entries(baseline)) {
+    const priorCap = previous[file] ?? DEFAULT_MAX_LINES;
+    if (cap > priorCap) violations.push(`${file}: cap increased from ${priorCap} to ${cap}`);
   }
-  console.error(
-    "Split the file, or lower the baseline in scripts/file-length-baseline.json if it is a planned exception.",
-  );
+}
+if (violations.length > 0) {
+  console.error(`File length budget failed:\n  ${violations.join("\n  ")}`);
   process.exit(1);
 }
 
-if (tightenable.length > 0) {
-  console.log("Baseline can be tightened:");
-  for (const { file, lines, cap } of tightenable) {
-    console.log(`  ${relative(ROOT, file)}: ${cap} -> ${lines}`);
-  }
-}
-console.log(`File length budget ok (${files.length} files, default cap ${DEFAULT_MAX_LINES}).`);
+console.log(`File length budget ok (${checked} files, default cap ${DEFAULT_MAX_LINES}).`);

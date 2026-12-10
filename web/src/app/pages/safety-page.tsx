@@ -41,13 +41,14 @@ function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const chargeAllowed =
     hasBattery === true &&
     battery?.charge_fet_on === true &&
+    status?.charger.allow_charge === true &&
     charger !== "fault" &&
     charger !== "err";
   const dischargeAllowed =
     hasBattery === true &&
     battery?.discharge_fet_on === true &&
     gate === "none" &&
-    battery?.discharge_ready !== false;
+    battery?.discharge_ready === true;
   const verdict = protectionVerdict({
     battery,
     hasBattery,

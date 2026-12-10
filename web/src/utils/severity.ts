@@ -1,15 +1,37 @@
-import type { DeviceRecord, UpsStatus } from "../api/types";
+import type { ActiveAlertsSnapshot, DeviceRecord, UpsStatus } from "../api/types";
 
 export type Severity = "critical" | "warning" | "info" | "ok" | "offline";
 
-export function deviceSeverity(record: DeviceRecord): Severity {
+export function activeAlertSeverity(
+  snapshot: ActiveAlertsSnapshot | null | undefined,
+): "warning" | "critical" | null {
+  if (!snapshot?.alerts.length) return null;
+  return snapshot.alerts.some((alert) => alert.severity === "critical") ? "critical" : "warning";
+}
+
+export function deviceSeverity(
+  record: DeviceRecord,
+  snapshot?: ActiveAlertsSnapshot | null,
+): Severity {
   if (record.connectionState === "offline") return "offline";
-  if (record.connectionState === "error" || record.status?.mode === "fault") return "critical";
-  if (!record.status) return "info";
-  if (record.status.battery.no_battery || !record.status.battery.discharge_ready) return "critical";
-  if (record.status.battery.issue_detail) return "critical";
-  if (record.status.thermal?.tmp_a_state === "hot" || record.status.thermal?.tmp_b_state === "hot")
+  const alerts = activeAlertSeverity(snapshot);
+  if (
+    alerts === "critical" ||
+    record.connectionState === "error" ||
+    record.status?.mode === "fault"
+  )
     return "critical";
+  if (!record.status) return alerts ?? "info";
+  if (record.status.battery.no_battery || record.status.battery.discharge_ready === false)
+    return "critical";
+  if (record.status.battery.issue_detail) return "critical";
+  if (
+    [record.status.thermal?.tmp_a_state, record.status.thermal?.tmp_b_state].some(
+      (state) => state === "hot" || state === "fault",
+    )
+  )
+    return "critical";
+  if (alerts === "warning") return "warning";
   if (record.status.battery.state !== "ok" || (record.status.battery.soc_pct ?? 100) < 25)
     return "warning";
   if (record.status.output.gate_reason && record.status.output.gate_reason !== "none")

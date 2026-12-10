@@ -248,6 +248,8 @@ export function useDevdLeaseHeartbeat(
       const intervalMs = Math.max(1000, Math.min(record.serial?.heartbeatIntervalMs ?? 2000, 5000));
       let heartbeat: number | undefined;
       let committed = !operationContext;
+      let heartbeatPending = false;
+      let heartbeatError: DeviceRecord["error"];
       let releasePromise: Promise<void> | undefined;
       const stopIfOwned = () => {
         if (
@@ -297,17 +299,25 @@ export function useDevdLeaseHeartbeat(
           control.releaseIfOwned();
           return;
         }
+        if (heartbeatPending) return;
+        heartbeatPending = true;
         void heartbeatDevdWebLease(baseUrl, leaseId)
           .then((lease) => {
             if (!isOwned()) return;
+            const recoveredError = heartbeatError;
+            heartbeatError = null;
             setRecords((current) =>
               current.map((candidate) =>
                 candidate.target.deviceId === record.target.deviceId &&
                 candidate.serial?.leaseId === leaseId
                   ? {
                       ...candidate,
-                      streamState:
-                        candidate.streamState === "error" ? "polling" : candidate.streamState,
+                      ...(recoveredError && candidate.error === recoveredError
+                        ? {
+                            error: candidate.commandError ?? null,
+                            errorSource: candidate.commandError ? ("command" as const) : undefined,
+                          }
+                        : {}),
                       serial: {
                         ...candidate.serial,
                         connected: true,
@@ -323,6 +333,7 @@ export function useDevdLeaseHeartbeat(
           .catch((error) => {
             if (!isOwned()) return;
             const envelope = toErrorEnvelope(error);
+            heartbeatError = envelope;
             const leaseInvalid = isDevdLeaseInvalidError(envelope);
             if (leaseInvalid) {
               control.stopIfOwned();
@@ -332,26 +343,13 @@ export function useDevdLeaseHeartbeat(
               current.map((candidate) =>
                 candidate.target.deviceId === record.target.deviceId &&
                 candidate.serial?.leaseId === leaseId
-                  ? {
-                      ...candidate,
-                      connectionState: leaseInvalid ? "error" : candidate.connectionState,
-                      streamState: "error",
-                      error: envelope,
-                      errorSource: "transport",
-                      commandError: candidate.commandError,
-                      lastUpdated: new Date().toISOString(),
-                      serial: leaseInvalid
-                        ? {
-                            ...candidate.serial,
-                            connected: false,
-                            leaseId: undefined,
-                            leaseExpiresAt: undefined,
-                          }
-                        : candidate.serial,
-                    }
+                  ? applyHeartbeatFailure(candidate, envelope, leaseInvalid)
                   : candidate,
               ),
             );
+          })
+          .finally(() => {
+            heartbeatPending = false;
           });
       }, intervalMs);
       devdLeaseHeartbeats.current.set(record.target.deviceId, heartbeat);
@@ -359,6 +357,28 @@ export function useDevdLeaseHeartbeat(
     },
     [currentDeviceOperation, devdLeaseHeartbeats, invalidateDeviceReads, setRecords],
   );
+}
+
+function applyHeartbeatFailure(
+  record: DeviceRecord,
+  error: NonNullable<DeviceRecord["error"]>,
+  leaseInvalid: boolean,
+): DeviceRecord {
+  if (!leaseInvalid && record.error?.code === "devd_stream_failed") return record;
+  if (!leaseInvalid) return { ...record, error, errorSource: "transport" };
+  return {
+    ...record,
+    connectionState: "error",
+    streamState: "error",
+    error,
+    errorSource: "transport",
+    serial: record.serial && {
+      ...record.serial,
+      connected: false,
+      leaseId: undefined,
+      leaseExpiresAt: undefined,
+    },
+  };
 }
 
 export function useRuntimeRestoreHttp(

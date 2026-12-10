@@ -99,6 +99,14 @@ function defmtDecodeStatus(trace: SerialTraceEntry[]): DefmtDecodeStatus {
       detail: "defmt frames are being decoded with the current firmware metadata.",
     };
   }
+  if (defmtEntries.length > 0) {
+    return {
+      label: "defmt awaiting decoder",
+      tone: "warn",
+      detail:
+        "Binary defmt frames are present, but they could not be decoded. Check the matching firmware metadata.",
+    };
+  }
   return {
     label: "defmt idle",
     tone: "muted",
@@ -173,15 +181,15 @@ function TraceMessage({
         <dl className="trace-field-list">
           <div className="trace-field">
             <dt>source</dt>
-            <dd>{String(payload?.input_source ?? "--")}</dd>
+            <dd>{typeof payload?.input_source === "string" ? payload.input_source : "--"}</dd>
           </div>
           <div className="trace-field">
             <dt>score</dt>
-            <dd>{String(payload?.pressure_score_pct ?? "--")}</dd>
+            <dd>{asNullableNumber(payload?.pressure_score_pct) ?? "--"}</dd>
           </div>
           <div className="trace-field">
             <dt>target</dt>
-            <dd>{String(payload?.policy_target_ichg_ma ?? "--")}</dd>
+            <dd>{asNullableNumber(payload?.policy_target_ichg_ma) ?? "--"}</dd>
           </div>
           <div className="trace-field">
             <dt>tps</dt>
@@ -377,7 +385,6 @@ type TraceVirtualizer = {
   tracePinnedToBottom: boolean;
   scrollTraceToBottom: () => void;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
-  measureTraceItem: (entry: SerialTraceEntry, node: HTMLDivElement | null) => void;
 };
 
 function useVirtualTrace({
@@ -398,8 +405,10 @@ function useVirtualTrace({
   normalizedQuery: string;
 }): TraceVirtualizer {
   const [traceScrollTop, setTraceScrollTop] = useState(0);
-  const [traceViewportHeight, setTraceViewportHeight] = useState(720);
-  const [measuredTraceHeights, setMeasuredTraceHeights] = useState<Record<string, number>>({});
+  const [viewport, setViewport] = useState({ width: 0, height: 720 });
+  const traceViewportHeight = viewport.height;
+  const measured = useTraceRowHeights(filteredTrace, traceMode, wrapLines, viewport.width);
+  const measuredTraceHeights = measured.heights;
   const [tracePinnedToBottom, setTracePinnedToBottom] = useState(true);
   const tracePanelRef = useRef<HTMLDivElement | null>(null);
   const traceAnchorRef = useRef<TraceScrollAnchor | null>(null);
@@ -466,23 +475,23 @@ function useVirtualTrace({
   useEffect(() => {
     const panel = tracePanelRef.current;
     if (!panel) return;
-    const updateViewportHeight = () => setTraceViewportHeight(panel.clientHeight || 720);
-    updateViewportHeight();
-    const observer = new ResizeObserver(updateViewportHeight);
+    const updateViewport = () => {
+      const width = panel.clientWidth;
+      const height = panel.clientHeight || 720;
+      setViewport((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      );
+    };
+    updateViewport();
+    const observer = new ResizeObserver(updateViewport);
     observer.observe(panel);
     return () => observer.disconnect();
   }, [expanded]);
 
-  function measureTraceItem(entry: SerialTraceEntry, node: HTMLDivElement | null) {
-    if (!node) return;
-    const key = traceHeightKey(traceMode, wrapLines, entry);
-    const measuredHeight = Math.ceil(node.getBoundingClientRect().height);
-    if (!measuredHeight) return;
-    if (measuredTraceHeights[key] === measuredHeight) return;
-    setMeasuredTraceHeights((current) =>
-      current[key] === measuredHeight ? current : { ...current, [key]: measuredHeight },
-    );
-  }
+  useLayoutEffect(() => {
+    const panel = tracePanelRef.current;
+    if (panel) measured.measure(panel, virtualTrace);
+  });
 
   function onScroll(event: UIEvent<HTMLDivElement>) {
     const panel = event.currentTarget;
@@ -506,8 +515,46 @@ function useVirtualTrace({
     tracePinnedToBottom,
     scrollTraceToBottom,
     onScroll,
-    measureTraceItem,
   };
+}
+
+const emptyTraceHeights: Record<string, number> = {};
+
+function useTraceRowHeights(
+  entries: SerialTraceEntry[],
+  mode: TraceMode,
+  wrapLines: boolean,
+  width: number,
+) {
+  const [cache, setCache] = useState<{ width: number; heights: Record<string, number> }>({
+    width,
+    heights: emptyTraceHeights,
+  });
+  const heights = cache.width === width ? cache.heights : emptyTraceHeights;
+  const retained = useMemo(
+    () => new Set(entries.map((entry) => traceHeightKey(mode, wrapLines, entry))),
+    [entries, mode, wrapLines],
+  );
+
+  function measure(panel: HTMLDivElement, visible: SerialTraceEntry[]) {
+    const nodes = panel.querySelectorAll(".trace-virtual-item");
+    let next = heights;
+    for (const key of Object.keys(heights)) {
+      if (retained.has(key)) continue;
+      if (next === heights) next = { ...heights };
+      delete next[key];
+    }
+    for (const [index, entry] of visible.entries()) {
+      const height = Math.ceil(nodes[index].getBoundingClientRect().height);
+      const key = traceHeightKey(mode, wrapLines, entry);
+      if (!height || height === next[key]) continue;
+      if (next === heights) next = { ...heights };
+      next[key] = height;
+    }
+    if (next !== cache.heights || cache.width !== width) setCache({ width, heights: next });
+  }
+
+  return { heights, measure };
 }
 
 function TraceRawRow({
@@ -786,7 +833,6 @@ function UsbConsoleTracePanel({
             <div
               className="trace-virtual-item"
               key={entry.id}
-              ref={(node) => virtualizer.measureTraceItem(entry, node)}
               style={{
                 transform: `translateY(${virtualizer.traceLayout.offsets[virtualizer.virtualStart + index]}px)`,
               }}

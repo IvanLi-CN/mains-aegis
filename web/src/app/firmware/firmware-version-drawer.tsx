@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import type { FirmwareArtifact } from "../../api/types";
 import { Badge } from "../../components/ui/badge";
 import {
@@ -20,6 +21,7 @@ export function FirmwareVersionDrawer({
   catalog,
   currentArtifact,
   selectedArtifactId,
+  buildTrigger,
   onSelect,
 }: {
   open: boolean;
@@ -27,11 +29,19 @@ export function FirmwareVersionDrawer({
   catalog: ResolvedFirmwareArtifact[];
   currentArtifact: FirmwareArtifact | null;
   selectedArtifactId: string;
+  buildTrigger: RefObject<HTMLButtonElement | null>;
   onSelect: (entry: ResolvedFirmwareArtifact) => void;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="firmware-version-drawer">
+      <SheetContent
+        side="right"
+        className="firmware-version-drawer"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          buildTrigger.current?.focus({ preventScroll: true });
+        }}
+      >
         <SheetHeader>
           <SheetTitle>Available builds</SheetTitle>
           <SheetDescription>

@@ -1,7 +1,7 @@
-import type { DeviceRecord, UpsStatus } from "../../api/types";
+import type { ActiveAlertsSnapshot, DeviceRecord, UpsStatus } from "../../api/types";
 import { formatVoltage, timeAgo } from "../../utils/format";
-import { deviceSeverity } from "../../utils/severity";
-import { alertCopy } from "./alert-copy";
+import { activeAlertSeverity, deviceSeverity } from "../../utils/severity";
+import { getAlertCopy } from "./alert-copy";
 import { streamPresentation } from "./stream";
 import { loadSummary } from "./summary";
 import type { ActiveAlertsViewState } from "./types";
@@ -31,16 +31,24 @@ export function overviewLoadWord(record: DeviceRecord): string {
   return "Unknown";
 }
 
-export function overviewVerdictWord(record: DeviceRecord): string {
+export function overviewVerdictWord(
+  record: DeviceRecord,
+  alerts?: ActiveAlertsSnapshot | null,
+): string {
   const status = record.status;
   if (record.connectionState === "offline") return "Offline";
+  if (record.connectionState === "error") return "Connection error";
+  if (status?.mode === "fault") return "Output blocked";
+  if (activeAlertSeverity(alerts) === "critical") return "Critical alert";
   if (!status) return "Waiting for data";
-  if (status.mode === "fault") return "Output blocked";
   if (status.battery.no_battery || status.battery.discharge_ready === false) {
     return "No backup";
   }
   if (status.mode === "backup") return "On battery";
   if (status.output.active === "none") return "Output off";
+  const severity = deviceSeverity(record, alerts);
+  if (severity === "critical" || severity === "warning") return "Needs attention";
+  if (status.battery.discharge_ready !== true) return "Backup unverified";
   return "Load protected";
 }
 
@@ -52,16 +60,16 @@ export function DeviceVerdictLine({
   alerts?: ActiveAlertsViewState;
 }) {
   const status = record.status;
-  const severity = deviceSeverity(record);
+  const severity = deviceSeverity(record, alerts?.snapshot);
   const stream = streamPresentation(record);
-  const primary = [...(alerts?.snapshot?.alerts ?? [])].sort(
-    (left, right) =>
-      (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1),
-  )[0];
-  const topAlert = primary ? (alertCopy[primary.alert_id]?.title ?? primary.alert_id) : null;
+  const active = alerts?.snapshot?.alerts;
+  const primary = active?.find((alert) => alert.severity === "critical") ?? active?.[0];
+  const topAlert = primary ? getAlertCopy(primary).title : null;
   return (
     <div className={`device-verdict severity-${severity}`} data-evidence-target="device-verdict">
-      <strong className="device-verdict-word">{overviewVerdictWord(record)}</strong>
+      <strong className="device-verdict-word">
+        {overviewVerdictWord(record, alerts?.snapshot)}
+      </strong>
       <span className={`severity-chip severity-${severity}`}>{severity}</span>
       <span className="device-verdict-facts">
         {stream.label}

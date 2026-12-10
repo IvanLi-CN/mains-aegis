@@ -42,9 +42,11 @@ function dataErrorPresentation(record: DeviceRecord, freshness: string): StreamP
 function degradedPresentation(record: DeviceRecord, freshness: string): StreamPresentation {
   return {
     label: "Data degraded",
-    detail: record.status
-      ? `Transport reconnecting, polling fallback${freshness}`
-      : `Stream error${freshness}`,
+    detail:
+      record.error?.message ??
+      (record.status
+        ? `Transport reconnecting, polling fallback${freshness}`
+        : `Stream error${freshness}`),
     tone: "warning",
   };
 }
@@ -74,7 +76,8 @@ export function streamPresentation(record: DeviceRecord): StreamPresentation {
   if (record.connectionState === "connecting") return connectingPresentation(record);
   if (record.connectionState === "error") return connectionErrorPresentation(record, freshness);
   if (record.errorSource === "read") return dataErrorPresentation(record, freshness);
-  if (record.streamState === "error") return degradedPresentation(record, freshness);
+  if (record.streamState === "error" || (record.error && record.errorSource === "transport"))
+    return degradedPresentation(record, freshness);
   if (record.error) {
     return {
       label: "Action failed",
