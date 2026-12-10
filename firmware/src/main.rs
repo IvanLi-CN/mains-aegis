@@ -1815,6 +1815,8 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         mains_aegis_firmware::usb_pd::UsbCInsertFeedbackTracker::new(initial_pd_state);
     #[cfg(feature = "web_serial")]
     let mut web_serial_log_state = UsbCdcLogState::new();
+    #[cfg(feature = "net_http")]
+    let mut lan_recovery_ticket = None;
     #[cfg(feature = "web_serial")]
     let mut last_web_serial_service_at: Option<Instant> = None;
     // Arm the short runtime window only after all boot and network initialization completed.
@@ -2035,13 +2037,15 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             let ssid = secret.ssid.clone();
                             match power.write_web_serial_wifi_config(Some(&secret)) {
                                 Ok(()) => {
-                                    mains_aegis_firmware::net::set_usb_wifi_config(Some(secret));
+                                    let generation = mains_aegis_firmware::net::set_usb_wifi_config(Some(secret));
+                                    respond(mains_aegis_firmware::net::LanCommandResult::WifiConfigApplied { generation });
                                     defmt::info!(
                                         "net: LAN WiFi config accepted ssid={}",
                                         ssid.as_str()
                                     );
                                 }
                                 Err(_) => {
+                                    respond(mains_aegis_firmware::net::LanCommandResult::WifiConfigWriteFailed);
                                     defmt::warn!("net: LAN WiFi config write failed");
                                 }
                             }
@@ -2049,10 +2053,12 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         mains_aegis_firmware::net::LanManagementCommand::ClearWifi => {
                             match power.write_web_serial_wifi_config(None) {
                                 Ok(()) => {
-                                    mains_aegis_firmware::net::set_usb_wifi_config(None);
+                                    let generation = mains_aegis_firmware::net::set_usb_wifi_config(None);
+                                    respond(mains_aegis_firmware::net::LanCommandResult::WifiConfigApplied { generation });
                                     defmt::info!("net: LAN WiFi config cleared");
                                 }
                                 Err(_) => {
+                                    respond(mains_aegis_firmware::net::LanCommandResult::WifiConfigWriteFailed);
                                     defmt::warn!("net: LAN WiFi config clear failed");
                                 }
                             }
@@ -2075,6 +2081,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             mains_aegis_firmware::net::publish_charge_control_detail(
                                 power.current_manual_charge_control_detail_snapshot(),
                             );
+                            respond(mains_aegis_firmware::net::LanCommandResult::Ok);
                             defmt::info!("net: LAN manual charge preferences updated");
                         }
                         mains_aegis_firmware::net::LanManagementCommand::PreviewChargeControl(prefs) => {
@@ -2085,7 +2092,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 &mut body,
                                 power.preview_manual_charge_control_detail_snapshot(prefs),
                             );
-                            mains_aegis_firmware::net::set_lan_command_result(
+                            respond(
                                 mains_aegis_firmware::net::LanCommandResult::Json(body),
                             );
                         }
@@ -2099,7 +2106,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                         power.current_manual_charge_control_detail_snapshot();
                                     render_charge_control_result_json(&mut body, detail);
                                     mains_aegis_firmware::net::publish_charge_control_detail(detail);
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::Json(body),
                                     );
                                     defmt::info!("net: LAN manual charge control applied");
@@ -2112,7 +2119,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                         &mut details,
                                         power.current_manual_charge_control_detail_snapshot(),
                                     );
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::ManualChargeControlError {
                                             code: err.code,
                                             message: err.message,
@@ -2130,13 +2137,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             match power.apply_advanced_power_settings(settings) {
                                 Ok(()) => {
                                     sync_advanced_power_net_settings(&power);
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::Ok,
                                     );
                                     defmt::info!("net: LAN advanced power settings updated");
                                 }
                                 Err(output::AdvancedPowerApplyError::Validation(err)) => {
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::AdvancedPowerValidation {
                                             code: err.code(),
                                             message: err.message(),
@@ -2148,7 +2155,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                     );
                                 }
                                 Err(output::AdvancedPowerApplyError::Storage(err)) => {
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::AdvancedPowerStorageFailed,
                                     );
                                     defmt::warn!(
@@ -2162,13 +2169,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             match power.reset_advanced_power_settings() {
                                 Ok(()) => {
                                     sync_advanced_power_net_settings(&power);
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::Ok,
                                     );
                                     defmt::info!("net: LAN advanced power settings reset");
                                 }
                                 Err(output::AdvancedPowerApplyError::Validation(err)) => {
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::AdvancedPowerValidation {
                                             code: err.code(),
                                             message: err.message(),
@@ -2180,7 +2187,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                     );
                                 }
                                 Err(output::AdvancedPowerApplyError::Storage(err)) => {
-                                    mains_aegis_firmware::net::set_lan_command_result(
+                                    respond(
                                         mains_aegis_firmware::net::LanCommandResult::AdvancedPowerStorageFailed,
                                     );
                                     defmt::warn!(
@@ -2194,7 +2201,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             let body = power.request_bms_low_voltage_precharge_json::<
                                 { mains_aegis_firmware::net::HTTP_RESPONSE_BODY_CAP },
                             >("lan_http");
-                            mains_aegis_firmware::net::set_lan_command_result(
+                            respond(
                                 mains_aegis_firmware::net::LanCommandResult::Json(body),
                             );
                             defmt::info!("net: LAN low-voltage precharge requested");
@@ -2203,13 +2210,14 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             if let Some(body) = power.begin_bms_discharge_authorization_recovery_json::<
                                 { mains_aegis_firmware::net::HTTP_RESPONSE_BODY_CAP },
                             >("lan_http") {
-                                mains_aegis_firmware::net::set_lan_command_result(
+                                respond(
                                     mains_aegis_firmware::net::LanCommandResult::Json(body),
                                 );
                                 defmt::info!(
                                     "net: LAN BMS discharge authorization recovery completed"
                                 );
                             } else {
+                                lan_recovery_ticket = Some(ticket);
                                 defmt::info!(
                                     "net: LAN BMS discharge authorization recovery pending"
                                 );
@@ -2247,7 +2255,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                     mains_aegis_firmware::net::LanCommandResult::AlertConflict(body)
                                 }
                             };
-                            mains_aegis_firmware::net::set_lan_command_result(response);
+                            respond(response);
                         }
                         mains_aegis_firmware::net::LanManagementCommand::Reset => {
                             defmt::warn!("net: LAN reset requested");
@@ -2262,9 +2270,12 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         { mains_aegis_firmware::net::HTTP_RESPONSE_BODY_CAP },
                     >("lan_http")
                 {
-                    mains_aegis_firmware::net::set_lan_command_result(
-                        mains_aegis_firmware::net::LanCommandResult::Json(body),
-                    );
+                    if let Some(ticket) = lan_recovery_ticket.take() {
+                        mains_aegis_firmware::net::set_lan_command_result(
+                            ticket,
+                            mains_aegis_firmware::net::LanCommandResult::Json(body),
+                        );
+                    }
                     defmt::info!("net: LAN BMS discharge authorization recovery completed");
                 }
                 mains_aegis_firmware::net::set_manual_charge_settings(
@@ -3036,6 +3047,7 @@ fn handle_web_serial_frame<'d, I2C>(
                             request_id.as_str(),
                             true,
                             Some(ssid.as_str()),
+                            generation,
                         );
                         write_web_serial_line(serial, frame.as_str());
                         log_state.emit(

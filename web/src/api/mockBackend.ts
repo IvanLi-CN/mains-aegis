@@ -947,22 +947,43 @@ function previewMockManualChargeControl(baseUrl: string, body: unknown): ChargeC
 function updateMockManualChargeControl(baseUrl: string, body: unknown): ChargeControlDetail {
   const currentStatus = mockStatusForBaseUrl(baseUrl);
   const currentSettings = mockSettingsForBaseUrl(baseUrl);
-  const input = (body ?? {}) as Partial<ManualChargeControlRequest>;
+  const input = body as ManualChargeControlRequest | undefined;
   const currentChargeControl = currentStatus.charge_control ?? defaultMockChargeControl();
-  const action = input.action === "stop" ? "stop" : "start";
+  const action = input?.action === "stop" ? "stop" : "start";
   const requestedPowerPath =
     currentSettings.manual_charge.power_path ?? currentChargeControl.requested_power_path ?? "auto";
   if (action === "start") {
-    const needsConfirm =
-      requestedPowerPath === "usbc" &&
-      !input.confirm_loop &&
-      (currentChargeControl.output_power_w10 === null ||
-        currentChargeControl.output_power_w10 >= 20);
+    const detail = previewMockManualChargeControl(
+      baseUrl,
+      manualChargePreviewFromSettings(currentSettings),
+    );
+    if (input?.action === "start_reviewed") {
+      const prefs = currentSettings.manual_charge;
+      if (
+        detail.summary.manual_active ||
+        input.target !== prefs.target ||
+        input.speed !== prefs.speed ||
+        input.timer_h !== prefs.timer_h ||
+        (input.power_path ?? "auto") !== (prefs.power_path ?? "auto") ||
+        input.expected_bound_path !== detail.readiness.planned_path.bound ||
+        input.confirm_loop !== detail.readiness.loop_override.required
+      )
+        throw new MainsAegisApiError({
+          code: "manual_charge_preview_changed",
+          message: "Manual charge preferences or readiness changed; review a new preview.",
+          retryable: false,
+          details: detail,
+        });
+      if (detail.readiness.block) {
+        throw new MainsAegisApiError({
+          ...detail.readiness.block,
+          retryable: false,
+          details: detail,
+        });
+      }
+    }
+    const needsConfirm = detail.readiness.loop_override.required && !input?.confirm_loop;
     if (needsConfirm) {
-      const detail = previewMockManualChargeControl(
-        baseUrl,
-        manualChargePreviewFromSettings(currentSettings),
-      );
       throw new MainsAegisApiError({
         code: "loop_confirmation_required",
         message: "USB-C path requires loopback confirmation before manual charge can start",

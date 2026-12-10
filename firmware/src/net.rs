@@ -96,8 +96,10 @@ static DEVICE_IDENTITY: Mutex<RefCell<Option<DeviceIdentity>>> = Mutex::new(RefC
 static USB_WIFI_CONFIG: Mutex<RefCell<Option<WifiConfigSecret>>> = Mutex::new(RefCell::new(None));
 static DEVICE_SETTINGS: Mutex<RefCell<Option<DeviceSettingsSnapshot>>> =
     Mutex::new(RefCell::new(None));
-static PENDING_LAN_COMMAND: Mutex<RefCell<Option<LanManagementCommand>>> =
+static PENDING_LAN_COMMAND: Mutex<RefCell<Option<(u32, LanManagementCommand)>>> =
     Mutex::new(RefCell::new(None));
+static LAN_COMMAND_TICKET: AtomicU32 = AtomicU32::new(0);
+static LAN_COMMAND_WAITER: Mutex<RefCell<Option<u32>>> = Mutex::new(RefCell::new(None));
 static LAN_COMMAND_RESULT: Mutex<RefCell<Option<LanCommandResult>>> =
     Mutex::new(RefCell::new(None));
 static ACTIVE_ALERTS_JSON: Mutex<RefCell<String<HTTP_RESPONSE_BODY_CAP>>> =
@@ -235,30 +237,53 @@ pub fn current_device_settings() -> DeviceSettingsSnapshot {
     })
 }
 
-pub fn take_pending_lan_command() -> Option<LanManagementCommand> {
+pub fn take_pending_lan_command() -> Option<(u32, LanManagementCommand)> {
     critical_section::with(|cs| PENDING_LAN_COMMAND.borrow_ref_mut(cs).take())
 }
 
-pub fn set_lan_command_result(result: LanCommandResult) {
+pub fn set_lan_command_result(ticket: u32, result: LanCommandResult) {
     critical_section::with(|cs| {
-        *LAN_COMMAND_RESULT.borrow_ref_mut(cs) = Some(result);
+        if *LAN_COMMAND_WAITER.borrow_ref(cs) == Some(ticket) {
+            *LAN_COMMAND_RESULT.borrow_ref_mut(cs) = Some(result);
+        }
     });
 }
 
-fn take_lan_command_result() -> Option<LanCommandResult> {
-    critical_section::with(|cs| LAN_COMMAND_RESULT.borrow_ref_mut(cs).take())
+fn take_lan_command_result(ticket: u32) -> Option<LanCommandResult> {
+    critical_section::with(|cs| {
+        let mut waiter = LAN_COMMAND_WAITER.borrow_ref_mut(cs);
+        if *waiter != Some(ticket) {
+            return None;
+        }
+        let result = LAN_COMMAND_RESULT.borrow_ref_mut(cs).take();
+        if result.is_some() {
+            *waiter = None;
+        }
+        result
+    })
 }
 
-fn queue_lan_command(command: LanManagementCommand) -> Result<(), ()> {
+fn abandon_lan_command_result(ticket: u32) {
+    critical_section::with(|cs| {
+        let mut waiter = LAN_COMMAND_WAITER.borrow_ref_mut(cs);
+        if *waiter == Some(ticket) {
+            *waiter = None;
+            LAN_COMMAND_RESULT.borrow_ref_mut(cs).take();
+        }
+    });
+}
+
+fn queue_lan_command(command: LanManagementCommand, await_result: bool) -> Option<u32> {
     critical_section::with(|cs| {
         let mut pending = PENDING_LAN_COMMAND.borrow_ref_mut(cs);
-        if pending.is_some() {
-            Err(())
-        } else {
-            *LAN_COMMAND_RESULT.borrow_ref_mut(cs) = None;
-            *pending = Some(command);
-            Ok(())
+        let mut waiter = LAN_COMMAND_WAITER.borrow_ref_mut(cs);
+        if pending.is_some() || waiter.is_some() {
+            return None;
         }
+        let ticket = LAN_COMMAND_TICKET.fetch_add(1, Ordering::Relaxed);
+        *pending = Some((ticket, command));
+        *waiter = await_result.then_some(ticket);
+        Some(ticket)
     })
 }
 
@@ -274,7 +299,7 @@ pub fn log_wifi_config() {
     );
 }
 
-pub fn set_usb_wifi_config(config: Option<WifiConfigSecret>) {
+pub fn set_usb_wifi_config(config: Option<WifiConfigSecret>) -> u32 {
     critical_section::with(|cs| {
         *USB_WIFI_CONFIG.borrow_ref_mut(cs) = config;
         let mut settings = DEVICE_SETTINGS
@@ -449,14 +474,9 @@ async fn wifi_task(
     esp_println::println!("net: wifi task start");
     info!("net: wifi task start");
     loop {
-        let credential_generation = wifi_config_generation();
-        let usb_wifi_config = current_usb_wifi_config();
+        let (credential_generation, usb_wifi_config) = current_usb_wifi_config();
         let config_changed = configured_generation != Some(credential_generation);
         let Some(config) = usb_wifi_config.as_ref() else {
-            set_wifi_snapshot(WifiSnapshot {
-                mac: Some(mac),
-                ..WifiSnapshot::disabled()
-            });
             if matches!(controller.is_connected(), Ok(true)) {
                 esp_println::println!("net: wifi config cleared disconnect");
                 let _ = controller.disconnect_async().await;
@@ -465,6 +485,11 @@ async fn wifi_task(
                 esp_println::println!("net: wifi config cleared stop");
                 let _ = controller.stop_async().await;
             }
+            set_wifi_snapshot(WifiSnapshot {
+                config_generation: Some(credential_generation),
+                mac: Some(mac),
+                ..WifiSnapshot::disabled()
+            });
             configured_generation = Some(credential_generation);
             Timer::after(Duration::from_millis(500)).await;
             continue;
@@ -474,6 +499,7 @@ async fn wifi_task(
 
         set_wifi_snapshot(WifiSnapshot {
             state: WifiConnectionState::Connecting,
+            config_generation: Some(credential_generation),
             gateway: None,
             ipv4: None,
             dns: configured_dns,
@@ -557,6 +583,7 @@ async fn wifi_task(
                     let rssi_dbm = read_controller_rssi(&controller);
                     set_wifi_snapshot(WifiSnapshot {
                         state: WifiConnectionState::Connected,
+                        config_generation: Some(credential_generation),
                         ipv4: Some(ip),
                         gateway,
                         dns,
@@ -586,12 +613,8 @@ async fn wifi_task(
                     rssi_refresh_elapsed += WIFI_CONFIG_POLL_INTERVAL;
                     let next_generation = wifi_config_generation();
                     if next_generation != credential_generation {
-                        if current_usb_wifi_config().is_none() {
+                        if current_usb_wifi_config().1.is_none() {
                             esp_println::println!("net: wifi config cleared disconnect");
-                            set_wifi_snapshot(WifiSnapshot {
-                                mac: Some(mac),
-                                ..WifiSnapshot::disabled()
-                            });
                             let _ = controller.disconnect_async().await;
                             if matches!(controller.is_started(), Ok(true)) {
                                 esp_println::println!("net: wifi config cleared stop");
@@ -1002,7 +1025,7 @@ async fn handle_http_write(
     let mut body = String::<HTTP_RESPONSE_BODY_CAP>::new();
     let mut await_command_result = false;
     let mut await_command_timeout = LAN_ADVANCED_POWER_APPLY_TIMEOUT;
-    let queued = match (method, path) {
+    let command = match (method, path) {
         ("POST", path) if path.starts_with("/api/v1/alerts/") && path.ends_with("/mute") => {
             let Some(alert_id) = parse_alert_mute_path(path) else {
                 write_error_body(&mut body, "invalid_alert", "invalid alert id", false, None);
@@ -1012,7 +1035,7 @@ async fn handle_http_write(
             match parse_http_mute_alert_request(alert_id, request_body) {
                 Ok(command) => {
                     await_command_result = true;
-                    queue_lan_command(LanManagementCommand::MuteAlert(command))
+                    LanManagementCommand::MuteAlert(command)
                 }
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
@@ -1033,17 +1056,23 @@ async fn handle_http_write(
             return Ok(());
         }
         ("POST", "/api/v1/wifi-config") => match parse_http_wifi_config_request(request_body) {
-            Ok(secret) => queue_lan_command(LanManagementCommand::SetWifi(secret)),
+            Ok(secret) => {
+                await_command_result = true;
+                LanManagementCommand::SetWifi(secret)
+            }
             Err(err) => {
                 write_error_body(&mut body, err.code(), err.message(), false, None);
                 write_http_response(socket, "400 Bad Request", body.as_str(), origin).await?;
                 return Ok(());
             }
         },
-        ("DELETE", "/api/v1/wifi-config") => queue_lan_command(LanManagementCommand::ClearWifi),
+        ("DELETE", "/api/v1/wifi-config") => {
+            await_command_result = true;
+            LanManagementCommand::ClearWifi
+        }
         ("POST", "/api/v1/settings/log-level") => {
             match parse_http_log_level_request(request_body) {
-                Ok(level) => queue_lan_command(LanManagementCommand::SetLogLevel(level)),
+                Ok(level) => LanManagementCommand::SetLogLevel(level),
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
                     write_http_response(socket, "400 Bad Request", body.as_str(), origin).await?;
@@ -1053,7 +1082,10 @@ async fn handle_http_write(
         }
         ("POST", "/api/v1/settings/manual-charge") => {
             match parse_http_manual_charge_request(request_body) {
-                Ok(prefs) => queue_lan_command(LanManagementCommand::SetManualCharge(prefs)),
+                Ok(prefs) => {
+                    await_command_result = true;
+                    LanManagementCommand::SetManualCharge(prefs)
+                }
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
                     write_http_response(socket, "400 Bad Request", body.as_str(), origin).await?;
@@ -1065,7 +1097,7 @@ async fn handle_http_write(
             match parse_http_manual_charge_control_request(request_body) {
                 Ok(command) => {
                     await_command_result = true;
-                    queue_lan_command(LanManagementCommand::ControlManualCharge(command))
+                    LanManagementCommand::ControlManualCharge(command)
                 }
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
@@ -1078,7 +1110,7 @@ async fn handle_http_write(
             match parse_http_manual_charge_preview_request(request_body) {
                 Ok(prefs) => {
                     await_command_result = true;
-                    queue_lan_command(LanManagementCommand::PreviewChargeControl(prefs))
+                    LanManagementCommand::PreviewChargeControl(prefs)
                 }
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
@@ -1091,7 +1123,7 @@ async fn handle_http_write(
             match parse_http_advanced_power_request(request_body) {
                 Ok(settings) => {
                     await_command_result = true;
-                    queue_lan_command(LanManagementCommand::SetAdvancedPower(settings))
+                    LanManagementCommand::SetAdvancedPower(settings)
                 }
                 Err(err) => {
                     write_error_body(&mut body, err.code(), err.message(), false, None);
@@ -1102,20 +1134,20 @@ async fn handle_http_write(
         }
         ("POST", "/api/v1/settings/advanced-power/reset") => {
             await_command_result = true;
-            queue_lan_command(LanManagementCommand::ResetAdvancedPower)
+            LanManagementCommand::ResetAdvancedPower
         }
         ("POST", "/api/v1/recovery/bms-discharge-authorization") => {
             await_command_result = true;
             await_command_timeout = LAN_RECOVERY_TIMEOUT;
-            queue_lan_command(LanManagementCommand::RecoverBmsDischargeAuthorization)
+            LanManagementCommand::RecoverBmsDischargeAuthorization
         }
         ("POST", "/api/v1/recovery/bms-low-voltage-precharge") => {
             await_command_result = true;
             await_command_timeout = LAN_RECOVERY_TIMEOUT;
-            queue_lan_command(LanManagementCommand::RecoverBmsLowVoltagePrecharge)
+            LanManagementCommand::RecoverBmsLowVoltagePrecharge
         }
         ("POST", "/api/v1/reset") => match parse_http_reset_request(request_body) {
-            Ok(()) => queue_lan_command(LanManagementCommand::Reset),
+            Ok(()) => LanManagementCommand::Reset,
             Err(err) => {
                 write_error_body(&mut body, err.code(), err.message(), false, None);
                 write_http_response(socket, "400 Bad Request", body.as_str(), origin).await?;
@@ -1129,7 +1161,7 @@ async fn handle_http_write(
         }
     };
 
-    if queued.is_err() {
+    let Some(ticket) = queue_lan_command(command, await_command_result) else {
         write_error_body(
             &mut body,
             "busy",
@@ -1139,12 +1171,12 @@ async fn handle_http_write(
         );
         write_http_response(socket, "409 Conflict", body.as_str(), origin).await?;
         return Ok(());
-    }
+    };
 
     if await_command_result {
         let deadline = embassy_time::Instant::now() + await_command_timeout;
         loop {
-            if let Some(result) = take_lan_command_result() {
+            if let Some(result) = take_lan_command_result(ticket) {
                 match result {
                     LanCommandResult::Ok => break,
                     LanCommandResult::Json(json) => {
@@ -1195,6 +1227,7 @@ async fn handle_http_write(
                 }
             }
             if embassy_time::Instant::now() >= deadline {
+                abandon_lan_command_result(ticket);
                 write_error_body(
                     &mut body,
                     "lan_command_timeout",
@@ -1626,6 +1659,7 @@ mod tests {
 fn note_wifi_error(mac: [u8; 6], dns: Option<[u8; 4]>, is_static: bool, error: WifiErrorKind) {
     set_wifi_snapshot(WifiSnapshot {
         state: WifiConnectionState::Error,
+        config_generation: Some(generation),
         ipv4: None,
         gateway: None,
         dns,

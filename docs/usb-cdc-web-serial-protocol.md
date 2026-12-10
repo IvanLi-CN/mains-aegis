@@ -141,12 +141,12 @@ Examples:
 {"type":"request","request_id":"web-2c","op":"get_charge_control"}
 {"type":"request","request_id":"web-diag","op":"get_diag_snapshot","packages":["tps55288.out_a","ina3221.regs","tmp112.out_a","mcu.runtime"]}
 {"type":"request","request_id":"web-3","op":"set_log_level","level":"debug"}
-{"type":"request","request_id":"web-4","op":"set_manual_charge_prefs","target":"rsoc_80","speed":"ma_500","timer_h":2}
+{"type":"request","request_id":"web-4","op":"set_manual_charge_prefs","target":"full_100","speed":"ma_500","timer_h":2,"power_path":"auto"}
 {"type":"request","request_id":"web-4a","op":"preview_charge_control","target":"full_100","current_ma":500,"timer_minutes":120,"power_path":"auto"}
-{"type":"request","request_id":"web-4b","op":"control_manual_charge","action":"start"}
-{"type":"request","request_id":"web-4c","op":"control_manual_charge","action":"start","confirm_loop":true}
-{"type":"request","request_id":"web-4b","op":"set_advanced_power","standby_drop_mv":1200,"assist_low_drop_mv":600,"assist_enter_delta_ma":0,"assist_exit_delta_ma":0,"assist_required_samples":2,"assist_ramp_step_mv":100,"assist_ramp_interval_ms":200,"rated_enter_delta_ma":0,"rated_exit_delta_ma":0,"vin_drop_threshold_pct":4,"required_samples":2}
-{"type":"request","request_id":"web-4c","op":"reset_advanced_power"}
+{"type":"request","request_id":"web-4b","op":"control_manual_charge","action":"start_reviewed","target":"full_100","speed":"ma_500","timer_h":2,"power_path":"auto","expected_bound_path":"dcin","confirm_loop":false}
+{"type":"request","request_id":"web-4c","op":"control_manual_charge","action":"stop"}
+{"type":"request","request_id":"web-4d","op":"set_advanced_power","standby_drop_mv":1200,"assist_low_drop_mv":600,"assist_enter_delta_ma":0,"assist_exit_delta_ma":0,"assist_required_samples":2,"assist_ramp_step_mv":100,"assist_ramp_interval_ms":200,"rated_enter_delta_ma":0,"rated_exit_delta_ma":0,"vin_drop_threshold_pct":4,"required_samples":2}
+{"type":"request","request_id":"web-4e","op":"reset_advanced_power"}
 ```
 
 `get_diag_snapshot` 的成功序列如下；`expected_packages` 与 `emitted_packages` 按传输 package 帧计数，`core` 可在一个 package 帧中展开 `mcu.runtime + derived.power`：
@@ -178,8 +178,10 @@ The firmware stores the PSK but never echoes it in `response`, `error`, or `log`
 ### `response`
 
 ```json
-{"type":"response","request_id":"web-5","ok":true,"result":{"wifi_configured":true,"psk_present":true,"psk_echoed":false,"ssid":"LabNet"}}
+{"type":"response","request_id":"web-5","ok":true,"result":{"wifi_configured":true,"psk_present":true,"psk_echoed":false,"ssid":"LabNet","config_generation":8}}
 ```
+
+带联网运行时的固件在配置保存后回执 `config_generation`。读取同一设备状态时，只有相同代次的 `network.state=connected` 和非空 `network.ipv4` 能确认本次配置已联网。回执缺少代次时只报告保存，不报告连接成功。清除回执也可带代次，对应状态为 `disabled`。
 
 ### `status`
 

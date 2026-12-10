@@ -18,7 +18,8 @@ export function deviceSeverity(
   if (
     alerts === "critical" ||
     record.connectionState === "error" ||
-    record.status?.mode === "fault"
+    record.status?.mode === "fault" ||
+    record.status?.mode === "blocked"
   )
     return "critical";
   if (!record.status) return alerts ?? "info";
@@ -27,10 +28,20 @@ export function deviceSeverity(
   if (record.status.battery.issue_detail) return "critical";
   if (
     [record.status.thermal?.tmp_a_state, record.status.thermal?.tmp_b_state].some(
-      (state) => state === "hot" || state === "fault",
-    )
+      (state) => state === "hot" || state === "fault" || state === "err",
+    ) ||
+    (record.status.thermal?.tmp_a_c ?? -Infinity) >= 60 ||
+    (record.status.thermal?.tmp_b_c ?? -Infinity) >= 60
   )
     return "critical";
+  if (
+    [record.status.thermal?.tmp_a_state, record.status.thermal?.tmp_b_state].some(
+      (state) => state === "warn" || state === "warm",
+    ) ||
+    (record.status.thermal?.tmp_a_c ?? -Infinity) >= 55 ||
+    (record.status.thermal?.tmp_b_c ?? -Infinity) >= 55
+  )
+    return "warning";
   if (alerts === "warning") return "warning";
   if (record.status.battery.state !== "ok" || (record.status.battery.soc_pct ?? 100) < 25)
     return "warning";

@@ -34,11 +34,17 @@ export function canApplyDeviceRead(
   record: DeviceRecord,
   request: DeviceReadRequest,
   currentGeneration = request.generation,
+  currentTransport = record.target.transport ?? "http",
 ): boolean {
   return (
     currentGeneration === request.generation &&
     record.target.deviceId === request.deviceId &&
+    currentTransport === request.transport &&
     (record.target.transport ?? "http") === request.transport &&
+    (request.transport === "http" ||
+      !record.serial?.source ||
+      (request.transport === "serial" && record.serial.source === "web_serial") ||
+      (request.transport === "devd" && record.serial.source === "devd")) &&
     (request.transport !== "http" ||
       request.baseUrl === undefined ||
       rememberedHttpBaseUrls(record).includes(request.baseUrl))

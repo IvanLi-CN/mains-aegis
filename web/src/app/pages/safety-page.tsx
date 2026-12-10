@@ -34,33 +34,10 @@ function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const battery = status?.battery;
   const gate = status?.output.gate_reason ?? "none";
   const charger = status?.charger.state ?? "unknown";
-  const hasBattery = battery ? !battery.no_battery : null;
   const chargeFet = fetWord(battery?.charge_fet_on);
   const dischargeFet = fetWord(battery?.discharge_fet_on);
   const prechargeFet = fetWord(battery?.precharge_fet_on);
-  const chargeAllowed =
-    hasBattery === true &&
-    battery?.charge_fet_on === true &&
-    status?.charger.allow_charge === true &&
-    charger !== "fault" &&
-    charger !== "err";
-  const dischargeAllowed =
-    hasBattery === true &&
-    battery?.discharge_fet_on === true &&
-    gate === "none" &&
-    battery?.discharge_ready === true;
-  const verdict = protectionVerdict({
-    battery,
-    hasBattery,
-    chargeAllowed,
-    dischargeAllowed,
-    chargeFet,
-    charger,
-    dischargeFet,
-    gate,
-  });
-  const chargeOutcome = laneOutcome(chargeAllowed, hasBattery);
-  const dischargeOutcome = laneOutcome(dischargeAllowed, hasBattery);
+  const { verdict, chargeOutcome, dischargeOutcome } = protectionModel(status);
   const prechargeOutcome = prechargeLaneOutcome(prechargeFet);
   return (
     <InfoPanel title="Protection" icon={ShieldCheck} className="safety-panel safety-protection">
@@ -181,9 +158,9 @@ function protectionVerdict({
     };
   }
   return {
-    word: "Clear",
-    tone: "ok",
-    caption: "Charge and discharge paths open; no gate is blocking output.",
+    chargeOutcome,
+    dischargeOutcome,
+    verdict: protectionVerdict(battery, packAbsent, chargeOutcome, dischargeOutcome),
   };
 }
 
@@ -242,12 +219,6 @@ function prechargeLaneOutcome(prechargeFet: string): ProtectionOutcome {
   return { word: "unknown", tone: "offline" };
 }
 
-function laneOutcome(allowed: boolean, hasBattery: boolean | null): ProtectionOutcome {
-  if (hasBattery === null) return { word: "unknown", tone: "offline" };
-  if (hasBattery === false) return { word: "inactive", tone: "offline" };
-  return allowed ? { word: "allowed", tone: "ok" } : { word: "blocked", tone: "critical" };
-}
-
 function ThermalPanel({ record }: { record: DeviceRecord }) {
   const thermal = record.status?.thermal;
   const cells = record.status?.battery?.cell_temp_c ?? [];
@@ -260,7 +231,10 @@ function ThermalPanel({ record }: { record: DeviceRecord }) {
     if (best === null || typeof best.temp !== "number" || sensor.temp > best.temp) return sensor;
     return best;
   }, null);
-  const overall = overallThermalState(sensors.map((sensor) => sensor.state));
+  const overall = overallThermalState(
+    sensors.map((sensor) => sensor.state),
+    sensors.map((sensor) => sensor.temp),
+  );
   return (
     <InfoPanel title="Thermal" icon={Thermometer} className="safety-panel">
       <div className="safety-thermal-head">
@@ -275,7 +249,9 @@ function ThermalPanel({ record }: { record: DeviceRecord }) {
         {sensors.map((sensor) => (
           <span className="safety-thermal-sensor" key={sensor.key}>
             <small>{sensor.label}</small>
-            <b className={`thermal-sensor-value tone-${thermalStateTone(sensor.state)}`}>
+            <b
+              className={`thermal-sensor-value tone-${thermalStateTone(sensor.state, sensor.temp)}`}
+            >
               {formatTemp(sensor.temp)}
             </b>
             <span className="safety-thermal-state">{sensor.state}</span>

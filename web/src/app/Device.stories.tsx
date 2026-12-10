@@ -113,6 +113,7 @@ export const PowerDetail: Story = {
     await expect(dialog.getByRole("group", { name: "Charge speed" })).toBeInTheDocument();
     await expect(dialog.getByRole("group", { name: "Timer" })).toBeInTheDocument();
     await expect(dialog.getByRole("button", { name: "Save defaults" })).toBeInTheDocument();
+    await expect(await dialog.findByRole("button", { name: "Request START" })).toBeEnabled();
   },
 };
 

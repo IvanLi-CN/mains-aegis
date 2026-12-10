@@ -85,6 +85,7 @@ impl WifiErrorKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WifiSnapshot {
     pub state: WifiConnectionState,
+    pub config_generation: Option<u32>,
     pub ipv4: Option<[u8; 4]>,
     pub gateway: Option<[u8; 4]>,
     pub dns: Option<[u8; 4]>,
@@ -98,6 +99,7 @@ impl WifiSnapshot {
     pub const fn disabled() -> Self {
         Self {
             state: WifiConnectionState::Disabled,
+            config_generation: None,
             ipv4: None,
             gateway: None,
             dns: None,
@@ -119,6 +121,7 @@ impl WifiSnapshot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkUiSummary {
     pub state: WifiConnectionState,
+    pub config_generation: Option<u32>,
     pub ipv4: Option<[u8; 4]>,
     pub last_error: Option<WifiErrorKind>,
 }
@@ -127,6 +130,7 @@ impl NetworkUiSummary {
     pub const fn disabled() -> Self {
         Self {
             state: WifiConnectionState::Disabled,
+            config_generation: None,
             ipv4: None,
             last_error: None,
         }
@@ -135,6 +139,7 @@ impl NetworkUiSummary {
     pub fn from_wifi(snapshot: WifiSnapshot) -> Self {
         Self {
             state: snapshot.state,
+            config_generation: snapshot.config_generation,
             ipv4: snapshot.ipv4,
             last_error: snapshot.last_error,
         }

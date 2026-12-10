@@ -179,7 +179,8 @@ async function sendDevdWifiCommand(
     return unavailableCommandChannel("devd");
   const devdBaseUrl = devdBaseUrlForRecord(record);
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     onProgress?.({
@@ -374,7 +375,8 @@ async function clearDevdWifiCommand(
     return unavailableCommandChannel("devd");
   const devdBaseUrl = devdBaseUrlForRecord(record);
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     onProgress?.({
@@ -509,9 +511,8 @@ async function setLogLevelDevd(
     return unavailableCommandChannel("devd");
   const devdBaseUrl = devdBaseUrlForRecord(record);
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-  if (!isDevdWriteAvailable(record) || deps.core.closingDeviceRuntimes.current.has(deviceId))
-    return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     await setDevdLogLevel(devdBaseUrl, devdDeviceId, leaseId, level);

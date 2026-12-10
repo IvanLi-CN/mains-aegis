@@ -49,7 +49,7 @@ export function WifiProvisioningCallout({
   id: string;
   progress?: WifiProvisioningProgress | null;
   feedback?: UiFeedback | null;
-  outcome?: "connected" | "disabled" | "saved" | "cleared" | null;
+  outcome?: "connected" | "disabled" | "saved" | "accepted" | "cleared" | null;
 }) {
   const isError = feedback?.tone === "error";
   const message = feedback?.message ?? progress?.message ?? "Waiting for hardware WiFi status";
@@ -89,10 +89,11 @@ export function WifiProvisioningCallout({
 function wifiProvisioningTitle(
   isError: boolean,
   progress: WifiProvisioningProgress | null | undefined,
-  outcome: "connected" | "disabled" | "saved" | "cleared" | null | undefined,
+  outcome: "connected" | "disabled" | "saved" | "accepted" | "cleared" | null | undefined,
 ): string {
   if (isError) return "WiFi failed";
   if (outcome === "saved") return "WiFi credentials saved";
+  if (outcome === "accepted") return "WiFi configuration accepted";
   if (outcome === "cleared") return "WiFi clear acknowledged";
   if (outcome === "connected" || progress?.phase === "connected") return "WiFi connected";
   if (outcome === "disabled" || progress?.phase === "disabled") return "WiFi disabled";

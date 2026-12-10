@@ -13,6 +13,7 @@ export function resolveUpsHardwareCapability(
         inferOutputProfileFromRatedVout(identityCapability.rated_vout_mv),
       ratedVoutMv: identityCapability.rated_vout_mv,
       source: "identity",
+      outputProfileInferred: !normalizeOutputProfile(identityCapability.output_profile),
     };
   }
   const firmwareOutputProfile = firmwareOutputProfileFallback(record.identity?.firmware.features);
@@ -21,6 +22,7 @@ export function resolveUpsHardwareCapability(
       outputProfile: firmwareOutputProfile,
       ratedVoutMv: ratedVoutFromOutputProfile(firmwareOutputProfile),
       source: "firmware",
+      outputProfileInferred: false,
     };
   }
   const settingsRatedVout = record.settings?.advanced_power_capabilities?.rated_vout_mv;
@@ -29,12 +31,14 @@ export function resolveUpsHardwareCapability(
       outputProfile: inferOutputProfileFromRatedVout(settingsRatedVout),
       ratedVoutMv: settingsRatedVout,
       source: "settings",
+      outputProfileInferred: true,
     };
   }
   return {
     outputProfile: null,
     ratedVoutMv: null,
     source: "unknown",
+    outputProfileInferred: false,
   };
 }
 
@@ -118,7 +122,9 @@ export function hardwareCapabilityDetail(capability: UpsHardwareCapability): str
 
 export function hardwareCapabilityOutputProfileLabel(capability: UpsHardwareCapability): string {
   if (!capability.outputProfile) return "--";
-  return capability.source === "settings" || capability.source === "firmware"
+  return capability.outputProfileInferred ||
+    capability.source === "settings" ||
+    capability.source === "firmware"
     ? `${capability.outputProfile} (inferred)`
     : capability.outputProfile;
 }

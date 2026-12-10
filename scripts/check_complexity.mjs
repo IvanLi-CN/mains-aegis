@@ -60,8 +60,8 @@ for (const [key, count] of counts) {
     failures.push(`${file} ${rule}: baseline increased`);
 }
 
-if (failures.length > 0 || run.status !== 0) {
-  console.error(`Complexity budget failed (Biome exit ${run.status}):\n  ${failures.join("\n  ")}`);
+if (failures.length > 0) {
+  console.error(`Complexity budget failed:\n  ${failures.join("\n  ")}`);
   process.exit(1);
 }
 

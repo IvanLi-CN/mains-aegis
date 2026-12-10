@@ -198,6 +198,33 @@ describe("buildDiscoveredLogicalDevices", () => {
 });
 
 describe("buildFleetEntries", () => {
+  test("does not trust a conflicted LAN observation or a synthetic WiFi hint for that identity", () => {
+    const id = "mains-aegis-a1b2c3";
+    const duplicate = {
+      ...lanDevice(id),
+      status: fullDeviceStatus(),
+      lan_conflict_addresses: ["192.168.31.42", "192.168.31.99"],
+    };
+    const saved = savedRecord(id);
+    const usb = usbConfirmedCompanionDevice(id, "192.168.31.42");
+    const blocked = buildFleetEntries([saved], [usb, duplicate], "same-origin");
+    expect(blocked[0]?.record.connectionState).toBe("error");
+    expect(blocked[0]?.record.status).toBeNull();
+    expect(blocked[0]?.record.target.rememberedChannels?.http).toBeUndefined();
+    expect(resolveSelectedRecord(id, [saved], blocked)?.error?.code).toBe("lan_identity_conflict");
+
+    const reachable = buildFleetEntries(
+      [saved],
+      [duplicate, { ...usb, connection: "connected", status: fullDeviceStatus() }],
+      "same-origin",
+    );
+    expect(resolveSelectedRecord(id, [saved], reachable)).toMatchObject({
+      connectionState: "online",
+      target: { transport: "devd", preferredTransport: "devd" },
+    });
+    expect(reachable[0]?.record.target.rememberedChannels?.http).toBeUndefined();
+  });
+
   test("keeps browser-saved devices when devd records are empty", () => {
     const entries = buildFleetEntries([savedRecord("mains-aegis-a1b2c3")], [], "same-origin");
 
@@ -419,6 +446,15 @@ function fullDeviceStatus(): NonNullable<DeviceRecord["status"]> {
 }
 
 describe("resolveSelectedRecord", () => {
+  test("lets connected discovery recover a saved offline record with no stored error", () => {
+    const id = "mains-aegis-a1b2c3";
+    const saved = savedRegistryRecord({ connectionState: "offline", error: null });
+    const fleetEntries = buildFleetEntries([saved], [lanDevice(id)], "same-origin");
+    const selected = resolveSelectedRecord(id, [saved], fleetEntries);
+    expect(selected).toBe(fleetEntries[0]?.record);
+    expect(selected?.connectionState).toBe("online");
+  });
+
   test("falls back to fleet entries when the device is not saved in the local registry", () => {
     const fleetEntries = buildFleetEntries([], [lanDevice("mains-aegis-a1b2c3")], "same-origin");
 
@@ -599,6 +635,7 @@ describe("resolveUpsHardwareCapability", () => {
       outputProfile: "19v",
       ratedVoutMv: 19000,
       source: "identity",
+      outputProfileInferred: false,
     });
   });
 
@@ -635,6 +672,7 @@ describe("resolveUpsHardwareCapability", () => {
       outputProfile: "12v",
       ratedVoutMv: 12000,
       source: "settings",
+      outputProfileInferred: true,
     });
   });
 
@@ -679,6 +717,7 @@ describe("resolveUpsHardwareCapability", () => {
       outputProfile: "19v",
       ratedVoutMv: 19000,
       source: "firmware",
+      outputProfileInferred: false,
     });
   });
 });

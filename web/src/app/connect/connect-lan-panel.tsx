@@ -305,10 +305,12 @@ export function LanConnectPanel({
           {showLanFallback ? "fallback" : "standby"}
         </span>
       </header>
-      {message?.tone === "error" ? (
+      {showLanFallback && message?.tone === "error" ? (
         <ConnectionCallout id="lan-connect-message" message={message.message} />
       ) : null}
-      {message?.tone === "success" ? <FeedbackMessage feedback={message} /> : null}
+      {showLanFallback && message?.tone === "success" ? (
+        <FeedbackMessage feedback={message} />
+      ) : null}
       {showLanFallback ? (
         <>
           <form className="connect-form compact" onSubmit={onSubmit} autoComplete="off">
@@ -429,12 +431,6 @@ export function LanScanPanel({
           errorMessage={scanState.message?.tone === "error" ? scanState.message.message : null}
         />
       </form>
-      {!browserLanCapability.supported ? (
-        <ConnectionCallout
-          id="lan-scan-capability-message"
-          message={`browser_lan_capability_required: ${browserLanCapability.reason ?? "Use Chrome 142+ in a secure context for LAN access."}`}
-        />
-      ) : null}
       <div className="devd-device-list" aria-live="polite">
         {scanState.status === "done" &&
         scanState.candidates.length === 0 &&

@@ -9093,6 +9093,10 @@ where
                 code: "loop_confirmation_required",
                 message: "USB-C manual charging needs loopback confirmation before start",
             },
+            "manual_charge_preview_changed" => ChargeControlBlockSnapshot {
+                code: "manual_charge_preview_changed",
+                message: "manual charge preferences or readiness changed; review a new preview",
+            },
             _ => ChargeControlBlockSnapshot {
                 code: "blocked_unknown",
                 message: "manual charge control request was rejected",
@@ -9468,14 +9472,20 @@ where
         if self.manual_charge_runtime.active {
             return self.current_manual_charge_control_detail_snapshot();
         }
-        let preview_prefs = ManualChargePrefs {
+        let preview_prefs = Self::manual_charge_prefs_from_command(prefs);
+        let evaluation = self.manual_charge_control_evaluation_for_prefs(preview_prefs);
+        self.charge_control_detail_snapshot_from(preview_prefs, evaluation)
+    }
+
+    fn manual_charge_prefs_from_command(
+        prefs: mains_aegis_firmware::usb_cdc_protocol::ManualChargePrefsCommand,
+    ) -> ManualChargePrefs {
+        ManualChargePrefs {
             target: web_serial_manual_charge_target(prefs.target),
             speed: web_serial_manual_charge_speed(prefs.speed),
             timer_limit: web_serial_manual_charge_timer(prefs.timer_limit),
             power_path: web_serial_manual_charge_power_path(prefs.power_path),
-        };
-        let evaluation = self.manual_charge_control_evaluation_for_prefs(preview_prefs);
-        self.charge_control_detail_snapshot_from(preview_prefs, evaluation)
+        }
     }
 
     fn manual_charge_control_error(code: &'static str) -> ManualChargeControlError {
@@ -9490,9 +9500,10 @@ where
         &mut self,
         command: mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlCommand,
     ) -> Result<ChargeControlSnapshot, ManualChargeControlError> {
+        use mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction;
         match command.action {
-            mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction::Start => {
-                self.start_manual_charge_session(command.confirm_loop)
+            ManualChargeControlAction::Start => {
+                self.start_manual_charge_session(command.confirm_loop, None)
             }
             mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction::Stop => {
                 let now = Instant::now();
@@ -9509,6 +9520,7 @@ where
     fn start_manual_charge_session(
         &mut self,
         confirm_loop: bool,
+        reviewed: Option<(ManualChargePrefs, ManualChargePowerPath)>,
     ) -> Result<ChargeControlSnapshot, ManualChargeControlError> {
         if self.manual_charge_runtime.active {
             return Ok(self.current_manual_charge_control_snapshot());
@@ -9615,13 +9627,13 @@ where
                 }
             }
             ManualChargeUiAction::Start => {
-                if let Err(err) = self.start_manual_charge_session(false) {
+                if let Err(err) = self.start_manual_charge_session(false, None) {
                     defmt::warn!("manual_charge: start rejected reason={}", err.code);
                     esp_println::println!("manual_charge: start rejected reason={}", err.code);
                 }
             }
             ManualChargeUiAction::StartConfirmedLoopback => {
-                if let Err(err) = self.start_manual_charge_session(true) {
+                if let Err(err) = self.start_manual_charge_session(true, None) {
                     defmt::warn!("manual_charge: start rejected reason={}", err.code);
                     esp_println::println!("manual_charge: start rejected reason={}", err.code);
                 }

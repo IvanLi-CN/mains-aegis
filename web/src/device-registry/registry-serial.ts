@@ -69,9 +69,9 @@ export async function loadUsbProbeSettings(
 export async function waitForSerialWifiConnected(
   session: Pick<WebSerialTransport, "requestStatus">,
   ssid: string,
-  configGeneration: number | undefined,
   isCurrent: () => boolean,
   onProgress?: (progress: WifiProvisioningProgress) => void,
+  configGeneration?: number,
 ): Promise<UpsStatus> {
   return waitForSerialWifiState(
     session,
@@ -132,9 +132,9 @@ function checkWifiState(
   onProgress: ((progress: WifiProvisioningProgress) => void) | undefined,
 ): boolean {
   const sameConfig =
-    configGeneration === undefined || configGeneration === network.config_generation;
+    configGeneration !== undefined && configGeneration === network.config_generation;
   if (sameConfig) onProgress?.(wifiProgressFromNetwork(network, expectedState, ssid));
-  if (expectedState === "disabled") return network.state === "disabled";
+  if (expectedState === "disabled") return sameConfig && network.state === "disabled";
   if (sameConfig && network.state === "error")
     throw new Error(`wifi_connect_failed: ${network.last_error ?? "unknown"}`);
   return configGeneration !== undefined && wifiAssociationVerified(network, configGeneration);

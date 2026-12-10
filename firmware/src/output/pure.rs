@@ -3363,7 +3363,7 @@ pub(super) fn detail_bms_cell_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>;
     let ts4 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[3]);
     let whole = |value: i32| (value / 10) as i16;
     let cell = |a: Option<i32>, b: Option<i32>| match (a, b) {
-        (Some(a), Some(b)) => Some(whole((a + b) / 2)),
+        (Some(a), Some(b)) => Some((a + b).div_euclid(20) as i16),
         (Some(a), None) => Some(whole(a)),
         (None, Some(b)) => Some(whole(b)),
         (None, None) => None,
@@ -7568,7 +7568,14 @@ mod tests {
         *sensors = [0, 2722, 2720, 0]; // -0.9 °C, -1.1 °C, missing.
         assert_eq!(
             detail_bms_cell_temps(&snapshot),
-            [Some(0), Some(-1), Some(-1), None]
+            [Some(-1), Some(-1), Some(-2), None]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2731, 2730, 2732]; // 0 °C, -0.1 °C, 0.1 °C.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(0), Some(-1), Some(0), Some(0)]
         );
     }
 

@@ -514,6 +514,20 @@ const largeLocations = [
   "Shelf",
   "Lab cart",
 ];
+
+const balanceIdleMockDefinition: MockDefinition = {
+  ...mockDefinitions[0],
+  target: { ...mockDefinitions[0].target, baseUrl: "mock:balance-idle" },
+  status: {
+    ...mockDefinitions[0].status,
+    battery: {
+      ...mockDefinitions[0].status.battery,
+      balance_active: false,
+      balance_mask: null,
+      balance_cell: null,
+    },
+  },
+};
 const largeAliases = [
   "Lab rack A",
   "NAS shelf UPS",
@@ -679,24 +693,10 @@ export function makeMockRecords(seed: DemoSeed = "default"): DeviceRecord[] {
     );
   }
   if (seed === "balance-idle") {
-    const [first, ...rest] = mockDefinitions.map(recordFromDefinition);
-    return [
-      {
-        ...first,
-        status: first.status
-          ? {
-              ...first.status,
-              battery: {
-                ...first.status.battery,
-                balance_active: false,
-                balance_mask: null,
-                balance_cell: null,
-              },
-            }
-          : first.status,
-      },
-      ...rest,
-    ];
+    const [first, ...rest] = [balanceIdleMockDefinition, ...mockDefinitions.slice(1)].map(
+      recordFromDefinition,
+    );
+    return [first, ...rest];
   }
   return mockDefinitions.map((definition) => recordFromDefinition(definition));
 }
@@ -1312,9 +1312,12 @@ function defaultMockDeviceSettings(ratedVoutMv = 12_000): DeviceSettings {
 }
 
 function findMock(baseUrl: string): MockDefinition {
-  const match = [...mockDefinitions, ...powerMockDefinitions, ...largeMockDefinitions].find(
-    (definition) => definition.target.baseUrl === baseUrl,
-  );
+  const match = [
+    ...mockDefinitions,
+    ...powerMockDefinitions,
+    balanceIdleMockDefinition,
+    ...largeMockDefinitions,
+  ].find((definition) => definition.target.baseUrl === baseUrl);
   if (!match) throw new Error(`unknown mock device: ${baseUrl}`);
   return match;
 }

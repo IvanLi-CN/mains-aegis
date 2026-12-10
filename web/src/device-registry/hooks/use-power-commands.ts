@@ -4,6 +4,7 @@ import {
   getDevdDeviceSettings,
   getDeviceChargeControl,
   getSettings,
+  type ManualChargeControlRequest,
   previewDevdDeviceChargeControl,
   previewDeviceChargeControl,
   resetDevdAdvancedPower,
@@ -163,7 +164,8 @@ async function setManualChargePrefsDevd(
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
   if (!isDevdWriteAvailable(record) || deps.core.closingDeviceRuntimes.current.has(deviceId))
     return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     await setDevdManualChargePrefs(devdBaseUrl, devdDeviceId, leaseId, prefs);
@@ -260,7 +262,8 @@ async function refreshChargeControlDevd(
 ): Promise<CommandResult> {
   const devdBaseUrl = devdBaseUrlForRecord(record);
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const detail = await getDevdDeviceChargeControl(devdBaseUrl, devdDeviceId);
     deps.markDeviceReadSuccess(readRequest, chargeControlPatchFromDetail(detail));
@@ -331,7 +334,8 @@ async function previewManualChargeDevd(
 ): Promise<CommandResult> {
   const devdBaseUrl = devdBaseUrlForRecord(record);
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const detail = await previewDevdDeviceChargeControl(
       devdBaseUrl,
@@ -376,7 +380,7 @@ async function previewManualChargeSerial(
 }
 
 function manualChargeSuccessMessage(input: ManualChargeControlInput): string {
-  if (input.action !== "start") return "Manual charge stopped";
+  if (input.action === "stop") return "Manual charge stopped";
   return input.confirm_loop
     ? "Manual charge started with USB-C loop override"
     : "Manual charge started";
@@ -396,15 +400,18 @@ async function controlManualChargeHttp(
   deps: PowerCommandDeps,
   record: DeviceRecord,
   deviceId: string,
-  input: ManualChargeControlInput,
+  input: ManualChargeControlRequest,
   operationToken: number,
   successMessage: string,
 ): Promise<CommandResult> {
+  const scope = deviceControlScope(record);
+  const requestBody =
+    input.action === "start_reviewed" ? { ...input, device_id: record.target.deviceId } : input;
   try {
     const { value: detail } = await withRememberedHttpFallback(
       record,
       (httpBaseUrl) =>
-        setDeviceManualChargeControl(httpBaseUrl, input, {
+        setDeviceManualChargeControl(httpBaseUrl, requestBody, {
           expectedDeviceId: record.target.deviceId,
         }),
       {
@@ -424,7 +431,7 @@ async function controlManualChargeDevd(
   deps: PowerCommandDeps,
   record: DeviceRecord,
   deviceId: string,
-  input: ManualChargeControlInput,
+  input: ManualChargeControlRequest,
   operationToken: number,
   successMessage: string,
 ): Promise<CommandResult> {
@@ -432,7 +439,8 @@ async function controlManualChargeDevd(
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
   if (!isDevdWriteAvailable(record) || deps.core.closingDeviceRuntimes.current.has(deviceId))
     return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     const detail = await setDevdManualChargeControl(devdBaseUrl, devdDeviceId, leaseId, input);
@@ -447,7 +455,7 @@ async function controlManualChargeDevd(
 async function controlManualChargeSerial(
   deps: PowerCommandDeps,
   deviceId: string,
-  input: ManualChargeControlInput,
+  input: ManualChargeControlRequest,
   operationToken: number,
   successMessage: string,
 ): Promise<CommandResult> {
@@ -520,7 +528,8 @@ async function setAdvancedPowerDevd(
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
   if (!isDevdWriteAvailable(record) || deps.core.closingDeviceRuntimes.current.has(deviceId))
     return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     await setDevdAdvancedPower(devdBaseUrl, devdDeviceId, leaseId, advancedPower);
@@ -637,7 +646,8 @@ async function resetAdvancedPowerDevd(
   if (devdBaseUrl === null) return unavailableCommandChannel("devd");
   if (!isDevdWriteAvailable(record) || deps.core.closingDeviceRuntimes.current.has(deviceId))
     return unavailableCommandChannel("devd");
-  const devdDeviceId = devdDeviceIdForRecord(record) ?? record.target.deviceId;
+  const devdDeviceId = devdDeviceIdForRecord(record);
+  if (!devdDeviceId) return unavailableCommandChannel("devd");
   try {
     const leaseId = devdLeaseIdForRecord(record);
     await resetDevdAdvancedPower(devdBaseUrl, devdDeviceId, leaseId);
@@ -786,7 +796,7 @@ export function useChargeReadCommands(
           expectedDeviceId: record.target.deviceId,
         });
         markDeviceReadSuccess(readRequest);
-        return { ok: true, detail };
+        return { ok: true, detail, previewTransport: selectedTransport };
       }
       if (selectedTransport === "http")
         return previewManualChargeHttp(deps, record, readRequest, input);
@@ -794,7 +804,7 @@ export function useChargeReadCommands(
         return previewManualChargeDevd(deps, record, readRequest, input);
       return previewManualChargeSerial(deps, deviceId, readRequest, input);
     },
-    [deps, markDeviceReadSuccess, records],
+    [deps, markDeviceReadSuccess],
   );
 
   return { setManualChargePrefs, refreshChargeControlDetail, previewManualCharge };
@@ -803,21 +813,45 @@ export function useChargeReadCommands(
 export function useManualChargeControlCommand(
   deps: PowerCommandDeps,
 ): Pick<PowerCommands, "controlManualCharge"> {
-  const { currentDeviceOperation, invalidateDeviceReads, records } = deps;
+  const { currentDeviceOperation, invalidateDeviceReads } = deps;
 
   const controlManualCharge = useCallback(
     async (deviceId: string, input: ManualChargeControlInput): Promise<CommandResult> => {
       const record = records.find((candidate) => candidate.target.deviceId === deviceId);
       if (!record) return deviceNotFoundResult(deviceId);
-      const operationToken = invalidateDeviceReads(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
+      let request: ManualChargeControlRequest = { action: "stop" };
+      if (input.action === "start_reviewed") {
+        const { scope, transport, ...body } = input;
+        if (scope !== deviceControlScope(record) || transport !== selectedTransport)
+          return staleDeviceOperationResult();
+        const detail = record.chargeControlDetail;
+        if (
+          !detail ||
+          detail.readiness.action !== (input.confirm_loop ? "confirm_loop" : "start") ||
+          detail.readiness.planned_path.bound !== input.expected_bound_path ||
+          detail.summary.manual_active ||
+          record.connectionState !== "online"
+        )
+          return {
+            ok: false,
+            error: {
+              code: "manual_charge_preview_changed",
+              message: "Current device state no longer matches the reviewed charge preview.",
+              retryable: true,
+              details: detail ?? null,
+            },
+          };
+        request = body;
+      }
+      const operationToken = invalidateDeviceReads(deviceId);
       const successMessage = manualChargeSuccessMessage(input);
       if (selectedTransport === "http")
         return controlManualChargeHttp(
           deps,
           record,
           deviceId,
-          input,
+          request,
           operationToken,
           successMessage,
         );
@@ -826,15 +860,15 @@ export function useManualChargeControlCommand(
           deps,
           record,
           deviceId,
-          input,
+          request,
           operationToken,
           successMessage,
         );
       if (!record.target.mock)
-        return controlManualChargeSerial(deps, deviceId, input, operationToken, successMessage);
+        return controlManualChargeSerial(deps, deviceId, request, operationToken, successMessage);
       let detail: ChargeControlDetail;
       try {
-        detail = await setDeviceManualChargeControl(record.target.baseUrl, input, {
+        detail = await setDeviceManualChargeControl(record.target.baseUrl, request, {
           expectedDeviceId: record.target.deviceId,
         });
       } catch (error) {
@@ -844,7 +878,7 @@ export function useManualChargeControlCommand(
       applyManualChargeSuccess(deps, deviceId, detail, successMessage);
       return { ok: true, message: successMessage, detail };
     },
-    [currentDeviceOperation, deps, invalidateDeviceReads, records],
+    [currentDeviceOperation, deps, invalidateDeviceReads],
   );
 
   return { controlManualCharge };

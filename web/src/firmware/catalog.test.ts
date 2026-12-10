@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import { loadFirmwareCatalogFromUrl } from "../api/client";
 import type { FirmwareArtifact, Identity } from "../api/types";
 import {
   firmwareArtifactFileUrl,

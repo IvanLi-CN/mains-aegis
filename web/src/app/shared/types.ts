@@ -9,6 +9,7 @@ export type FleetDeviceEntry = {
   key: string;
   record: DeviceRecord;
   saved: boolean;
+  lanConflict?: boolean;
 };
 
 export type FleetDiscoveryStatus = "idle" | "checking" | "available" | "unavailable";
@@ -25,6 +26,7 @@ export type SharedDevdDiscovery = {
 export type UpsHardwareCapability = {
   outputProfile: string | null;
   ratedVoutMv: number | null;
+  outputProfileInferred: boolean;
   source: "identity" | "firmware" | "settings" | "unknown";
 };
 

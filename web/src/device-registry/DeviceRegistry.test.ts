@@ -12,12 +12,29 @@ import {
   sameDeviceRuntime,
   waitForPendingDevdLeaseRelease,
 } from "./DeviceRegistry";
+import { disconnectDevdSerialDevice } from "./registry-runtime";
+import { wifiAssociationVerified } from "./registry-serial";
 import { persistedTargetsForRecord } from "./registry-storage";
 
 function defined<T>(value: T | null | undefined, what: string): T {
   if (value == null) throw new Error(`expected ${what}`);
   return value;
 }
+
+test("old and addressless WiFi snapshots cannot prove a new configuration was applied", () => {
+  const network = { state: "connected", ipv4: "192.0.2.42" };
+  expect(wifiAssociationVerified(network, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 7 }, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 8, ipv4: null }, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 8 }, 8)).toBe(true);
+});
+
+test("a connected snapshot without a matching generation cannot verify a WiFi update", () => {
+  expect(wifiAssociationVerified({ state: "connected", ipv4: "192.0.2.42" }, 8)).toBe(false);
+  expect(
+    wifiAssociationVerified({ state: "connected", ipv4: "192.0.2.42", config_generation: 7 }, 8),
+  ).toBe(false);
+});
 
 describe("loadUsbProbeSettings", () => {
   test("skips get_settings for hello frames that do not advertise settings support", async () => {
@@ -43,7 +60,6 @@ describe("loadUsbProbeSettings", () => {
     expect(called).toBe(false);
     expect(settings).toBeNull();
   });
-
   test("falls back to defaults when an older firmware rejects get_settings", async () => {
     const settings = await loadUsbProbeSettings(
       {
@@ -315,6 +331,43 @@ describe("canApplyDeviceRead", () => {
     );
     expect(canApplyDeviceRead(record, request, 3)).toBe(false);
     expect(canApplyDeviceRead(record, { ...request, transport: "devd" }, 2)).toBe(false);
+  });
+
+  test("rejects a Web Serial response while the saved channel is devd", () => {
+    const devdTarget = {
+      ...record.target,
+      transport: "devd" as const,
+      rememberedChannels: {
+        devd: { baseUrl: "", devdDeviceId: "usb-record", seenAt: "" },
+      },
+    };
+    const devdRecord = {
+      ...record,
+      target: devdTarget,
+      serial: {
+        connected: true,
+        source: "devd" as const,
+        baseUrl: "",
+        leaseId: "lease-current",
+        protocol: "mains-aegis.cdc.v1",
+        logs: [],
+        trace: [],
+      },
+    };
+    expect(
+      canApplyDeviceRead(
+        devdRecord,
+        { deviceId: record.target.deviceId, transport: "serial", generation: 2 },
+        2,
+      ),
+    ).toBe(false);
+    expect(
+      canApplyDeviceRead(
+        devdRecord,
+        { deviceId: record.target.deviceId, transport: "devd", generation: 2 },
+        2,
+      ),
+    ).toBe(true);
   });
 
   test("accepts a response from a remembered fallback endpoint", () => {

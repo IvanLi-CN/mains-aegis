@@ -28,7 +28,6 @@ const alertCopy: Record<string, { title: string; summary: string }> = {
 };
 
 export function getAlertCopy(alert: ActiveAlert): { title: string; summary: string } {
-  return Object.hasOwn(alertCopy, alert.alert_id)
-    ? alertCopy[alert.alert_id]
-    : { title: alert.alert_id, summary: alert.summary ?? "" };
+  const copy = Object.hasOwn(alertCopy, alert.alert_id) ? alertCopy[alert.alert_id] : undefined;
+  return copy ?? { title: alert.alert_id, summary: alert.summary ?? "" };
 }

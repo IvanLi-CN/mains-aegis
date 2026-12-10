@@ -34,11 +34,12 @@ export function overviewLoadWord(record: DeviceRecord): string {
 export function overviewVerdictWord(
   record: DeviceRecord,
   alerts?: ActiveAlertsSnapshot | null,
+  alertsUnavailable = false,
 ): string {
   const status = record.status;
   if (record.connectionState === "offline") return "Offline";
   if (record.connectionState === "error") return "Connection error";
-  if (status?.mode === "fault") return "Output blocked";
+  if (status?.mode === "fault" || status?.mode === "blocked") return "Output blocked";
   if (activeAlertSeverity(alerts) === "critical") return "Critical alert";
   if (!status) return "Waiting for data";
   if (status.battery.no_battery || status.battery.discharge_ready === false) {
@@ -49,6 +50,7 @@ export function overviewVerdictWord(
   const severity = deviceSeverity(record, alerts);
   if (severity === "critical" || severity === "warning") return "Needs attention";
   if (status.battery.discharge_ready !== true) return "Backup unverified";
+  if (alertsUnavailable) return "Alerts unavailable";
   return "Load protected";
 }
 
@@ -60,7 +62,10 @@ export function DeviceVerdictLine({
   alerts?: ActiveAlertsViewState;
 }) {
   const status = record.status;
-  const severity = deviceSeverity(record, alerts?.snapshot);
+  const alertsUnavailable = Boolean(alerts?.error);
+  const liveAlerts = alertsUnavailable ? null : alerts?.snapshot;
+  const recordSeverity = deviceSeverity(record, liveAlerts);
+  const severity = recordSeverity === "ok" && alertsUnavailable ? "warning" : recordSeverity;
   const stream = streamPresentation(record);
   const active = alerts?.snapshot?.alerts;
   const primary = active?.find((alert) => alert.severity === "critical") ?? active?.[0];
@@ -68,7 +73,7 @@ export function DeviceVerdictLine({
   return (
     <div className={`device-verdict severity-${severity}`} data-evidence-target="device-verdict">
       <strong className="device-verdict-word">
-        {overviewVerdictWord(record, alerts?.snapshot)}
+        {overviewVerdictWord(record, liveAlerts, alertsUnavailable)}
       </strong>
       <span className={`severity-chip severity-${severity}`}>{severity}</span>
       <span className="device-verdict-facts">
@@ -76,7 +81,7 @@ export function DeviceVerdictLine({
         {` · ${overviewInputSourceLabel(status)} ${formatVoltage(status?.input.input_vbus_mv)}`}
         {` · ${overviewLoadWord(record)}`}
         {typeof status?.battery.soc_pct === "number" ? ` · ${status.battery.soc_pct}% battery` : ""}
-        {topAlert ? ` · ${topAlert}` : ""}
+        {topAlert ? ` · ${alertsUnavailable ? "Last seen: " : ""}${topAlert}` : ""}
         {record.lastUpdated ? ` · updated ${timeAgo(record.lastUpdated)}` : ""}
       </span>
     </div>

@@ -3,6 +3,7 @@
 本文对账同一台 UPS 的两套人机界面：Web App（浏览器）与硬件自带屏幕（前面板，`320x172`）。目标是回答三个问题——某个数据是否存在、在哪个界面哪一处呈现、为什么另一处不呈现。
 
 对账依据是当前代码，不是设计意图：Web 侧为 `web/src/app/App.tsx`、`web/src/app/firmware-page.tsx`、`web/src/api/types.ts`；设备侧契约与渲染为 `firmware/src/net_contract.rs`、`firmware/src/net_types.rs`、`firmware/src/front_panel_scene.rs`、`firmware/src/front_panel.rs`。字段"是否呈现"以实际渲染点检索为准，字段存在但无渲染点即记为"契约有、界面无"。
+对账依据是当前代码，不是设计意图：Web 侧为 `web/src/app/App.tsx`、`web/src/app/firmware-page.tsx`、`web/src/api/types.ts`；设备侧契约与渲染为 `firmware/src/net_contract.rs`、`firmware/src/net_types.rs`、`firmware/src/front_panel_scene.rs`、`firmware/src/front_panel.rs`。字段“是否呈现”以实际渲染点检索为准，字段存在但无渲染点即记为“契约有、界面无”。
 
 界面设计本身见 [Web 管理界面规划](web-management-ui.md) 与 [前面板 UI 文档](../firmware/ui/README.md)；本文只负责数据归属与显隐，不重复布局与视觉规则。
 
@@ -57,6 +58,7 @@
 
 充电详情 [CC]
   summary.remaining_minutes, summary.loop_override_active
+  summary.{mode,manual_active,takeover,stop_inhibit,last_stop_reason,remaining_minutes,loop_override_active}
   readiness.{state,action,planned_path,block,loop_override}
   telemetry.*, evidence[]
 
@@ -87,6 +89,7 @@
 
 网络 [NW]
   state, ipv4, gateway, dns, is_static, last_error, rssi_dbm
+  network.config_generation [ST，仅校验本次联网，不在 Web 或屏幕展示]
 
 配置 [SET]
   wifi.configured, wifi.ssid, log_level
@@ -304,10 +307,13 @@
 - **运行固件状态条**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` / `git_sha` 为等宽说明行；`In catalog` / `Not in catalog` 徽标表示当前构建是否能在 catalog 中匹配到；右侧为 catalog 摘要（artifact 数、Web Serial 就绪数）与 GitHub release catalog 不可用时的警告。
 - **版本选择抽屉**：`Available builds` 抽屉（桌面端右侧 560px、移动端底部弹出）；每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override）+ `Web Serial ready/unavailable` 徽标 + `Select`，`Current` 徽标标记与运行构建匹配的 artifact，选中项高亮。
 - **烧录区**：Flash 工作流内联在页面内（`Choose build` 打开版本抽屉；选中后抽屉关闭并滚动到烧录区）。桌面端两栏：左栏为当前信息（`Firmware information` + `Hardware information`）；右栏为烧录操作面板（进度条与 stage / task / written / total / path / outcome、确认勾选 + `Start flash`）与 `Stage log`（撑满右栏高度）；≤900px 单栏堆叠。
+固件页呈现设备固件摘要、catalog 来源与 artifact、可用烧录 transport、校验/确认、进度和结果；Web Serial 与 devd 依据各自适用条件烧录，详见 [web-management-ui.md 固件烧录](web-management-ui.md)。
 
 ### 3.10 API 与 USB Console（`/devices/:id/api`）
+### 3.10 API & Console（`/devices/:id/api`）
 
 `identity`、`network`、`settings`、`status`、`error`、`serial.{connected,protocol}` 原样 JSON、endpoint 清单、USB trace/log 过滤视图。这是唯一能看到原始 `status` 全文的页面。
+API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power dry-run、错误 envelope、structured log 与 USB Console。完整字段与操作约束见 [web-management-ui.md 接口调试](web-management-ui.md)。
 
 ## 4. 硬件屏幕呈现矩阵
 
@@ -335,6 +341,7 @@
 | `RECOVERY SAFE MODE` | `boot.reset_cause`、`boot.abnormal_boots`、`BOOT LOOP BLOCKED` |
 
 屏幕未呈现但模型已具备：`host_power_profile`（`DashboardLiveData` 字段存在，无渲染点，规格要求的 `SAVER/BAL/PERF` 与 `POL --` 标签目前缺失）、`assist_power_stage`、`assist_target_vout_mv`、`backup_reason`、`input_pressure_*`、`vin_baseline_mv`、`vin_drop_mv`、`input_gate_*`、`charger.limit_active/limit_reason/limit_detail/limit_threshold_ma`、`device_id`、`hostname`、`wifi.ssid`。
+屏幕未呈现但模型已具备：`assist_power_stage`、`assist_target_vout_mv`、`backup_reason`、`input_pressure_*`、`vin_baseline_mv`、`vin_drop_mv`、`input_gate_*`、`charger.limit_active/limit_reason/limit_detail/limit_threshold_ma`、`device_id`、`hostname`、`wifi.ssid`、`network.config_generation`。
 
 ## 5. 跨界面差异
 
@@ -370,6 +377,7 @@
 ## 6. 不呈现的原因分类
 
 评审"为什么不显示"时按以下类别判断，避免把有意隐藏当成遗漏。
+评审“为什么不显示”时按以下类别判断，避免把有意隐藏当成遗漏。
 
 | 类别 | 含义 | 例子 |
 | --- | --- | --- |
@@ -387,6 +395,7 @@
 
 - `assist_target_vout_mv`、`boot.*`、`front_panel.*` 不在 Web 的状态呈现模型内。
 - 屏幕 BACKUP 页补 `POL --` / `SAVER / BAL / PERF` 标签，使规格与实现一致。
+- 若要让屏幕呈现 `host.power_profile`，应先补齐 `SAVER/BAL/PERF` 与 `POL --` 标签的绘制。
 - 若要在 Web 展示风扇与板温，需要先扩展 `status` 契约（当前仅屏幕可见）。
 - REMCAP/FCC 与逐节温度都来自状态快照；不进 Overview 是信息层级取舍，不需要额外请求 `bq40.core`。逐节温度还在 Safety 中作为附加信息呈现。
 - `log_level` 需要在 Settings 页提供控件，或明确保留为仅 API 能力。
@@ -396,4 +405,5 @@
 - 新增或调整一个字段的可见性时，同时更新第 3 节（Web）与第 4 节（屏幕），两者缺一即视为对账不完整。
 - 新增 HTTP 字段先判定它是否也应该出现在屏幕上，反之亦然；只在一端出现的字段必须落入第 5 节的对应小节。
 - 决定"不显示"时按第 6 节给出类别，不写"暂时不用"这类无法复核的理由。
+- 决定“不显示”时按第 6 节给出类别，不写“暂时不用”这类无法复核的理由。
 - 字段名以代码为准，不使用界面缩写替代；界面词形差异（如 `assist` 对应屏幕 `ASSIST`）在第 4 节说明。

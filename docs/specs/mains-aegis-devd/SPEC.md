@@ -67,11 +67,13 @@
 - `GET /api/v1/devices/{id}/events`: 设备事件 SSE。
 - 设备状态边沿变化时，devd 必须把 power-related 边沿变化收敛为 single-shot synthetic event，而不是每次 poll 刷新都广播重复事件。
 - `POST /api/v1/wifi-config` / `DELETE /api/v1/wifi-config`: 通过指定 `device_id` 的已连接设备写入或清除 WiFi 配置；未指定 `device_id` 时仅允许单设备连接场景。
+- 设置 WiFi 时，只有设备回执与联网状态的 `config_generation` 一致且已有 IPv4，才返回 `verification=verified`；没有代次的旧设备返回 `verification=unverified`，不把旧连接当作本次结果。
 - `POST /api/v1/settings/log-level`: 通过指定 `device_id` 的连接设备更新日志级别。
 - `POST /api/v1/settings/manual-charge`: 通过指定 `device_id` 的连接设备更新手动充电偏好。
 - `GET /api/v1/devices/{id}/charge-control`: 返回 owner-facing charge-control detail。
 - `POST /api/v1/devices/{id}/charge-control/preview`: 返回 owner-facing preview detail。
-- `POST /api/v1/devices/{id}/control/manual-charge`: 执行 `START/STOP/confirm_loop`。
+- `POST /api/v1/devices/{id}/control/manual-charge`：转发 `start_reviewed`、旧 `start` 与 `stop`，保留 [充电控制合同](../owner-facing-charge-control/SPEC.md) 的预览约束；`start_reviewed` 不得从所选 USB 传输回退到 LAN。
+- `POST /api/v1/devices/{id}/recovery/bms-low-voltage-precharge/request`：Web 提供该设备当前 USB `lease_id`，仅通过该租约的 CDC 传输请求预充；旧 CLI 恢复入口的传输合同不变。
 - `POST /api/v1/settings/advanced-power`: 通过指定 `device_id` 的连接设备整块替换 Advanced Power 高级设置。当前设备侧合同固定为 11 个数字字段，并继续只保存相对偏移量或无量纲值。
 - `POST /api/v1/settings/advanced-power/reset`: 通过指定 `device_id` 的连接设备把 Advanced Power 恢复为设备默认值。
 

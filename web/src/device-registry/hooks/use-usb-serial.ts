@@ -474,8 +474,6 @@ export function useUsbSerialConnections(
       const operationToken = invalidateDeviceReads(deviceId);
       const session = core.serialSessions.current.get(deviceId);
       core.serialSessions.current.delete(deviceId);
-      await session?.close();
-      if (!currentDeviceOperation(deviceId, operationToken)) return;
       core.setRecords((current) =>
         current.map((record) =>
           record.target.deviceId === deviceId
@@ -488,8 +486,15 @@ export function useUsbSerialConnections(
             : record,
         ),
       );
+      try {
+        await session?.close();
+      } catch (error) {
+        if (currentDeviceOperation(deviceId, operationToken))
+          setRecordError(deviceId, errorFromSerialFailure(error));
+        throw error;
+      }
     },
-    [core, currentDeviceOperation, invalidateDeviceReads],
+    [core, currentDeviceOperation, invalidateDeviceReads, setRecordError],
   );
 
   const prepareWebSerialFlashPort = useCallback(

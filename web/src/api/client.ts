@@ -26,6 +26,7 @@ import type {
   UvPrechargeActionResponse,
   UvPrechargePolicy,
   WifiApplyNetwork,
+  WifiConfigAck,
 } from "./types";
 
 export class MainsAegisApiError extends Error {
@@ -38,10 +39,13 @@ export class MainsAegisApiError extends Error {
   }
 }
 
-export type ManualChargeControlRequest = {
-  action: "start" | "stop";
-  confirm_loop?: boolean;
-};
+export type ManualChargeControlRequest =
+  | { action: "start" | "stop"; confirm_loop?: boolean }
+  | (DeviceSettings["manual_charge"] & {
+      action: "start_reviewed";
+      expected_bound_path: "dcin" | "usbc";
+      confirm_loop: boolean;
+    });
 
 export type ManualChargePreviewRequest = {
   target: DeviceSettings["manual_charge"]["target"];
@@ -49,8 +53,6 @@ export type ManualChargePreviewRequest = {
   timer_minutes: number;
   power_path: DeviceSettings["manual_charge"]["power_path"];
 };
-
-export type ManualChargeControlResponse = ChargeControlDetail;
 
 export const isMockBaseUrl = (baseUrl: string) => baseUrl.startsWith("mock:");
 const APP_SESSION_HEADER = "x-mains-aegis-app-session";
@@ -839,12 +841,13 @@ export function subscribeDevdDeviceEvents(
 
 export type DevdWifiConfigApplyResult = {
   wifi_config: unknown;
-  network: WifiApplyNetwork;
-  applied: true;
+  network: WifiApplyNetwork | null;
+  applied: boolean;
+  verification?: "verified" | "unverified";
 };
 
 export const sendDeviceWifiConfig = (baseUrl: string, input: { ssid: string; psk: string }) =>
-  requestWithBody<unknown>(baseUrl, "/api/v1/wifi-config", "POST", input);
+  requestWithBody<WifiConfigAck>(baseUrl, "/api/v1/wifi-config", "POST", input);
 export const clearDeviceWifiConfig = (baseUrl: string) =>
   requestWithBody<unknown>(baseUrl, "/api/v1/wifi-config", "DELETE", undefined);
 export const setDeviceLogLevel = (baseUrl: string, level: DeviceSettings["log_level"]) =>
@@ -914,9 +917,9 @@ export const getDevdDeviceDiagSnapshot = (baseUrl: string, deviceId: string, fre
 export const requestDevdBmsLowVoltagePrecharge = (baseUrl: string, deviceId: string) =>
   requestWithBody<UvPrechargeActionResponse>(
     baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/recovery/bms-low-voltage-precharge`,
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/recovery/bms-low-voltage-precharge/request`,
     "POST",
-    undefined,
+    { lease_id: leaseId },
     { bridgeAuth: true },
   );
 
@@ -993,7 +996,7 @@ export const sendDevdWifiConfig = (
     { bridgeAuth: true },
   );
 export const clearDevdWifiConfig = (baseUrl: string, deviceId: string, leaseId: string | null) =>
-  requestWithBody<DevdWifiConfigApplyResult>(
+  requestWithBody<DevdWifiConfigApplyResult & { network: WifiApplyNetwork }>(
     baseUrl,
     `/api/v1/wifi-config?${settingsTargetQuery(deviceId, leaseId)}`,
     "DELETE",
@@ -1206,22 +1209,6 @@ export const clearDevdCompanionLan = (deviceId: string, baseUrl = "") =>
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/companion-lan`,
     "DELETE",
-    undefined,
-    { bridgeAuth: true },
-  );
-export const connectDevdDevice = (deviceId: string, baseUrl = "") =>
-  requestWithBody<DevdDevice>(
-    baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/connect`,
-    "POST",
-    undefined,
-    { bridgeAuth: true },
-  );
-export const disconnectDevdDevice = (deviceId: string, baseUrl = "") =>
-  requestWithBody<DevdDevice>(
-    baseUrl,
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/disconnect`,
-    "POST",
     undefined,
     { bridgeAuth: true },
   );

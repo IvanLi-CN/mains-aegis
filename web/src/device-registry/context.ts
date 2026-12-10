@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { ManualChargeControlRequest } from "../api/client";
 import type {
   ActiveAlertsSnapshot,
   AdvancedPowerSettings,
@@ -36,8 +37,11 @@ export type CommandResult =
   | {
       ok: true;
       message?: string;
-      network?: WifiApplyNetwork;
+      network?: WifiApplyNetwork | null;
+      wifiConfigAcceptedOnly?: boolean;
+      wifiConfigVerification?: "verified" | "unverified";
       detail?: ChargeControlDetail | null;
+      previewTransport?: DeviceChannelTransport;
     }
   | {
       ok: false;
@@ -57,10 +61,12 @@ export type WifiProvisioningProgress = {
 };
 
 export type ManualChargePrefsInput = DeviceSettings["manual_charge"];
-export type ManualChargeControlInput = {
-  action: "start" | "stop";
-  confirm_loop?: boolean;
-};
+export type ManualChargeControlInput =
+  | { action: "stop" }
+  | (Extract<ManualChargeControlRequest, { action: "start_reviewed" }> & {
+      scope: string;
+      transport: DeviceChannelTransport;
+    });
 export type AdvancedPowerInput = AdvancedPowerSettings;
 
 export type DeviceRegistryContextValue = {

@@ -475,7 +475,7 @@ describe("mock advanced power reset", () => {
     }
   });
 
-  test("updates mock manual charge prefs and runtime control snapshots", async () => {
+  test("starts only the reviewed manual charge preferences and path", async () => {
     const baseUrl = "mock:lab-standby";
 
     await setDeviceManualChargePrefs(baseUrl, {
@@ -493,9 +493,23 @@ describe("mock advanced power reset", () => {
       power_path: "dcin",
     });
 
-    const response = await setDeviceManualChargeControl(baseUrl, {
-      action: "start",
+    const reviewed = {
+      ...settings.manual_charge,
+      action: "start_reviewed" as const,
+      expected_bound_path: "dcin" as const,
+      confirm_loop: false,
+    };
+    await setDeviceManualChargePrefs(baseUrl, { ...settings.manual_charge, timer_h: 2 });
+    await expect(setDeviceManualChargeControl(baseUrl, reviewed)).rejects.toMatchObject({
+      envelope: { code: "manual_charge_preview_changed" },
     });
+    expect((await getStatus(baseUrl)).charge_control?.manual_active).toBe(false);
+
+    await setDeviceManualChargePrefs(baseUrl, settings.manual_charge);
+    await expect(
+      setDeviceManualChargeControl(baseUrl, { ...reviewed, expected_bound_path: "usbc" }),
+    ).rejects.toMatchObject({ envelope: { code: "manual_charge_preview_changed" } });
+    const response = await setDeviceManualChargeControl(baseUrl, reviewed);
 
     expect(response.summary.manual_active).toBe(true);
     expect(response.readiness.planned_path.bound).toBe("dcin");
@@ -503,6 +517,7 @@ describe("mock advanced power reset", () => {
     const status = await getStatus(baseUrl);
     expect(status.charge_control?.manual_active).toBe(true);
     expect(status.charge_control?.bound_power_path).toBe("dcin");
+    await setDeviceManualChargeControl(baseUrl, { action: "stop" });
   });
 
   test("surfaces loop confirmation on mock USB-C manual start", async () => {

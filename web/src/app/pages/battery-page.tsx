@@ -6,7 +6,7 @@ import {
   PlugZap,
   Thermometer,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   getDevdUvPrechargePolicy,
@@ -23,12 +23,15 @@ import type {
 import {
   devdBaseUrlForRecord,
   devdDeviceIdForRecord,
+  devdLeaseIdForRecord,
+  deviceControlScope,
   isDevdWriteAvailable,
   rememberedHttpBaseUrl,
   withRememberedHttpFallback,
 } from "../../device-registry/registry-channels";
 import { formatCurrent, formatPercent, formatTemp, formatVoltage } from "../../utils/format";
 import { type BatteryIssueGuidance, batteryIssueGuidance } from "../shared/battery-issues";
+import { activeRecordTransport } from "../shared/channels";
 import { ButtonLabel } from "../shared/feedback";
 import { PageLayout } from "../shared/page-layout";
 import { cellTempTone } from "../shared/thermal";
@@ -210,7 +213,7 @@ function CellBalancePanel({
                       <span className="battery-cell-base" style={{ width: `${baselinePct}%` }} />
                     ) : null}
                     <span
-                      className={`battery-cell-over tone-${cellOverTone(cell.isBalancing, balancingActive)}`}
+                      className={`battery-cell-over tone-${cellOverTone(cell.isBalancing)}`}
                       style={{ width: `${overPctFor(cell.value)}%` }}
                     />
                   </span>
@@ -482,48 +485,89 @@ function useUvPrecharge(
   record: DeviceRecord,
   battery: UpsStatus["battery"] | undefined,
 ): UvPrechargeState {
-  const transport =
-    record.target.transport ??
-    (record.serial?.source === "devd"
-      ? "devd"
-      : record.serial?.source === "web_serial"
-        ? "serial"
-        : "http");
+  const transport = activeRecordTransport(record) ?? record.target.transport ?? "http";
   const baseUrl =
     transport === "devd"
       ? devdBaseUrlForRecord(record)
       : transport === "http"
         ? rememberedHttpBaseUrl(record)
         : null;
+  const leaseId = transport === "devd" ? devdLeaseIdForRecord(record) : null;
   const deviceId = transport === "devd" ? devdDeviceIdForRecord(record) : null;
-  const canReadPrecharge = baseUrl !== null && (transport === "http" || deviceId !== null);
-  const canRequestPrecharge =
-    canReadPrecharge &&
-    record.connectionState === "online" &&
-    (transport !== "devd" || isDevdWriteAvailable(record)) &&
-    battery?.issue_detail === "cell_undervoltage";
-  const [policy, setPolicy] = useState<UvPrechargePolicy | null>(null);
+  const canReadPrecharge =
+    baseUrl !== null && (transport === "http" || (transport === "devd" && deviceId !== null));
+  const policyKey = JSON.stringify([
+    deviceControlScope(record),
+    transport,
+    baseUrl,
+    deviceId,
+    leaseId,
+    battery?.issue_detail,
+  ]);
+  const [loadedPolicy, setLoadedPolicy] = useState<{
+    key: string;
+    policy: UvPrechargePolicy | null;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const latestPolicyKey = useRef<string | null>(null);
+  const requestRecordRef = useRef(record);
+  requestRecordRef.current = record;
+  useLayoutEffect(() => {
+    latestPolicyKey.current = policyKey;
+    return () => {
+      latestPolicyKey.current = null;
+    };
+  }, [policyKey]);
+  const policy = loadedPolicy?.key === policyKey ? loadedPolicy.policy : null;
+  const policyLoaded = loadedPolicy?.key === policyKey && loadedPolicy.policy !== null;
+  const devdUsbLeaseActive =
+    transport === "devd" &&
+    record.serial?.source === "devd" &&
+    record.serial.connected &&
+    Boolean(leaseId) &&
+    Number.isFinite(Date.parse(record.serial.leaseExpiresAt ?? "")) &&
+    Date.parse(record.serial.leaseExpiresAt ?? "") > Date.now();
+  const canRequestPrecharge =
+    policyLoaded &&
+    canReadPrecharge &&
+    record.connectionState === "online" &&
+    (transport !== "devd" || (devdUsbLeaseActive && isDevdWriteAvailable(record))) &&
+    battery?.issue_detail === "cell_undervoltage";
 
   const refreshPrechargePolicy = useCallback(async () => {
-    if (!canReadPrecharge || baseUrl === null) return;
+    if (!canReadPrecharge || baseUrl === null || latestPolicyKey.current !== policyKey) return;
     try {
       const next =
-        deviceId !== null
-          ? await getDevdUvPrechargePolicy(baseUrl, deviceId)
-          : await getDirectUvPrechargePolicy(baseUrl);
-      setPolicy(next);
+        transport === "devd"
+          ? await getDevdUvPrechargePolicy(baseUrl, deviceId as string)
+          : (
+              await withRememberedHttpFallback(
+                requestRecordRef.current,
+                getDirectUvPrechargePolicy,
+                {
+                  allowFallback: false,
+                  beforeOperation: () => latestPolicyKey.current === policyKey,
+                },
+              )
+            ).value;
+      if (latestPolicyKey.current === policyKey) setLoadedPolicy({ key: policyKey, policy: next });
     } catch {
-      setPolicy(null);
+      if (latestPolicyKey.current === policyKey) setLoadedPolicy({ key: policyKey, policy: null });
     }
-  }, [baseUrl, canReadPrecharge, deviceId]);
+  }, [baseUrl, canReadPrecharge, deviceId, policyKey, transport]);
 
   useEffect(() => {
     void refreshPrechargePolicy();
   }, [refreshPrechargePolicy]);
+
+  useEffect(() => {
+    setConfirming(false);
+    setMessage(null);
+    setError(null);
+  }, [policyKey]);
 
   const prechargeActive =
     policy?.uv_precharge_state === "verifying" ||
@@ -539,25 +583,56 @@ function useUvPrecharge(
   }, [prechargeActive, refreshPrechargePolicy]);
 
   const start = async () => {
-    if (!canRequestPrecharge || baseUrl === null) return;
+    const currentRecord = requestRecordRef.current;
+    const currentLeaseExpiry = Date.parse(currentRecord.serial?.leaseExpiresAt ?? "");
+    const devdLeaseStillActive =
+      transport !== "devd" ||
+      (currentRecord.serial?.source === "devd" &&
+        currentRecord.serial.connected &&
+        currentRecord.serial.leaseId === leaseId &&
+        Boolean(leaseId) &&
+        Number.isFinite(currentLeaseExpiry) &&
+        currentLeaseExpiry > Date.now() &&
+        isDevdWriteAvailable(currentRecord));
+    if (
+      !canRequestPrecharge ||
+      baseUrl === null ||
+      !policy ||
+      latestPolicyKey.current !== policyKey ||
+      activeRecordTransport(currentRecord) !== transport ||
+      deviceControlScope(currentRecord) !== deviceControlScope(record) ||
+      currentRecord.status?.battery.issue_detail !== "cell_undervoltage" ||
+      !devdLeaseStillActive
+    )
+      return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const response =
-        deviceId !== null
-          ? await requestDevdBmsLowVoltagePrecharge(baseUrl, deviceId)
-          : (
-              await withRememberedHttpFallback(record, requestDirectBmsLowVoltagePrecharge, {
-                allowFallback: false,
-              })
-            ).value;
-      setPolicy(uvPrechargePolicyFromResponse(response));
+      let response: UvPrechargeActionResponse;
+      if (transport === "devd") {
+        if (deviceId === null || leaseId === null) return;
+        response = await requestDevdBmsLowVoltagePrecharge(baseUrl, deviceId, leaseId);
+      } else {
+        response = (
+          await withRememberedHttpFallback(
+            requestRecordRef.current,
+            requestDirectBmsLowVoltagePrecharge,
+            {
+              allowFallback: false,
+              beforeOperation: () => latestPolicyKey.current === policyKey,
+            },
+          )
+        ).value;
+      }
+      if (latestPolicyKey.current !== policyKey) return;
+      setLoadedPolicy({ key: policyKey, policy: null });
       setMessage(uvPrechargeResponseText(response));
       setConfirming(false);
       void refreshPrechargePolicy();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Precharge request failed.");
+      if (latestPolicyKey.current === policyKey)
+        setError(error instanceof Error ? error.message : "Precharge request failed.");
     } finally {
       setBusy(false);
     }
@@ -573,23 +648,6 @@ function useUvPrecharge(
     canRead: canReadPrecharge,
     canRequest: canRequestPrecharge,
     start,
-  };
-}
-
-function uvPrechargePolicyFromResponse(response: UvPrechargeActionResponse): UvPrechargePolicy {
-  return {
-    uv_precharge_state: response.state ?? response.uv_precharge_state ?? null,
-    uv_precharge_result: response.result ?? response.uv_precharge_result ?? null,
-    uv_precharge_reason: response.reason ?? response.uv_precharge_reason ?? null,
-    uv_precharge_source: response.source ?? response.uv_precharge_source ?? null,
-    uv_suspect: response.uv_suspect ?? null,
-    uv_precharge_blocked: response.blocked ?? response.uv_precharge_blocked ?? null,
-    uv_precharge_baseline_unverified:
-      response.baseline_unverified ?? response.uv_precharge_baseline_unverified ?? null,
-    uv_precharge_reset_verified:
-      response.reset_verified ?? response.uv_precharge_reset_verified ?? null,
-    uv_precharge_target_ichg_ma:
-      response.target_ichg_ma ?? response.uv_precharge_target_ichg_ma ?? null,
   };
 }
 
@@ -645,7 +703,7 @@ function buildCellBalanceModel(
         value,
         offsetMv,
         severity: cellDeltaSeverity(offsetMv, startDeltaMv),
-        isBalancing: isBalanceCellActive(balanceMask, index),
+        isBalancing: battery?.balance_active === true && isBalanceCellActive(balanceMask, index),
       };
     }),
     deltaMv,
@@ -699,10 +757,9 @@ function fetLabel(value: boolean | null | undefined): string {
   return "--";
 }
 
-function cellOverTone(isBalancing: boolean, balancingActive: boolean): string {
+function cellOverTone(isBalancing: boolean): string {
   if (isBalancing) return "balancing";
-  if (balancingActive) return "steady";
-  return "idle";
+  return "steady";
 }
 
 function formatCapacity(

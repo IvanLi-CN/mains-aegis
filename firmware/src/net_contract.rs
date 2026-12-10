@@ -473,6 +473,7 @@ pub fn render_status_json_with_device_id<const N: usize>(
         status.network.state.as_str(),
         status.network.ipv4,
         status.network.last_error.map(|err| err.as_str()),
+        status.network.config_generation,
     );
     let boot = crate::boot_recovery::diagnostics();
     let _ = buf.push_str(",\"boot\":{");
@@ -2325,11 +2326,13 @@ fn write_network_summary_object<const N: usize>(
     state: &str,
     ipv4: Option<[u8; 4]>,
     last_error: Option<&str>,
+    config_generation: Option<u32>,
 ) {
     let _ = buf.push('{');
     json_field_str(buf, "state", state, true);
     json_field_opt_ipv4(buf, "ipv4", ipv4, true);
-    json_field_opt_str(buf, "last_error", last_error, false);
+    json_field_opt_str(buf, "last_error", last_error, true);
+    json_field_opt_u32(buf, "config_generation", config_generation, false);
     let _ = buf.push('}');
 }
 
@@ -2869,6 +2872,7 @@ mod tests {
             &derive_device_identity([0x30, 0xae, 0xa4, 0x12, 0x34, 0x56]),
             WifiSnapshot {
                 state: WifiConnectionState::Connected,
+                config_generation: Some(7),
                 ipv4: Some([192, 168, 31, 15]),
                 gateway: Some([192, 168, 31, 1]),
                 dns: Some([1, 1, 1, 1]),
@@ -2947,6 +2951,7 @@ mod tests {
         status.battery_precharge_fet_on = Some(false);
         status.network = NetworkUiSummary::from_wifi(WifiSnapshot {
             state: WifiConnectionState::Error,
+            config_generation: Some(7),
             ipv4: None,
             gateway: None,
             dns: None,
@@ -2957,6 +2962,7 @@ mod tests {
         });
         render_status_json(&mut body, status);
         assert!(body.as_str().contains("\"mode\":\"backup\""));
+        assert!(body.as_str().contains("\"config_generation\":7"));
         assert!(body
             .as_str()
             .contains("\"host\":{\"power_profile\":\"power_saver\"}"));
@@ -3031,6 +3037,7 @@ mod tests {
         status.battery_cell_mv = [Some(3812), Some(3817), Some(3809), Some(3822)];
         status.network = NetworkUiSummary::from_wifi(WifiSnapshot {
             state: WifiConnectionState::Error,
+            config_generation: Some(7),
             ipv4: None,
             gateway: None,
             dns: None,

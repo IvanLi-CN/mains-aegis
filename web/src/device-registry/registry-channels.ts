@@ -51,6 +51,7 @@ function isMainsAegisLanDevice(device: DevdDevice): boolean {
 }
 
 export function devdLanBaseUrl(device: DevdDevice, identity: Identity | null): string | null {
+  if (device.lan_conflict_addresses?.length) return null;
   const candidate =
     device.lan_address?.trim() ||
     identity?.network.ipv4?.trim() ||
@@ -81,6 +82,29 @@ export function isDevdWriteAvailable(record: DeviceRecord): boolean {
   return Boolean(
     record.serial?.source === "devd" && record.serial.connected && record.serial.leaseId,
   );
+}
+
+export function deviceControlScope(record: DeviceRecord): string {
+  const { target, serial } = record;
+  const { http, devd } = target.rememberedChannels ?? {};
+  return JSON.stringify([
+    target.deviceId,
+    target.transport,
+    target.preferredTransport,
+    target.baseUrl,
+    http?.baseUrl,
+    http?.fallbackBaseUrl,
+    devd?.baseUrl,
+    devd?.devdDeviceId,
+    devd?.transport,
+    serial?.source,
+    serial?.baseUrl,
+    serial?.leaseId,
+    serial?.connected,
+    record.runtimeId,
+    record.connectionState,
+    record.identity?.firmware.build_id,
+  ]);
 }
 
 export function rememberedHttpBaseUrl(record: DeviceRecord): string | null {
@@ -184,6 +208,7 @@ function isTransportAvailable(
 ): boolean {
   if (transport === "http") return Boolean(rememberedHttpBaseUrl(record));
   if (transport === "devd") return devdBaseUrlForRecord(record) !== null;
+  if (record.serial?.source === "devd") return false;
   return record.serial?.connected === true || sessions.has(record.target.deviceId);
 }
 

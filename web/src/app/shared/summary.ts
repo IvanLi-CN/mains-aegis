@@ -35,7 +35,7 @@ export function batterySummary(record: DeviceRecord): string {
   const battery = record.status?.battery;
   if (!battery) return "--";
   if (battery.no_battery) return "Not detected";
-  if (battery.state === "fault") return "Needs check";
+  if (battery.state === "fault" || battery.state === "err") return "Needs check";
   if (battery.soc_pct !== null && battery.soc_pct < 20) return "Low";
   if (battery.discharge_ready === false) return "Not ready";
   return "Ready";

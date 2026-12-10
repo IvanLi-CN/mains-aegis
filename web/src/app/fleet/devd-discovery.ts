@@ -78,7 +78,7 @@ export function useFleetDevdDiscovery(
             stream = undefined;
             setSnapshot((current) => ({
               ...current,
-              devdDevices: [],
+              devdDevices: current.devdDevices,
               status: "unavailable",
               isRefreshing: false,
             }));

@@ -169,12 +169,15 @@ async function addHttpDeviceFromTarget(
     identityHostnameFqdn: result.identity.hostname_fqdn,
     networkIpv4: result.network.ipv4,
   });
+  const existingRecord = deps.core.recordsRef.current.find(
+    (candidate) => candidate.target.deviceId === result.identity.device_id,
+  );
   const target: DeviceTarget = {
     deviceId: result.identity.device_id,
     baseUrl: persistedHttpChannel.savedBaseUrl,
     alias: input.alias?.trim() || result.identity.hostname,
     location: input.location?.trim() || "Unassigned",
-    addedAt: new Date().toISOString(),
+    addedAt: existingRecord?.target.addedAt ?? new Date().toISOString(),
     transport: "http",
     preferredTransport: "http",
     rememberedChannels: {
@@ -199,9 +202,6 @@ async function addHttpDeviceFromTarget(
       !deps.currentDeviceOperation(operationContext.deviceId, operationContext.token))
   )
     return staleAddDeviceResult();
-  const existingRecord = deps.records.find(
-    (candidate) => candidate.target.deviceId === result.identity.device_id,
-  );
   if (existingRecord) {
     const closedRuntime = await deps.closeDeviceRuntime(result.identity.device_id, existingRecord);
     if (
@@ -661,6 +661,9 @@ function buildDiscoveredChannelMemory(
     string,
     Partial<NonNullable<DeviceTarget["rememberedChannels"]>>
   >();
+  const conflicts = new Set(
+    devices.filter((device) => device.lan_conflict_addresses?.length).map(devdLogicalDeviceId),
+  );
   for (const device of devices) {
     const logicalDeviceId = devdLogicalDeviceId(device);
     if (!logicalDeviceId) continue;
@@ -758,7 +761,7 @@ async function probeCompanionLan(companion: LanCompanionBinding): Promise<Compan
 export function useAddDeviceConnection(
   deps: ConnectionContext,
 ): Pick<DeviceConnections, "addDevice"> {
-  const { currentDeviceOperation } = deps;
+  const { currentDeviceOperation, invalidateDeviceReads } = deps;
 
   const addDevice = useCallback(
     async (
@@ -767,22 +770,22 @@ export function useAddDeviceConnection(
     ): Promise<AddDeviceResult> => {
       const baseUrl = normalizeBaseUrl(input.target);
       if (
-        operationContext &&
-        !currentDeviceOperation(operationContext.deviceId, operationContext.token)
+        scopedOperation &&
+        !currentDeviceOperation(scopedOperation.deviceId, scopedOperation.token)
       )
         return staleAddDeviceResult();
       try {
-        return await addHttpDeviceFromTarget(deps, input, baseUrl, operationContext);
+        return await addHttpDeviceFromTarget(deps, input, baseUrl, scopedOperation);
       } catch (error) {
         if (
-          operationContext &&
-          !currentDeviceOperation(operationContext.deviceId, operationContext.token)
+          scopedOperation &&
+          !currentDeviceOperation(scopedOperation.deviceId, scopedOperation.token)
         )
           return staleAddDeviceResult();
         return { ok: false, error: toErrorEnvelope(error) };
       }
     },
-    [currentDeviceOperation, deps],
+    [currentDeviceOperation, deps, invalidateDeviceReads],
   );
 
   return { addDevice };

@@ -16,14 +16,15 @@ import {
   withRememberedHttpFallback,
 } from "../registry-channels";
 import type { DeviceRegistryCore } from "../registry-core";
-import { canApplyDeviceRead, liveStatusErrorState } from "../registry-records";
+import {
+  appendSerialLog,
+  appendSerialTrace,
+  canApplyDeviceRead,
+  liveStatusErrorState,
+} from "../registry-records";
 import { releaseDevdLeaseForRecord } from "../registry-runtime";
 import { assertStatusIdentity } from "../registry-serial";
-import {
-  appendSerialLogToSession,
-  appendSerialStatusToSession,
-  appendSerialTraceToSession,
-} from "../registry-serial-session";
+import { recordWithSerialStatus } from "../registry-serial-session";
 import { getDemoSeed, loadInitialRecords, persistRecords } from "../registry-storage";
 import type { DeviceReads } from "./use-device-reads";
 
@@ -38,12 +39,12 @@ type HttpStreamReads = {
   beginDeviceRead: DeviceReads["beginDeviceRead"];
   currentDeviceOperation: DeviceReads["currentDeviceOperation"];
   currentDeviceRead: DeviceReads["currentDeviceRead"];
-  refreshDevice: DeviceReads["refreshDevice"];
 };
 
 type DevdStreamMeta = {
   baseUrl: string;
   leaseId: string;
+  runtimeId: DeviceRecord["runtimeId"];
   attempts: number;
   retryTimer?: number;
 };
@@ -145,7 +146,7 @@ export function usePollingEffect(
     const interval = window.setInterval(() => {
       for (const record of core.recordsRef.current) {
         if (
-          resolvePreferredTransport(record, core.serialSessions.current) !== "devd" &&
+          resolvePreferredTransport(record, core.serialSessions.current) === "http" &&
           !core.streams.current.has(record.target.deviceId)
         ) {
           void refreshDevice(record.target.deviceId);
@@ -158,23 +159,17 @@ export function usePollingEffect(
 
 function handleDevdStreamEvent(
   core: DeviceRegistryCore,
-  record: DeviceRecord,
-  devdBaseUrl: string,
-  leaseId: string,
+  deviceId: string,
+  meta: DevdStreamMeta,
   subscription: DevdSerialEventStream,
   event: DevdSerialEvent,
 ): void {
-  if (core.devdStreams.current.get(record.target.deviceId) !== subscription) return;
-  // A live event means the stream recovered; the next failure starts from
-  // the first backoff step again (keep the identity for the cleanup check).
-  const meta = getDevdStreamMeta(core).get(record.target.deviceId);
-  if (meta) meta.attempts = 0;
-  if (event.kind === "serial_trace" && event.payload.trace)
-    appendSerialTraceToSession(core, event.payload.trace, record.target.deviceId);
-  if (event.kind === "serial_log" && event.payload.log)
-    appendSerialLogToSession(core, event.payload.log, record.target.deviceId);
-  if (event.kind === "serial_status" && event.payload.status)
-    appendSerialStatusToSession(core, event.payload.status, record.target.deviceId);
+  const ownsStream = (record: DeviceRecord) =>
+    record.target.deviceId === deviceId &&
+    core.devdStreams.current.get(deviceId) === subscription &&
+    matchesDevdStream(record, meta);
+  if (!core.recordsRef.current.some(ownsStream)) return;
+  meta.attempts = 0;
   core.setRecords((current) =>
     current.map((candidate) =>
       candidate.target.deviceId === record.target.deviceId &&
@@ -198,13 +193,9 @@ function handleDevdStreamError(
   reads: DevdStreamReads,
   record: DeviceRecord,
   devdBaseUrl: string,
-  leaseId: string,
   subscription: DevdSerialEventStream,
 ): void {
   if (core.devdStreams.current.get(record.target.deviceId) !== subscription) return;
-  const operationToken = core.deviceOperationGenerations.current.get(record.target.deviceId);
-  core.devdStreams.current.get(record.target.deviceId)?.close();
-  core.devdStreams.current.delete(record.target.deviceId);
   const deviceId = record.target.deviceId;
   const states = getDevdStreamMeta(core);
   const meta = states.get(deviceId);
@@ -215,11 +206,7 @@ function handleDevdStreamError(
   // re-subscribing with the same broken lease.
   core.setRecords((current) =>
     current.map((candidate) =>
-      candidate.target.deviceId === record.target.deviceId &&
-      candidate.target.transport === "devd" &&
-      candidate.serial?.source === "devd" &&
-      (candidate.serial.baseUrl ?? "") === devdBaseUrl &&
-      candidate.serial.leaseId === leaseId
+      candidate.target.deviceId === deviceId && matchesDevdStream(candidate, meta)
         ? {
             ...candidate,
             streamState: exhausted ? "error" : "polling",
@@ -260,6 +247,7 @@ function handleDevdStreamError(
 function matchesDevdStream(record: DeviceRecord, meta: DevdStreamMeta): boolean {
   return (
     record.target.transport === "devd" &&
+    record.runtimeId === meta.runtimeId &&
     record.serial?.source === "devd" &&
     record.serial.connected &&
     (record.serial.baseUrl ?? "") === meta.baseUrl &&
@@ -286,7 +274,7 @@ function subscribeDevdRecordStream(
   let meta = states.get(deviceId);
   if (!meta || !matchesDevdStream(record, meta)) {
     forgetDevdStream(core, deviceId);
-    meta = { baseUrl, leaseId, attempts: 0 };
+    meta = { baseUrl, leaseId, runtimeId: record.runtimeId, attempts: 0 };
     states.set(deviceId, meta);
   }
   if (
@@ -295,10 +283,11 @@ function subscribeDevdRecordStream(
     meta.attempts >= DEVD_STREAM_MAX_ATTEMPTS
   )
     return;
+  const activeMeta = meta;
   let subscription: DevdSerialEventStream;
   subscription = subscribeDevdSerialEvents(baseUrl, leaseId, {
-    onEvent: (event) => handleDevdStreamEvent(core, record, baseUrl, leaseId, subscription, event),
-    onError: () => handleDevdStreamError(core, reads, record, baseUrl, leaseId, subscription),
+    onEvent: (event) => handleDevdStreamEvent(core, deviceId, activeMeta, subscription, event),
+    onError: () => handleDevdStreamError(core, reads, record, baseUrl, subscription),
   });
   core.devdStreams.current.set(deviceId, subscription);
 }
@@ -337,6 +326,7 @@ function handleHttpStreamStatus(
   );
   if (
     !currentRecord ||
+    currentRecord.runtimeId !== record.runtimeId ||
     rememberedHttpBaseUrl(currentRecord) !== httpBaseUrl ||
     resolvePreferredTransport(currentRecord, core.serialSessions.current) !== "http"
   )
@@ -355,13 +345,14 @@ function handleHttpStreamStatus(
           : candidate,
       ),
     );
-    void reads.refreshDevice(record.target.deviceId);
     return;
   }
   core.setRecords((current) =>
     current.map((candidate) =>
       candidate.target.deviceId === record.target.deviceId &&
       candidate.target.transport === "http" &&
+      candidate.runtimeId === record.runtimeId &&
+      core.streams.current.get(record.target.deviceId) === subscription &&
       rememberedHttpBaseUrl(candidate) === httpBaseUrl &&
       resolvePreferredTransport(candidate, core.serialSessions.current) === "http"
         ? {
@@ -388,6 +379,8 @@ function handleHttpStreamHeartbeat(
     current.map((candidate) =>
       candidate.target.deviceId === record.target.deviceId &&
       candidate.target.transport === "http" &&
+      candidate.runtimeId === record.runtimeId &&
+      core.streams.current.get(record.target.deviceId) === subscription &&
       rememberedHttpBaseUrl(candidate) === httpBaseUrl &&
       resolvePreferredTransport(candidate, core.serialSessions.current) === "http"
         ? {
@@ -586,13 +579,12 @@ export function useHttpStreamsEffect(
   records: DeviceRecord[],
   reads: DeviceReads,
 ): void {
-  const { beginDeviceRead, currentDeviceOperation, currentDeviceRead, refreshDevice } = reads;
+  const { beginDeviceRead, currentDeviceOperation, currentDeviceRead } = reads;
   useEffect(() => {
     const streamReads: HttpStreamReads = {
       beginDeviceRead,
       currentDeviceOperation,
       currentDeviceRead,
-      refreshDevice,
     };
     for (const record of records) syncHttpRecordStream(core, streamReads, record);
     for (const [deviceId, stream] of core.streams.current.entries()) {
@@ -607,7 +599,7 @@ export function useHttpStreamsEffect(
         core.streamBaseUrls.current.delete(deviceId);
       }
     }
-  }, [beginDeviceRead, core, currentDeviceOperation, currentDeviceRead, records, refreshDevice]);
+  }, [beginDeviceRead, core, currentDeviceOperation, currentDeviceRead, records]);
 }
 
 export function useRegistryTeardownEffects(

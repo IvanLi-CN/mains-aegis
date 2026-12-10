@@ -26,7 +26,18 @@ export function subscribeStatusStream(
   const eventSource = new EventSource(`${baseUrl}/api/v1/status${query ? `?${query}` : ""}`);
 
   eventSource.addEventListener("status", (event) => {
-    callbacks.onStatus(JSON.parse((event as MessageEvent<string>).data) as UpsStatus);
+    let status: UpsStatus;
+    try {
+      status = JSON.parse((event as MessageEvent<string>).data) as UpsStatus;
+    } catch {
+      callbacks.onError(event);
+      return;
+    }
+    if (!status || typeof status !== "object") {
+      callbacks.onError(event);
+      return;
+    }
+    callbacks.onStatus(status);
   });
 
   eventSource.addEventListener("heartbeat", () => {

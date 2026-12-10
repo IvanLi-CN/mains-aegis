@@ -171,7 +171,7 @@ function ChargeRequestEvidence({
         <p className="field-help">
           Granting override only bypasses:{" "}
           {requestDetail.readiness.loop_override.allowed_guards.join(", ")}. Current output power is{" "}
-          {requestDetail.telemetry.power_telemetry_fresh === false ||
+          {requestDetail.telemetry.power_telemetry_fresh !== true ||
           requestDetail.telemetry.output_power_w10 === null
             ? "unknown"
             : formatPowerWatts(requestDetail.telemetry.output_power_w10)}
@@ -224,7 +224,8 @@ function ChargeRequestDialogActions({
   requestDetail: ChargeControlDetail | null | undefined;
 }) {
   const { busy } = dialog;
-  const manualActive = manual.liveDetail?.summary.manual_active;
+  const manualActive = requestDetail?.summary.manual_active === true;
+  const boundPath = requestDetail?.readiness.planned_path.bound;
   return (
     <div className="pwa-update-dialog-actions">
       <Dialog.Close asChild>
@@ -256,6 +257,7 @@ function ChargeRequestDialogActions({
         disabled={
           busy !== null ||
           dialog.previewBusy ||
+          (boundPath !== "dcin" && boundPath !== "usbc") ||
           (requestDetail?.readiness.action !== "start" &&
             requestDetail?.readiness.action !== "confirm_loop") ||
           manual.liveDetail?.summary.manual_active === true

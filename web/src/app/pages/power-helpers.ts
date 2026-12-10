@@ -97,7 +97,7 @@ export function chargeControlSummaryText(detail: ChargeControlDetail | null | un
   }
   if (detail.readiness.state === "confirm_required") {
     return `START would bind ${plannedPath}. Current output power is ${
-      detail.telemetry.power_telemetry_fresh === false || detail.telemetry.output_power_w10 === null
+      detail.telemetry.power_telemetry_fresh !== true || detail.telemetry.output_power_w10 === null
         ? "unknown"
         : formatPowerWatts(detail.telemetry.output_power_w10)
     }, so USB-C loop confirmation is required.`;

@@ -199,7 +199,9 @@ export function FleetCard({
       ? `last seen ${timeAgo(record.lastUpdated)}`
       : "stale"
     : stream.label === "Live"
-      ? `updated ${timeAgo(record.lastUpdated)}`
+      ? record.lastUpdated
+        ? `updated ${timeAgo(record.lastUpdated)}`
+        : "freshness unknown"
       : stream.label;
 
   return (

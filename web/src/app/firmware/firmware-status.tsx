@@ -27,7 +27,11 @@ export function FirmwareStatus({
       ? catalogMessage
       : `${catalog.length} ${catalog.length === 1 ? "artifact" : "artifacts"} · ${webSerialReady} Web Serial ready`;
   const releaseUnavailable = sourceStatus?.github_release === "error";
-  const catalogChecking = catalog.length === 0 && sourceStatus === null;
+  const catalogUnavailable = releaseUnavailable && sourceStatus?.bundled === "error";
+  const catalogChecking =
+    catalog.length === 0 &&
+    sourceStatus === null &&
+    catalogMessage.toLowerCase().startsWith("loading");
   return (
     <section className="firmware-status" aria-label="Running firmware">
       <div className="firmware-status-main">
@@ -42,9 +46,11 @@ export function FirmwareStatus({
           >
             {catalogChecking
               ? "Checking catalog"
-              : currentArtifact
-                ? "In catalog"
-                : "Not in catalog"}
+              : catalogUnavailable
+                ? "Catalog unavailable"
+                : currentArtifact
+                  ? "In catalog"
+                  : "Not in catalog"}
           </span>
         </div>
         <p className="device-meta-line">
@@ -55,7 +61,7 @@ export function FirmwareStatus({
       <div className="firmware-status-catalog">
         <span className="firmware-status-label">Catalog</span>
         <p className="device-caption">{catalogSummary}</p>
-        {releaseUnavailable ? (
+        {releaseUnavailable && !catalogUnavailable ? (
           <p className="firmware-status-warning">
             GitHub release catalog unavailable; bundled artifacts only.
           </p>

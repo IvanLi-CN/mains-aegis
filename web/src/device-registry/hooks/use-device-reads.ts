@@ -47,7 +47,6 @@ type BridgeAuthTarget = Pick<DeviceTarget, "baseUrl" | "bridgeAuth">;
 type ReadRuntime = {
   currentDeviceOperation: (deviceId: string, operation: number) => boolean;
   currentDeviceRead: (request: DeviceReadRequest) => boolean;
-  invalidateDeviceReads: (deviceId: string) => number;
   setRecordError: (deviceId: string, error: DeviceRecord["error"]) => void;
   resolveBridgeAuthState: (target: BridgeAuthTarget) => Promise<boolean>;
   updateDevdSerialSnapshot: (
@@ -307,6 +306,11 @@ async function refreshHttpDevice(
   )
     return;
   core.setRecords((current) => {
+    if (
+      !reads.currentDeviceOperation(deviceId, operation) ||
+      core.deviceReadGenerations.current.get(deviceId) !== readGeneration
+    )
+      return current;
     const previous = current.find((record) => record.target.deviceId === deviceId);
     if (!previous) return current;
     if (httpState.baseUrl !== null && !rememberedHttpBaseUrls(previous).includes(httpState.baseUrl))
@@ -540,7 +544,7 @@ export function useDeviceReadFences(core: DeviceRegistryCore): ReadFences {
 
   const currentDeviceOperation = useCallback(
     (deviceId: string, operation: number) =>
-      deviceOperationGenerations.current.get(deviceId) === operation,
+      (deviceOperationGenerations.current.get(deviceId) ?? 0) === operation,
     [deviceOperationGenerations],
   );
 
@@ -609,10 +613,9 @@ export function useDeviceReadFences(core: DeviceRegistryCore): ReadFences {
 
 export function useDeviceSnapshotReads(
   core: DeviceRegistryCore,
-  records: DeviceRecord[],
   fences: ReadFences,
 ): SnapshotReads {
-  const { deviceReadGenerations, devdStreams, setRecords, streams } = core;
+  const { deviceReadGenerations, devdStreams, recordsRef, setRecords, streams } = core;
   const { currentDeviceOperation, currentDeviceRead, invalidateDeviceReads, setRecordError } =
     fences;
 
@@ -626,7 +629,7 @@ export function useDeviceSnapshotReads(
       if (operationToken !== undefined && !currentDeviceOperation(deviceId, operationToken))
         return false;
       if (readRequest && !currentDeviceRead(readRequest)) return false;
-      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
+      const record = recordsRef.current.find((candidate) => candidate.target.deviceId === deviceId);
       const leaseId = record?.serial?.leaseId;
       if (!leaseId) throw new Error("devd Web lease is missing");
       const session = await getDevdSerialSession(baseUrl, {
@@ -643,6 +646,7 @@ export function useDeviceSnapshotReads(
           record.serial?.source === "devd" &&
           record.serial.baseUrl === baseUrl &&
           record.serial.leaseId === leaseId &&
+          (operationToken === undefined || currentDeviceOperation(deviceId, operationToken)) &&
           (!readRequest ||
             canApplyDeviceRead(
               record,
@@ -660,7 +664,7 @@ export function useDeviceSnapshotReads(
       );
       return true;
     },
-    [currentDeviceOperation, currentDeviceRead, deviceReadGenerations, records, setRecords],
+    [currentDeviceOperation, currentDeviceRead, deviceReadGenerations, recordsRef, setRecords],
   );
 
   const setSerialCommandError: SetSerialCommandError = useCallback(
@@ -677,14 +681,14 @@ export function useDeviceSnapshotReads(
         applySerialReadError(core, deviceId, error, readRequest, currentDeviceRead, setRecordError);
         return;
       }
-      applyNonSessionCommandError(core, records, deviceId, error, setRecordError);
+      applyNonSessionCommandError(core, recordsRef.current, deviceId, error, setRecordError);
     },
     [
       core,
       currentDeviceOperation,
       currentDeviceRead,
       invalidateDeviceReads,
-      records,
+      recordsRef,
       setRecordError,
     ],
   );
@@ -720,14 +724,13 @@ export function useDeviceSnapshotReads(
 
 export function useDeviceRefresh(
   core: DeviceRegistryCore,
-  records: DeviceRecord[],
   reads: ReadFences & SnapshotReads,
 ): DeviceReads["refreshDevice"] {
-  const { deviceReadGenerations, serialSessions } = core;
+  const { deviceOperationGenerations, recordsRef, serialSessions } = core;
   const {
+    beginDeviceRead,
     currentDeviceOperation,
     currentDeviceRead,
-    invalidateDeviceReads,
     resolveBridgeAuthState,
     setRecordError,
     updateDevdSerialSnapshot,
@@ -735,15 +738,20 @@ export function useDeviceRefresh(
 
   return useCallback(
     async (deviceId: string) => {
-      const existing = records.find((record) => record.target.deviceId === deviceId);
-      const target = existing?.target;
-      if (!target) return;
-      const operation = invalidateDeviceReads(deviceId);
-      const readGeneration = deviceReadGenerations.current.get(deviceId) ?? 0;
+      const existing = recordsRef.current.find((record) => record.target.deviceId === deviceId);
+      if (
+        !existing ||
+        core.closingDeviceRuntimes.current.has(deviceId) ||
+        core.pendingDevdLeases.current.has(deviceId)
+      )
+        return;
+      const target = existing.target;
+      const selectedTransport = resolvePreferredTransport(existing, serialSessions.current);
+      const operation = deviceOperationGenerations.current.get(deviceId) ?? 0;
+      const { generation: readGeneration } = beginDeviceRead(deviceId, selectedTransport);
       const readRuntime: ReadRuntime = {
         currentDeviceOperation,
         currentDeviceRead,
-        invalidateDeviceReads,
         setRecordError,
         resolveBridgeAuthState,
         updateDevdSerialSnapshot,
@@ -752,14 +760,11 @@ export function useDeviceRefresh(
         applyMockRefresh(core, deviceId);
         return;
       }
-      const selectedTransport = existing
-        ? resolvePreferredTransport(existing, serialSessions.current)
-        : (target.transport ?? "http");
       if (selectedTransport === "serial") {
         await refreshSerialDevice(core, deviceId, operation, readGeneration, readRuntime);
         return;
       }
-      markRefreshConnecting(core, deviceId);
+      if (existing.connectionState !== "online") markRefreshConnecting(core, deviceId);
       const cachedBridgeAuth = bridgeAuthToken(target.baseUrl) !== null;
       const httpState: HttpReadState = { baseUrl: null };
       try {
@@ -799,12 +804,12 @@ export function useDeviceRefresh(
       }
     },
     [
+      beginDeviceRead,
       core,
       currentDeviceOperation,
       currentDeviceRead,
-      deviceReadGenerations,
-      invalidateDeviceReads,
-      records,
+      deviceOperationGenerations,
+      recordsRef,
       resolveBridgeAuthState,
       serialSessions,
       setRecordError,
@@ -813,9 +818,9 @@ export function useDeviceRefresh(
   );
 }
 
-export function useDeviceReads(core: DeviceRegistryCore, records: DeviceRecord[]): DeviceReads {
+export function useDeviceReads(core: DeviceRegistryCore): DeviceReads {
   const fences = useDeviceReadFences(core);
-  const snapshots = useDeviceSnapshotReads(core, records, fences);
-  const refreshDevice = useDeviceRefresh(core, records, { ...fences, ...snapshots });
+  const snapshots = useDeviceSnapshotReads(core, fences);
+  const refreshDevice = useDeviceRefresh(core, { ...fences, ...snapshots });
   return { ...fences, ...snapshots, refreshDevice };
 }

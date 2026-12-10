@@ -43,7 +43,7 @@ export function DeviceRegistryProvider({
   initialDemoSeed?: DemoSeed;
 }) {
   const { seedRef, demoSeed, setActiveDemoSeed, records, core } = useRegistryState(initialDemoSeed);
-  const reads = useDeviceReads(core, records);
+  const reads = useDeviceReads(core);
   const runtime = useDeviceRuntime(core, records, reads);
   const usbSerial = useUsbSerialConnections(core, records, reads, runtime);
   const connections = useDeviceConnections(core, records, reads, runtime, usbSerial);

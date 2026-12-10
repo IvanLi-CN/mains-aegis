@@ -3,7 +3,12 @@ import { useRef, useState } from "react";
 
 import { toErrorEnvelope } from "../../api/client";
 import type { DeviceRecord } from "../../api/types";
-import { type DeviceChannelTransport, useDeviceRegistry } from "../../device-registry/context";
+import {
+  type DeviceChannelTransport,
+  type FirmwareMismatchConsent,
+  useDeviceRegistry,
+} from "../../device-registry/context";
+import { mismatchConsentFromError } from "../../device-registry/registry-probes";
 import {
   activeRecordTransport,
   availableRecordChannels,
@@ -36,18 +41,28 @@ export function SavedDevicesPanel({
   const [savedDeviceMessage, setSavedDeviceMessage] = useState<UiFeedback | null>(null);
   const [savedDeviceSwitchTarget, setSavedDeviceSwitchTarget] =
     useState<SavedDeviceSwitchTarget | null>(null);
+  const [override, setOverride] = useState<
+    (SavedDeviceSwitchTarget & { consent: FirmwareMismatchConsent }) | null
+  >(null);
+  const overrideRecord = override
+    ? records.find((record) => record.target.deviceId === override.deviceId)
+    : null;
   const switching = useRef(false);
 
   async function onSavedDeviceChannelSwitch(
     record: DeviceRecord,
     transport: DeviceChannelTransport,
+    ignoreFirmwareMismatch?: FirmwareMismatchConsent,
   ) {
     if (switching.current) return;
     switching.current = true;
     setSavedDeviceSwitchTarget({ deviceId: record.target.deviceId, transport });
     setSavedDeviceMessage(null);
+    setOverride(null);
     try {
-      const result = await connectKnownDeviceChannel(record.target.deviceId, transport);
+      const result = await connectKnownDeviceChannel(record.target.deviceId, transport, {
+        ignoreFirmwareMismatch,
+      });
       if (result.ok) {
         setSavedDeviceMessage(
           successFeedback(
@@ -58,6 +73,9 @@ export function SavedDevicesPanel({
         onChannelSwitched(transport);
         return;
       }
+      const consent = mismatchConsentFromError(result.error);
+      if (consent && consent.deviceId === record.target.deviceId)
+        setOverride({ deviceId: record.target.deviceId, transport, consent });
       setSavedDeviceMessage(errorFeedback(result.error));
     } catch (error) {
       setSavedDeviceMessage(errorFeedback(toErrorEnvelope(error)));
@@ -91,6 +109,18 @@ export function SavedDevicesPanel({
         ))}
       </div>
       {savedDeviceMessage ? <FeedbackMessage feedback={savedDeviceMessage} /> : null}
+      {override && overrideRecord ? (
+        <button
+          className="secondary-button small danger-action"
+          type="button"
+          disabled={savedDeviceSwitchTarget !== null}
+          onClick={() =>
+            void onSavedDeviceChannelSwitch(overrideRecord, override.transport, override.consent)
+          }
+        >
+          Use {channelBadgeLabel(override.transport)} for {overrideRecord.target.alias} anyway
+        </button>
+      ) : null}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import type { ManualChargeControlRequest } from "../api/client";
 import type {
   ActiveAlertsSnapshot,
   AdvancedPowerSettings,
@@ -7,6 +8,7 @@ import type {
   Identity,
   SerialTraceEntry,
   UpsStatus,
+  WifiConfigAck,
 } from "../api/types";
 
 type SerialPortRequestOptions = {
@@ -177,7 +179,7 @@ export class WebSerialTransport {
     this.reader = null;
     this.writer?.releaseLock();
     this.writer = null;
-    await this.port.close().catch(() => undefined);
+    await this.port.close();
   }
 
   setDefmtDecoder(decoder: ((frame: Uint8Array) => Promise<DefmtDecodeResult>) | null) {
@@ -263,10 +265,7 @@ export class WebSerialTransport {
     return result as ChargeControlDetail;
   }
 
-  async controlManualCharge(payload: {
-    action: "start" | "stop";
-    confirm_loop?: boolean;
-  }): Promise<ChargeControlDetail> {
+  async controlManualCharge(payload: ManualChargeControlRequest): Promise<ChargeControlDetail> {
     const result = await this.request("control_manual_charge", payload);
     return result as ChargeControlDetail;
   }
@@ -279,13 +278,13 @@ export class WebSerialTransport {
     return this.request("reset_advanced_power");
   }
 
-  async setWifiConfig(ssid: string, psk: string): Promise<unknown> {
+  async setWifiConfig(ssid: string, psk: string): Promise<WifiConfigAck> {
     const requestId = nextRequestId();
     const response = await this.sendAndWait<SerialResponseFrame>(
       { type: "wifi_config", request_id: requestId, op: "set", ssid, psk },
       requestId,
     );
-    return response.result;
+    return response.result as WifiConfigAck;
   }
 
   async clearWifiConfig(): Promise<unknown> {

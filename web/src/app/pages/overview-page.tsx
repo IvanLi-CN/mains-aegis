@@ -24,11 +24,19 @@ export type OverviewAttentionItem = {
 export function overviewAttentionItems(
   record: DeviceRecord,
   snapshot: ActiveAlertsSnapshot | null,
+  alertsUnavailable = false,
 ): OverviewAttentionItem[] {
   const items: OverviewAttentionItem[] = [];
   const alerts = snapshot?.alerts;
   const primary = alerts?.find((alert) => alert.severity === "critical") ?? alerts?.[0];
-  if (primary) {
+  if (alertsUnavailable) {
+    items.push({
+      key: "alerts:unavailable",
+      title: "Alerts unavailable",
+      href: deviceSectionHref(record, "safety"),
+      tone: "warning",
+    });
+  } else if (primary) {
     const copy = getAlertCopy(primary);
     items.push({
       key: `alert:${primary.alert_id}:${primary.instance_id}`,
@@ -72,17 +80,18 @@ export function overviewAlertSoundWord(alerts: ActiveAlert[]): string {
 export function overviewSessionText(record: DeviceRecord): string {
   const summary = record.chargeControlDetail?.summary;
   const snapshot = record.status?.charge_control;
-  if (summary?.manual_active) {
-    const remaining = formatRemainingMinutes(summary.remaining_minutes);
-    return `Manual charging${summary.takeover ? " (takeover)" : ""}${
+  if (summary?.manual_active ?? snapshot?.manual_active) {
+    const remaining = formatRemainingMinutes(summary?.remaining_minutes);
+    return `Manual charge session${(summary?.takeover ?? snapshot?.takeover) ? " (takeover)" : ""}${
       remaining === "--" ? "" : ` - ${remaining} left`
     }`;
   }
   if (snapshot?.stop_inhibit || summary?.stop_inhibit) {
     return "Manual stop latched";
   }
-  const mode = summary?.mode ?? snapshot?.mode ?? "auto";
-  return `${mode} charging`;
+  return (summary?.mode ?? snapshot?.mode) === "auto"
+    ? "Automatic charge control"
+    : "Charge control unavailable";
 }
 
 export type OverviewReadout = {
@@ -164,6 +173,23 @@ function powerPathOutputNode(
         : status?.output.active === "none"
           ? "Off"
           : "Unknown";
+  const liveTone = !status
+    ? "neutral"
+    : [status.output.out_a.state, status.output.out_b.state].some(
+          (state) => state === "err" || state === "fault",
+        )
+      ? "critical"
+      : [status.output.out_a.state, status.output.out_b.state].some(
+            (state) => state === "warn" || state === "warning",
+          )
+        ? "warning"
+        : outputLive === "Unknown"
+          ? "neutral"
+          : outputLive === "Off"
+            ? "warning"
+            : status.mode === "backup"
+              ? "info"
+              : "ok";
   return {
     key: "output",
     label: "Load outputs",
@@ -171,14 +197,7 @@ function powerPathOutputNode(
     detail: formatPowerWatts(outputPowerW10(status)),
     state:
       outputLive === "Unknown" ? "unknown" : outputLive === "Off" ? "not supplying" : "supplying",
-    tone:
-      outputLive === "Unknown"
-        ? "neutral"
-        : outputLive === "Off"
-          ? "warning"
-          : status?.mode === "backup"
-            ? "info"
-            : "ok",
+    tone: liveTone,
     href: deviceSectionHref(record, "power"),
   };
 }
@@ -199,11 +218,13 @@ function powerPathBatteryNode(
     state: overviewBackupWord(status).toLowerCase(),
     tone: offline
       ? "offline"
-      : status?.battery.no_battery || status?.battery.discharge_ready === false
-        ? "critical"
-        : typeof soc === "number" && soc < 25
-          ? "warning"
-          : "ok",
+      : !status || (status.battery.discharge_ready !== true && status.battery.no_battery !== true)
+        ? "neutral"
+        : status.battery.no_battery || status.battery.discharge_ready === false
+          ? "critical"
+          : typeof soc === "number" && soc < 25
+            ? "warning"
+            : "ok",
     href: deviceSectionHref(record, "battery"),
   };
 }
@@ -211,12 +232,19 @@ function powerPathBatteryNode(
 function overviewPowerPath(record: DeviceRecord): PowerPathNode[] {
   const status = record.status;
   const offline = record.connectionState === "offline";
-  return [
+  const nodes = [
     powerPathInputNode(record, status, offline),
     powerPathChargerNode(record, status),
     powerPathOutputNode(record, status),
     powerPathBatteryNode(record, status, offline),
   ];
+  return offline
+    ? nodes.map((node) =>
+        node.key === "charger" || node.key === "output"
+          ? { ...node, state: "unknown", tone: "offline" as const }
+          : node,
+      )
+    : nodes;
 }
 
 function batteryReadoutGroup(
@@ -311,8 +339,8 @@ function overviewReadoutGroups(
   const warningAlerts = alertList.length - criticalAlerts;
   const thermalMax = maxTemp(status);
   const thermalTones = [
-    thermalStateTone(status?.thermal?.tmp_a_state),
-    thermalStateTone(status?.thermal?.tmp_b_state),
+    thermalStateTone(status?.thermal?.tmp_a_state, status?.thermal?.tmp_a_c),
+    thermalStateTone(status?.thermal?.tmp_b_state, status?.thermal?.tmp_b_c),
   ];
   const thermalTone = thermalTones.includes("critical")
     ? "critical"
@@ -322,11 +350,13 @@ function overviewReadoutGroups(
         ? "ok"
         : "neutral";
   const batteryTone: OverviewTone =
-    status?.battery.no_battery || status?.battery.discharge_ready === false
-      ? "critical"
-      : typeof soc === "number" && soc < 25
-        ? "warning"
-        : "ok";
+    !status || (status.battery.discharge_ready !== true && status.battery.no_battery !== true)
+      ? "neutral"
+      : status.battery.no_battery || status.battery.discharge_ready === false
+        ? "critical"
+        : typeof soc === "number" && soc < 25
+          ? "warning"
+          : "ok";
   const alertTone: OverviewTone = alerts?.error
     ? "warning"
     : criticalAlerts > 0

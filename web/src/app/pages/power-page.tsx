@@ -11,11 +11,13 @@ import {
 
 import { resolvePreTpsVinMv } from "../../api/runtimeModeProfiles";
 import type { ChargeControlDetail, DeviceRecord, DeviceSettings, UpsStatus } from "../../api/types";
-import { useDeviceRegistry } from "../../device-registry/context";
+import { type DeviceChannelTransport, useDeviceRegistry } from "../../device-registry/context";
+import { deviceControlScope } from "../../device-registry/registry-channels";
 import { formatCurrent, formatPercent, formatVoltage } from "../../utils/format";
 import type { Severity } from "../../utils/severity";
 import { powerReasonLabel } from "../shared/battery-issues";
 import { Chain, StateChip } from "../shared/chain";
+import { activeRecordTransport } from "../shared/channels";
 import { errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import {
   boolLabel,
@@ -282,19 +284,7 @@ function useManualChargePrefs(record: DeviceRecord): ManualChargePrefsState {
   );
   const [feedback, setFeedback] = useState<UiFeedback | null>(null);
   const refreshChargeControlDetailRef = useRef(refreshChargeControlDetail);
-  const chargeControlRefreshKey = [
-    record.target.deviceId,
-    record.target.transport ?? "",
-    record.target.preferredTransport ?? "",
-    record.target.baseUrl,
-    record.target.rememberedChannels?.devd?.baseUrl ?? "",
-    record.target.rememberedChannels?.devd?.devdDeviceId ?? "",
-    record.serial?.source ?? "",
-    record.serial?.baseUrl ?? "",
-    record.serial?.leaseId ?? "",
-    record.runtimeId ?? "",
-    record.serial?.connected ? "connected" : "disconnected",
-  ].join("|");
+  const chargeControlRefreshKey = deviceControlScope(record);
 
   useEffect(() => {
     refreshChargeControlDetailRef.current = refreshChargeControlDetail;
@@ -378,14 +368,17 @@ function useChargeRequestDialog(
   );
   const [previewBusy, setPreviewBusy] = useState(false);
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
-  const [preview, setPreview] = useState<{ key: string; detail: ChargeControlDetail } | null>(null);
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [preview, setPreview] = useState<{
+    key: string;
+    detail: ChargeControlDetail;
+    transport: DeviceChannelTransport;
+  } | null>(null);
+  const scope = deviceControlScope(record);
+  const selectedTransport = activeRecordTransport(record);
   const previewKey = JSON.stringify([
-    record.target.deviceId,
-    record.runtimeId,
-    record.target.transport,
-    record.target.baseUrl,
-    record.serial?.leaseId,
-    record.connectionState,
+    scope,
+    selectedTransport,
     manualPrefs.target,
     manualPrefs.speed,
     manualPrefs.timer_h,
@@ -421,7 +414,14 @@ function useChargeRequestDialog(
     void previewManualCharge(record.target.deviceId, manualPrefs).then((result) => {
       if (cancelled || latestKey.current !== previewKey) return;
       setPreviewBusy(false);
-      setPreview(result.ok && result.detail ? { key: previewKey, detail: result.detail } : null);
+      if (result.ok && result.detail && result.previewTransport === selectedTransport) {
+        setPreview({ key: previewKey, detail: result.detail, transport: result.previewTransport });
+      } else if (result.ok) {
+        setDialogFeedback({
+          tone: "error",
+          message: "The active device transport changed. Refresh the preview before starting.",
+        });
+      }
       if (!result.ok) {
         setDialogFeedback(errorFeedback(result.error));
       }
@@ -429,7 +429,7 @@ function useChargeRequestDialog(
     return () => {
       cancelled = true;
     };
-  }, [requestDialogOpen, previewKey, liveDetail?.summary.manual_active]);
+  }, [requestDialogOpen, previewKey, previewRevision, liveDetail?.summary.manual_active]);
 
   async function persistManualChargePrefs(
     busyState: "request-save" | "request-start" | "confirm",
@@ -460,9 +460,14 @@ function useChargeRequestDialog(
 
   async function onRequestDialogStart() {
     const action = previewDetail?.readiness.action;
+    const boundPath = previewDetail?.readiness.planned_path.bound;
     if (
+      !preview ||
       busy ||
       previewBusy ||
+      latestKey.current !== previewKey ||
+      selectedTransport !== preview.transport ||
+      (boundPath !== "dcin" && boundPath !== "usbc") ||
       liveDetail?.summary.manual_active ||
       (action !== "start" && action !== "confirm_loop")
     )
@@ -470,7 +475,7 @@ function useChargeRequestDialog(
     const confirmLoop = action === "confirm_loop";
     const saved = await persistManualChargePrefs(confirmLoop ? "confirm" : "request-start");
     if (!saved) return;
-    if (latestKey.current !== previewKey) {
+    if (latestKey.current !== previewKey || selectedTransport !== preview.transport) {
       setBusy(null);
       setDialogFeedback({
         tone: "error",
@@ -479,8 +484,12 @@ function useChargeRequestDialog(
       return;
     }
     const result = await controlManualCharge(record.target.deviceId, {
-      action: "start",
-      confirm_loop: confirmLoop || undefined,
+      ...manualPrefs,
+      action: "start_reviewed",
+      expected_bound_path: boundPath,
+      confirm_loop: confirmLoop,
+      scope,
+      transport: preview.transport,
     });
     setBusy(null);
     if (latestKey.current !== previewKey) return;
@@ -491,12 +500,11 @@ function useChargeRequestDialog(
       setFeedback(successFeedback(result.message ?? "Manual charge started"));
       return;
     }
-    if (result.detail?.readiness.action === "confirm_loop" && latestKey.current === previewKey) {
-      setPreview({ key: previewKey, detail: result.detail });
-      return;
-    }
-    setPreview(null);
-    if (result.error) {
+    if (result.error?.code === "manual_charge_preview_changed" || result.error?.retryable) {
+      setPreview(null);
+      setPreviewRevision((revision) => revision + 1);
+    } else if (result.error) {
+      setPreview(null);
       setDialogFeedback(manualChargeControlFeedback(result.error));
     }
   }
@@ -574,9 +582,8 @@ function buildChargingModel(
   const stopSummary = stopReason == null ? "--" : powerReasonLabel(stopReason);
   const charger = chargerFlowState(status?.charger);
   const telemetryFresh =
-    liveDetail?.telemetry.power_telemetry_fresh ??
-    status?.charge_control?.power_telemetry_fresh ??
-    null;
+    liveDetail?.telemetry.power_telemetry_fresh === true ||
+    status?.charge_control?.power_telemetry_fresh === true;
   const chargingStages: PowerFlowStage[] = [
     {
       label: "Mains input",
@@ -588,7 +595,7 @@ function buildChargingModel(
     },
     {
       label: "Charger",
-      ...splitReading(formatCurrent(status?.charger.ichg_ma)),
+      ...splitReading(formatCurrent(telemetryFresh ? status?.charger.ichg_ma : null)),
       sub: `limit ${formatCurrent(status?.charger.limit_threshold_ma)}`,
       ...charger,
     },
@@ -596,8 +603,8 @@ function buildChargingModel(
       label: "Pack",
       ...splitReading(formatVoltage(status?.battery.pack_mv)),
       sub: formatPercent(status?.battery.soc_pct),
-      state: status?.charger.allow_charge ? "charging" : "idle",
-      tone: offline ? "offline" : "ok",
+      state: !status ? "unknown" : status.charger.allow_charge ? "charging" : "idle",
+      tone: offline ? "offline" : status ? "ok" : "neutral",
     },
   ];
   const chargingEdges = [
@@ -608,7 +615,7 @@ function buildChargingModel(
     {
       /* The boundary carries what enters the next stage (pack current), not
        * the charger's own output reading printed a second time. */
-      value: formatCurrent(status?.charger.ibat_ma),
+      value: formatCurrent(telemetryFresh ? status?.charger.ibat_ma : null),
       broken: Boolean(status?.charger.limit_active),
     },
   ];
@@ -681,7 +688,9 @@ function buildDischargingModel(
     },
     {
       label: "Outputs",
-      ...splitReading(formatPowerWatts(outputW10)),
+      ...splitReading(
+        status?.charge_control?.power_telemetry_fresh === true ? formatPowerWatts(outputW10) : "--",
+      ),
       sub: `gate ${status?.output.gate_reason ?? "—"}`,
       state: !status ? "unknown" : outputLive ? "live" : "off",
       tone: !status ? "neutral" : outputLive ? "ok" : "offline",
@@ -704,12 +713,24 @@ function outputBranch(
   label: string,
   output: UpsStatus["output"]["out_a"] | undefined,
 ): PowerFlowStage {
+  const state = output?.state?.toLowerCase();
+  const tone: OverviewTone = !output
+    ? "neutral"
+    : state === "err" || state === "fault"
+      ? "critical"
+      : state === "warn" || state === "warning"
+        ? "warning"
+        : state === "unknown"
+          ? "neutral"
+          : output.enabled
+            ? "ok"
+            : "offline";
   return {
     label,
     ...splitReading(formatVoltage(output?.vbus_mv)),
     sub: formatCurrent(output?.iout_ma),
     state: !output ? "unknown" : output.enabled ? (output.state ?? "enabled") : "disabled",
-    tone: !output ? "neutral" : output.enabled ? "ok" : "offline",
+    tone,
   };
 }
 

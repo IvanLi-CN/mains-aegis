@@ -1,4 +1,4 @@
-import type { SerialLogEntry, SerialTraceEntry } from "../api/types";
+import type { DeviceRecord, SerialLogEntry, SerialTraceEntry } from "../api/types";
 import type {
   SerialFrame,
   SerialLogFrame,
@@ -76,6 +76,29 @@ export function appendSerialTraceToSession(
   );
 }
 
+export function recordWithSerialStatus(
+  record: DeviceRecord,
+  status: SerialStatusFrame["status"],
+): DeviceRecord {
+  if (status.device_id && status.device_id !== record.target.deviceId) return record;
+  return {
+    ...record,
+    status,
+    network: record.network
+      ? {
+          ...record.network,
+          state: status.network.state,
+          ipv4: status.network.ipv4,
+          last_error: status.network.last_error,
+        }
+      : record.network,
+    connectionState: "online",
+    streamState: "streaming",
+    ...liveStatusErrorState(record),
+    lastUpdated: new Date().toISOString(),
+  };
+}
+
 export function appendSerialStatusToSession(
   core: DeviceRegistryCore,
   status: SerialStatusFrame["status"],
@@ -85,22 +108,7 @@ export function appendSerialStatusToSession(
   core.setRecords((current) =>
     current.map((record) =>
       record.target.deviceId === deviceId && record.serial?.connected
-        ? {
-            ...record,
-            status,
-            network: record.network
-              ? {
-                  ...record.network,
-                  state: status.network.state,
-                  ipv4: status.network.ipv4,
-                  last_error: status.network.last_error,
-                }
-              : record.network,
-            connectionState: "online",
-            streamState: "streaming",
-            ...liveStatusErrorState(record),
-            lastUpdated: new Date().toISOString(),
-          }
+        ? recordWithSerialStatus(record, status)
         : record,
     ),
   );

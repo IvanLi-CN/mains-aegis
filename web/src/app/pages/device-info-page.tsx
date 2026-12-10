@@ -10,6 +10,7 @@ import {
 import type { DeviceRecord, Identity, NetworkSummary, TpsEnableInterlock } from "../../api/types";
 import { formatVoltage } from "../../utils/format";
 import { Chain } from "../shared/chain";
+import { activeRecordTransport } from "../shared/channels";
 import { ButtonLabel, errorFeedback, FeedbackMessage, successFeedback } from "../shared/feedback";
 import {
   hardwareCapabilityOutputProfileLabel,
@@ -19,7 +20,6 @@ import {
 import { InfoPanel } from "../shared/info-panel";
 import { PageLayout } from "../shared/page-layout";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
-
 export function DeviceInfoPage({ record }: { record: DeviceRecord }) {
   const identity = record.identity;
   const network = record.network;
@@ -302,7 +302,8 @@ function useInterlockControl(record: DeviceRecord) {
       await refresh(undefined, true);
     } catch (error) {
       if (currentTargetKey.current !== releaseTargetKey) return;
-      setFeedback(errorFeedback(toErrorEnvelope(error)));
+      setDialogOpen(false);
+      setReleaseFeedback(errorFeedback(toErrorEnvelope(error)));
     } finally {
       if (currentTargetKey.current === releaseTargetKey) {
         releasing.current = false;
@@ -558,9 +559,11 @@ export function devdTpsEnableTarget(record: DeviceRecord): {
         ? record.target.baseUrl
         : record.target.rememberedChannels?.devd?.baseUrl;
   if (baseUrl === undefined) return null;
+  const deviceId = record.target.rememberedChannels?.devd?.devdDeviceId;
+  if (!deviceId) return null;
   return {
     baseUrl,
-    deviceId: record.target.rememberedChannels?.devd?.devdDeviceId ?? record.target.deviceId,
+    deviceId,
     leaseId: record.serial?.source === "devd" ? (record.serial.leaseId ?? null) : null,
   };
 }

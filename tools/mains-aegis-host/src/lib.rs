@@ -857,8 +857,24 @@ struct ManualChargePreviewRequest {
 struct ManualChargeControlRequest {
     action: String,
     confirm_loop: Option<bool>,
+    #[serde(flatten)]
+    reviewed: Option<ReviewedManualChargeStart>,
     device_id: Option<String>,
     lease_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ReviewedManualChargeStart {
+    target: String,
+    speed: String,
+    timer_h: u8,
+    power_path: String,
+    expected_bound_path: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WebPrechargeRequest {
+    lease_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1045,6 +1061,10 @@ pub async fn serve_http_service(config: HttpServiceConfig) -> anyhow::Result<()>
         .route(
             "/api/v1/devices/{id}/recovery/bms-low-voltage-precharge",
             post(device_recover_bms_low_voltage_precharge),
+        )
+        .route(
+            "/api/v1/devices/{id}/recovery/bms-low-voltage-precharge/request",
+            post(device_web_bms_low_voltage_precharge),
         )
         .route(
             "/api/v1/devices/{id}/recovery/bms-activation",
@@ -4816,6 +4836,24 @@ async fn device_tps_en_release_inner(
     .await
 }
 
+async fn device_web_bms_low_voltage_precharge(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(input): Json<WebPrechargeRequest>,
+) -> Result<Json<Value>, HttpError> {
+    let target = resolve_settings_control_target(&state, Some(&id), Some(&input.lease_id))?;
+    let result = send_settings_frame(
+        &state,
+        &target,
+        json!({"type": "request", "op": "recover_bms_low_voltage_precharge"}),
+        |_| {},
+        "bms_low_voltage_precharge",
+        "Low-voltage precharge requested through leased USB CDC",
+    )
+    .await?;
+    Ok(Json(result))
+}
+
 fn recovery_lan_address_for_state_changing_write(
     explicit_lan_address: Option<String>,
     _cached_identity: Option<&Value>,
@@ -5629,7 +5667,8 @@ async fn set_wifi_config(
     Ok(Json(json!({
         "wifi_config": response,
         "network": network,
-        "applied": true
+        "applied": verified,
+        "verification": if verified { "verified" } else { "unverified" }
     })))
 }
 
@@ -5659,7 +5698,6 @@ async fn clear_wifi_config(
         "WiFi credentials cleared through mains-aegis-devd",
     )
     .await?;
-    let network = wait_for_wifi_state(&state, &target, "disabled").await?;
     Ok(Json(json!({
         "wifi_config": response,
         "network": network,
@@ -5751,24 +5789,21 @@ async fn set_manual_charge_control(
         input.device_id.as_deref(),
         input.lease_id.as_deref(),
     )?;
-    let action = normalize_manual_charge_action(&input.action)?;
-    let confirm_loop = input.confirm_loop.unwrap_or(false);
+    let (action, body) = manual_charge_control_body(&input)?;
     let log_message = match action {
-        "start" => "Manual charge start requested through mains-aegis-devd",
+        "start" | "start_reviewed" => "Manual charge start requested through mains-aegis-devd",
         "stop" => "Manual charge stop requested through mains-aegis-devd",
         _ => "Manual charge control requested through mains-aegis-devd",
     };
     let response = match &target {
         SettingsControlTarget::Usb { device_id, .. } => {
+            let mut frame = body.clone();
+            frame["type"] = json!("request");
+            frame["op"] = json!("control_manual_charge");
             let response = match send_settings_frame(
                 &state,
                 &target,
-                json!({
-                    "type": "request",
-                    "op": "control_manual_charge",
-                    "action": action,
-                    "confirm_loop": confirm_loop
-                }),
+                frame,
                 |_| {},
                 "manual_charge",
                 log_message,
@@ -5786,10 +5821,7 @@ async fn set_manual_charge_control(
                         LanSettingsRequest {
                             method: "POST",
                             path: "/api/v1/control/manual-charge",
-                            body: Some(json!({
-                                "action": action,
-                                "confirm_loop": confirm_loop
-                            })),
+                            body: Some(body),
                         },
                         "manual_charge",
                         log_message,
@@ -5825,10 +5857,7 @@ async fn set_manual_charge_control(
                 LanSettingsRequest {
                     method: "POST",
                     path: "/api/v1/control/manual-charge",
-                    body: Some(json!({
-                        "action": action,
-                        "confirm_loop": confirm_loop
-                    })),
+                    body: Some(body),
                 },
                 "manual_charge",
                 log_message,
@@ -5978,105 +6007,14 @@ async fn device_manual_charge_control(
     Path(id): Path<String>,
     Json(input): Json<ManualChargeControlRequest>,
 ) -> Result<Json<Value>, HttpError> {
-    let target = resolve_settings_control_target(&state, Some(&id), input.lease_id.as_deref())?;
-    let action = normalize_manual_charge_action(&input.action)?;
-    let confirm_loop = input.confirm_loop.unwrap_or(false);
-    let response = match &target {
-        SettingsControlTarget::Usb { device_id, .. } => {
-            let response = match send_settings_frame(
-                &state,
-                &target,
-                json!({
-                    "type": "request",
-                    "op": "control_manual_charge",
-                    "action": action,
-                    "confirm_loop": confirm_loop
-                }),
-                |_| {},
-                "manual_charge",
-                "Manual charge control requested through mains-aegis-devd",
-            )
-            .await
-            {
-                Ok(response) => response,
-                Err(error) if should_fallback_charge_control_read(&error) => {
-                    let (lan_address, _, _) = device_charge_control_context(&state, device_id)?;
-                    let address = lan_address.ok_or(error)?;
-                    send_lan_json_request(
-                        &state,
-                        device_id,
-                        &address,
-                        LanSettingsRequest {
-                            method: "POST",
-                            path: "/api/v1/control/manual-charge",
-                            body: Some(json!({
-                                "action": action,
-                                "confirm_loop": confirm_loop
-                            })),
-                        },
-                        "manual_charge",
-                        "Manual charge control requested through mains-aegis-devd",
-                    )
-                    .await?
-                }
-                Err(error) => return Err(error),
-            };
-            let (lan_address, cached_status, settings) =
-                device_charge_control_context(&state, device_id)?;
-            let response = if is_charge_control_detail_payload(&response) {
-                response
-            } else {
-                load_compatible_charge_control_detail(
-                    &state,
-                    device_id,
-                    lan_address.as_deref(),
-                    cached_status.as_ref(),
-                    &settings,
-                    response.get("charge_control"),
-                    None,
-                )
-                .await?
-            };
-            merge_charge_control_into_cached_status(&state, device_id, &response);
-            response
-        }
-        SettingsControlTarget::Lan { device_id, address } => {
-            let response = send_lan_json_request(
-                &state,
-                device_id,
-                address,
-                LanSettingsRequest {
-                    method: "POST",
-                    path: "/api/v1/control/manual-charge",
-                    body: Some(json!({
-                        "action": action,
-                        "confirm_loop": confirm_loop
-                    })),
-                },
-                "manual_charge",
-                "Manual charge control requested through mains-aegis-devd",
-            )
-            .await?;
-            let (_, cached_status, settings) = device_charge_control_context(&state, device_id)?;
-            let response = if is_charge_control_detail_payload(&response) {
-                response
-            } else {
-                load_compatible_charge_control_detail(
-                    &state,
-                    device_id,
-                    Some(address.as_str()),
-                    cached_status.as_ref(),
-                    &settings,
-                    response.get("charge_control"),
-                    None,
-                )
-                .await?
-            };
-            merge_charge_control_into_cached_status(&state, device_id, &response);
-            response
-        }
-    };
-    Ok(Json(response))
+    set_manual_charge_control(
+        State(state),
+        Json(ManualChargeControlRequest {
+            device_id: Some(id),
+            ..input
+        }),
+    )
+    .await
 }
 
 async fn set_advanced_power(
@@ -7350,15 +7288,31 @@ async fn devd_compat_session(
     })))
 }
 
-fn normalize_manual_charge_action(action: &str) -> Result<&'static str, HttpError> {
-    match action.trim().to_ascii_lowercase().as_str() {
-        "start" => Ok("start"),
-        "stop" => Ok("stop"),
-        _ => Err(HttpError::non_retryable(
-            "manual_charge_control_invalid",
-            "manual charge action must be start or stop",
-        )),
-    }
+fn manual_charge_control_body(
+    input: &ManualChargeControlRequest,
+) -> Result<(&'static str, Value), HttpError> {
+    let (action, mut body) = match input.action.trim().to_ascii_lowercase().as_str() {
+        "start" => ("start", json!({})),
+        "stop" => ("stop", json!({})),
+        "start_reviewed" => {
+            let reviewed = input.reviewed.as_ref().ok_or_else(|| {
+                HttpError::non_retryable(
+                    "manual_charge_control_invalid",
+                    "reviewed START requires preferences and the expected bound path",
+                )
+            })?;
+            ("start_reviewed", json!(reviewed))
+        }
+        _ => {
+            return Err(HttpError::non_retryable(
+                "manual_charge_control_invalid",
+                "manual charge action must be start, start_reviewed, or stop",
+            ));
+        }
+    };
+    body["action"] = json!(action);
+    body["confirm_loop"] = json!(input.confirm_loop.unwrap_or(false));
+    Ok((action, body))
 }
 
 fn merge_charge_control_into_cached_status(state: &AppState, device_id: &str, response: &Value) {
@@ -8158,6 +8112,7 @@ async fn wait_for_wifi_state(
     state: &AppState,
     target: &SettingsControlTarget,
     expected_state: &str,
+    generation: Option<u64>,
 ) -> Result<Value, HttpError> {
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
     let mut last_network = Value::Null;
@@ -8197,21 +8152,8 @@ async fn wait_for_wifi_state(
             update_device_status_snapshot(state, &device_id, status.clone());
             last_network = network.clone();
         }
-        match network.get("state").and_then(Value::as_str) {
-            Some(state) if state == expected_state => return Ok(network),
-            Some("error") if expected_state != "disabled" => {
-                return Err(HttpError::retryable(
-                    "wifi_connect_failed",
-                    format!(
-                        "WiFi failed to connect: {}",
-                        network
-                            .get("last_error")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unknown")
-                    ),
-                ));
-            }
-            _ => tokio::time::sleep(Duration::from_millis(750)).await,
+        if wifi_network_matches(&network, expected_state, generation) {
+            return Ok(network);
         }
     }
     Err(HttpError::retryable(

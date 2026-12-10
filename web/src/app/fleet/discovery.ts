@@ -40,15 +40,18 @@ export function resolveSelectedRecord(
 ) {
   if (!deviceId) return null;
   const registryRecord = records.find((record) => record.target.deviceId === deviceId) ?? null;
-  const fleetRecord =
-    fleetEntries.find((entry) => entry.record.target.deviceId === deviceId)?.record ?? null;
+  const fleetEntry = fleetEntries.find((entry) => entry.record.target.deviceId === deviceId);
+  const fleetRecord = fleetEntry?.record ?? null;
   if (!registryRecord) return fleetRecord;
+  if (fleetEntry?.lanConflict && registryRecord.target.transport === "http") return fleetRecord;
   if (registryRecord.target.temporary && registryRecord.runtimeId !== undefined) {
     return registryRecord;
   }
   if (!fleetRecord) {
     return registryRecord.target.temporary && !allowTemporaryRegistry ? null : registryRecord;
   }
+  if (fleetRecord.connectionState === "online" && registryRecord.connectionState !== "online")
+    return fleetRecord;
   const registryActionFailure =
     registryRecord.target.transport === "http" &&
     registryRecord.error &&
@@ -103,6 +106,8 @@ function preferLanObservation(
   currentDirect: boolean,
 ): boolean {
   if (!current) return true;
+  const conflict = (channel: DevdDevice) => Boolean(channel.lan_conflict_addresses?.length);
+  if (conflict(current) !== conflict(next)) return conflict(next);
   const live = (channel: DevdDevice) =>
     channel.connection === "connected" && !channel.lan_conflict_addresses?.length;
   if (live(next) !== live(current)) return live(next);
@@ -213,6 +218,7 @@ export function buildFleetEntries(
       saved:
         current?.saved ??
         Boolean(discovered.existingRecord && !discovered.existingRecord.target.temporary),
+      lanConflict: Boolean(discovered.channels.http?.lan_conflict_addresses?.length),
     });
   }
   return Array.from(entries.values());
@@ -224,13 +230,16 @@ type FleetEntryChannels = {
   identity: DeviceRecord["identity"];
   httpBaseUrl: string | null;
   companionFallbackBaseUrl: string | null;
+  lanConflict: boolean;
 };
 
 function resolveFleetEntryChannels(
   discovered: DiscoveredLogicalDevice,
   existingRecord: DeviceRecord | null | undefined,
 ): FleetEntryChannels {
-  const httpDevice = discovered.channels.http ?? null;
+  const observedHttp = discovered.channels.http;
+  const lanConflict = Boolean(observedHttp?.lan_conflict_addresses?.length);
+  const httpDevice = lanConflict ? null : (observedHttp ?? null);
   const devdDevice = discovered.channels.devd ?? null;
   const identity = httpDevice?.identity ?? devdDevice?.identity ?? existingRecord?.identity ?? null;
   const companion = httpDevice?.binding?.lan_companion ?? null;
@@ -244,8 +253,9 @@ function resolveFleetEntryChannels(
     httpDevice,
     devdDevice,
     identity,
-    httpBaseUrl: companionBaseUrl ?? devdLanBaseUrl(httpDevice, identity),
+    httpBaseUrl: httpDevice ? (companionBaseUrl ?? devdLanBaseUrl(httpDevice, identity)) : null,
     companionFallbackBaseUrl,
+    lanConflict,
   };
 }
 
@@ -294,9 +304,7 @@ function buildFleetEntryTarget(
     existingRecord?.target.preferredTransport ??
     (existingRecord ? preferredRecordTransport(existingRecord) : null);
   const lanConnected =
-    channels.httpDevice?.connection === "connected" &&
-    !channels.httpDevice.lan_conflict_addresses?.length &&
-    Boolean(channels.httpBaseUrl);
+    channels.httpDevice?.connection === "connected" && channels.httpBaseUrl !== null;
   const useDevd =
     Boolean(channels.devdDevice) &&
     (!lanConnected || (channels.devdDevice?.connection === "connected" && preferred !== "http"));
@@ -316,7 +324,7 @@ function buildFleetEntryTarget(
     location: existingRecord?.target.location ?? "devd records",
     addedAt: existingRecord?.target.addedAt ?? new Date().toISOString(),
     transport: targetTransport,
-    preferredTransport: preferred ?? targetTransport,
+    preferredTransport: channels.lanConflict ? targetTransport : (preferred ?? targetTransport),
     rememberedChannels: {
       ...existingRecord?.target.rememberedChannels,
       ...(channels.httpDevice
@@ -339,13 +347,13 @@ type FleetEntryConnection = {
 };
 
 function resolveFleetEntryConnection(
-  discovered: DiscoveredLogicalDevice,
+  channels: FleetEntryChannels,
   existingRecord: DeviceRecord | null | undefined,
 ): FleetEntryConnection {
-  const httpDevice = discovered.channels.http ?? null;
-  const devdDevice = discovered.channels.devd ?? null;
+  const { httpBaseUrl, httpDevice, devdDevice, lanConflict } = channels;
   const connected =
-    httpDevice?.connection === "connected" || devdDevice?.connection === "connected";
+    (httpDevice?.connection === "connected" && httpBaseUrl !== null) ||
+    devdDevice?.connection === "connected";
   const connecting = httpDevice?.connection === "busy" || devdDevice?.connection === "busy";
   const errored = httpDevice?.connection === "error" || devdDevice?.connection === "error";
   const preserveTransportFailure =
@@ -430,20 +438,13 @@ function buildFleetEntryRecord(
     identity: channels.identity,
     network: channels.identity?.network ?? existingRecord?.network ?? null,
     settings: existingRecord?.settings ?? null,
-    status: useRegistrySample
-      ? (existingRecord?.status ?? null)
-      : (currentStatus ??
-        (connection.recoveredTransportFailure ? null : (existingRecord?.status ?? null))),
+    status,
     connectionState: fleetEntryConnectionState(connection, existingRecord),
     streamState: fleetEntryStreamState(connection, existingRecord, currentStatus),
     error: connection.recoveredTransportFailure ? null : (existingRecord?.error ?? null),
     errorSource: connection.recoveredTransportFailure ? undefined : existingRecord?.errorSource,
     commandError: existingRecord?.commandError,
-    // devd discovery does not provide a timestamp for its cached status.
-    lastUpdated:
-      useRegistrySample || (!currentStatus && !connection.recoveredTransportFailure)
-        ? (existingRecord?.lastUpdated ?? null)
-        : null,
+    lastUpdated,
     serial: buildFleetEntrySerial(channels.devdDevice, devdBaseUrl, existingRecord),
   };
 }
