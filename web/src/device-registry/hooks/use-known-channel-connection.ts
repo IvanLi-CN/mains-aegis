@@ -16,6 +16,7 @@ import type { UsbSerialConnections } from "./use-usb-serial";
 async function connectKnownHttpChannel(
   addDevice: DeviceConnections["addDevice"],
   record: DeviceRecord,
+  options: Pick<AddDeviceInput, "ignoreFirmwareMismatch">,
   operationContext: DeviceOperationContext,
 ): Promise<AddDeviceResult> {
   const baseUrls = rememberedHttpBaseUrls(record);
@@ -28,6 +29,7 @@ async function connectKnownHttpChannel(
         target: baseUrl,
         alias: record.target.alias,
         location: record.target.location,
+        ignoreFirmwareMismatch: options.ignoreFirmwareMismatch,
         rememberedHttpBaseUrl: baseUrl,
         rememberedHttpMdnsHost: rememberedHttp?.mdnsHost,
         rememberedHttpFallbackBaseUrl:
@@ -51,19 +53,17 @@ async function connectKnownDevdChannel(
 ): Promise<AddDeviceResult> {
   const devdChannel = rememberedDevdChannel(record);
   if (!devdChannel || devdChannel.baseUrl === undefined) return unavailableChannelError("devd");
-  let devdDeviceId = devdChannel.devdDeviceId ?? null;
-  if (!devdDeviceId) {
-    try {
-      const scan = await scanDevdDevices(devdChannel.baseUrl);
-      const matches = scan.devices.filter(
-        (device) =>
-          isManageableDevdDevice(device) && devdLogicalDeviceId(device) === record.target.deviceId,
-      );
-      if (matches.length !== 1) return unavailableChannelError("devd");
-      devdDeviceId = matches[0].id;
-    } catch (error) {
-      return { ok: false, error: toErrorEnvelope(error) };
-    }
+  let devdDeviceId: string;
+  try {
+    const scan = await scanDevdDevices(devdChannel.baseUrl);
+    const matches = scan.devices.filter(
+      (device) =>
+        isManageableDevdDevice(device) && devdLogicalDeviceId(device) === record.target.deviceId,
+    );
+    if (matches.length !== 1) return unavailableChannelError("devd");
+    devdDeviceId = matches[0].id;
+  } catch (error) {
+    return { ok: false, error: toErrorEnvelope(error) };
   }
   return addDevdDevice(
     {
@@ -110,7 +110,8 @@ export function useKnownChannelConnection(
           },
         };
       }
-      if (transport === "http") return connectKnownHttpChannel(addDevice, record, operationContext);
+      if (transport === "http")
+        return connectKnownHttpChannel(addDevice, record, options, operationContext);
       if (transport === "devd")
         return connectKnownDevdChannel(addDevdDevice, record, options, operationContext);
       return connectUsbSerialDevice(

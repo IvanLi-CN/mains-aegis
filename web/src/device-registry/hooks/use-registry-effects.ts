@@ -171,20 +171,22 @@ function handleDevdStreamEvent(
   if (!core.recordsRef.current.some(ownsStream)) return;
   meta.attempts = 0;
   core.setRecords((current) =>
-    current.map((candidate) =>
-      candidate.target.deviceId === record.target.deviceId &&
-      candidate.target.transport === "devd" &&
-      candidate.serial?.source === "devd" &&
-      (candidate.serial.baseUrl ?? "") === devdBaseUrl &&
-      candidate.serial.leaseId === leaseId
-        ? {
-            ...candidate,
-            streamState: "streaming",
-            connectionState: "online",
-            ...liveStatusErrorState(candidate),
-          }
-        : candidate,
-    ),
+    current.map((record) => {
+      if (!ownsStream(record)) return record;
+      if (event.kind === "serial_status" && event.payload.status)
+        return recordWithSerialStatus(record, event.payload.status);
+      const live = {
+        ...record,
+        streamState: "streaming",
+        connectionState: "online",
+        ...liveStatusErrorState(record),
+      } as const;
+      if (event.kind === "serial_trace" && event.payload.trace)
+        return appendSerialTrace(live, event.payload.trace);
+      if (event.kind === "serial_log" && event.payload.log)
+        return appendSerialLog(live, event.payload.log);
+      return live;
+    }),
   );
 }
 
@@ -199,7 +201,16 @@ function handleDevdStreamError(
   const deviceId = record.target.deviceId;
   const states = getDevdStreamMeta(core);
   const meta = states.get(deviceId);
-  if (!meta) return;
+  if (
+    !meta ||
+    !core.recordsRef.current.some(
+      (candidate) => candidate.target.deviceId === deviceId && matchesDevdStream(candidate, meta),
+    )
+  )
+    return;
+  const operationToken = core.deviceOperationGenerations.current.get(deviceId);
+  subscription.close();
+  core.devdStreams.current.delete(deviceId);
   const attempts = ++meta.attempts;
   const exhausted = attempts >= DEVD_STREAM_MAX_ATTEMPTS;
   // Reconnect with bounded backoff; surface the failure instead of silently
@@ -223,17 +234,6 @@ function handleDevdStreamError(
         : candidate,
     ),
   );
-  if (!exhausted) {
-    meta.retryTimer = window.setTimeout(() => {
-      meta.retryTimer = undefined;
-      if (states.get(deviceId) !== meta) return;
-      const current = core.recordsRef.current.find(
-        (candidate) => candidate.target.deviceId === deviceId,
-      );
-      if (!current || !matchesDevdStream(current, meta)) return;
-      subscribeDevdRecordStream(core, reads, current);
-    }, devdStreamBackoffMs(attempts));
-  }
   void reads
     .updateDevdSerialSnapshot(
       record.target.deviceId,
@@ -241,6 +241,32 @@ function handleDevdStreamError(
       operationToken,
       reads.beginDeviceRead(record.target.deviceId, "devd"),
     )
+    .then((updated) => {
+      if (
+        !updated ||
+        exhausted ||
+        states.get(deviceId) !== meta ||
+        core.deviceOperationGenerations.current.get(deviceId) !== operationToken
+      )
+        return;
+      const current = core.recordsRef.current.find(
+        (candidate) => candidate.target.deviceId === deviceId,
+      );
+      if (!current || !matchesDevdStream(current, meta)) return;
+      meta.retryTimer = window.setTimeout(() => {
+        meta.retryTimer = undefined;
+        if (
+          states.get(deviceId) !== meta ||
+          core.deviceOperationGenerations.current.get(deviceId) !== operationToken
+        )
+          return;
+        const latest = core.recordsRef.current.find(
+          (candidate) => candidate.target.deviceId === deviceId,
+        );
+        if (!latest || !matchesDevdStream(latest, meta)) return;
+        subscribeDevdRecordStream(core, reads, latest);
+      }, devdStreamBackoffMs(attempts));
+    })
     .catch(() => undefined);
 }
 
@@ -333,17 +359,15 @@ function handleHttpStreamStatus(
     return;
   const expectedDeviceId = currentRecord.identity?.device_id ?? currentRecord.target.deviceId;
   if (status.device_id !== expectedDeviceId) {
-    subscription.close();
-    core.streams.current.delete(record.target.deviceId);
-    core.streamBaseUrls.current.delete(record.target.deviceId);
-    core.setRecords((current) =>
-      current.map((candidate) =>
-        candidate.target.deviceId === record.target.deviceId &&
-        candidate.target.transport === "http" &&
-        rememberedHttpBaseUrl(candidate) === httpBaseUrl
-          ? { ...candidate, streamState: "polling" }
-          : candidate,
-      ),
+    // An unscoped or mismatched event cannot prove identity. Recover with
+    // identity-checked REST; only the next periodic poll can reopen SSE.
+    handleHttpStreamError(
+      core,
+      reads,
+      record,
+      httpBaseUrl,
+      subscription,
+      record.target.bridgeAuth ? { bridgeAuth: true } : undefined,
     );
     return;
   }
@@ -429,6 +453,7 @@ function recoverHttpStreamStatus(
           candidate,
           readRequest,
           core.deviceReadGenerations.current.get(readRequest.deviceId),
+          resolvePreferredTransport(candidate, core.serialSessions.current),
         ) &&
         resolvePreferredTransport(candidate, core.serialSessions.current) === "http"
           ? {
@@ -470,6 +495,7 @@ function handleHttpStreamRecoveryFailure(
         candidate,
         readRequest,
         core.deviceReadGenerations.current.get(readRequest.deviceId),
+        resolvePreferredTransport(candidate, core.serialSessions.current),
       ) &&
       resolvePreferredTransport(candidate, core.serialSessions.current) === "http"
         ? {

@@ -21,6 +21,7 @@ import {
   bindTargetLabel,
   buildDiscoveredLogicalDevices,
   type DiscoveredLogicalDevice,
+  devdLanBaseUrl,
   devdLogicalDeviceId,
   isConnectableDevdDevice,
 } from "../fleet/discovery";
@@ -137,6 +138,38 @@ function clearDevdBindTarget(
   });
 }
 
+function connectDiscoveredDevice(
+  registry: Pick<
+    ReturnType<typeof useDeviceRegistry>,
+    "addDevice" | "addDevdDevice" | "connectKnownDeviceChannel"
+  >,
+  device: DevdDevice,
+  context: DiscoveredDeviceContext,
+  devdTarget: string,
+  ignoreFirmwareMismatch?: FirmwareMismatchConsent,
+) {
+  if (context.transport === "http") {
+    const expectedDeviceId = devdLogicalDeviceId(device);
+    const target = devdLanBaseUrl(device, device.identity);
+    if (!expectedDeviceId || !target) return null;
+    return registry.addDevice({
+      target,
+      expectedDeviceId,
+      alias: context.existingRecord?.target.alias,
+      location: context.existingRecord?.target.location ?? "LAN",
+    });
+  }
+  return context.existingRecord
+    ? registry.connectKnownDeviceChannel(context.existingRecord.target.deviceId, "devd", {
+        ignoreFirmwareMismatch,
+      })
+    : registry.addDevdDevice({
+        target: devdTarget,
+        devdDeviceId: device.id,
+        ignoreFirmwareMismatch,
+      });
+}
+
 function useDevdDeviceActions({
   devdTarget,
   records,
@@ -146,12 +179,8 @@ function useDevdDeviceActions({
   records: DeviceRecord[];
   messaging: DevdMessaging;
 }): DevdDeviceActions {
-  const {
-    addDevdDevice,
-    connectKnownDeviceChannel,
-    confirmDevdCompanionLan,
-    dismissDevdCompanionLan,
-  } = useDeviceRegistry();
+  const registry = useDeviceRegistry();
+  const { confirmDevdCompanionLan, dismissDevdCompanionLan } = registry;
   const [queryBindLogicalDeviceId] = useState(
     () =>
       new URLSearchParams(window.location.search).get("mock_bind_logical_device_id")?.trim() || "",
@@ -249,15 +278,20 @@ function useDevdDeviceActions({
       );
       return;
     }
-    const result = context.existingRecord
-      ? await connectKnownDeviceChannel(context.existingRecord.target.deviceId, context.transport, {
-          ignoreFirmwareMismatch,
-        })
-      : await addDevdDevice({
-          target: devdTarget,
-          devdDeviceId: device.id,
-          ignoreFirmwareMismatch,
-        });
+    const result = await connectDiscoveredDevice(
+      registry,
+      device,
+      context,
+      devdTarget,
+      ignoreFirmwareMismatch,
+    );
+    if (!result) {
+      setDevdMessage({
+        tone: "error",
+        message: "Discovery did not identify a direct WiFi endpoint for this device.",
+      });
+      return;
+    }
     if (result.ok) {
       setDevdFirmwareOverride(null);
       setDevdFirmwareOverrideMessage(null);
@@ -359,6 +393,7 @@ export function DevdDiscoveryPanel({
   const bindTargetOptions = useMemo<BindTargetOption[]>(
     () =>
       [...records]
+        .filter((record) => !record.target.temporary)
         .sort((left, right) => left.target.alias.localeCompare(right.target.alias))
         .map((record) => ({
           deviceId: record.target.deviceId,
@@ -418,6 +453,21 @@ export function DevdDiscoveryPanel({
             <span>
               devd is reachable, but it is not reporting any USB or LAN device records right now.
             </span>
+          </div>
+        ) : null}
+        {devdStatus === "unavailable" && devdDevices.length === 0 ? (
+          <div className="devd-empty-state">
+            <Server size={18} />
+            <strong>Couldn’t reach mains-aegis-devd</strong>
+            <span>Check that devd is running and reachable, then retry device discovery.</span>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={() => void refreshDevdDiscovery({ clearMessage: true })}
+              disabled={actions.devdBusy}
+            >
+              <RefreshCw size={16} /> Retry
+            </button>
           </div>
         ) : null}
         {discoveredLogicalDevices.map((device) => (

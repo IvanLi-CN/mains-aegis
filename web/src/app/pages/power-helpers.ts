@@ -201,6 +201,16 @@ export function chargeControlEvidenceValue(
 }
 
 export function manualChargeControlFeedback(error: DeviceRecord["error"]): UiFeedback {
+  if (
+    error?.code === "invalid_manual_charge_control" ||
+    error?.code === "manual_charge_control_invalid"
+  ) {
+    return {
+      tone: "error",
+      message:
+        "This firmware or devd does not support reviewed START. Update it before starting from Web.",
+    };
+  }
   const detail = chargeControlDetailFromPayload(error?.details);
   if (detail?.readiness.block?.message) {
     return {

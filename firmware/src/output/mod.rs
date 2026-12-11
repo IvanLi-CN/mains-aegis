@@ -9505,7 +9505,17 @@ where
             ManualChargeControlAction::Start => {
                 self.start_manual_charge_session(command.confirm_loop, None)
             }
-            mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction::Stop => {
+            ManualChargeControlAction::StartReviewed {
+                prefs,
+                bound_power_path,
+            } => self.start_manual_charge_session(
+                command.confirm_loop,
+                Some((
+                    Self::manual_charge_prefs_from_command(prefs),
+                    web_serial_manual_charge_power_path(bound_power_path),
+                )),
+            ),
+            ManualChargeControlAction::Stop => {
                 let now = Instant::now();
                 self.bms_activation_force_charge_requested = false;
                 self.bms_activation_auto_force_charge_until = None;
@@ -9523,9 +9533,25 @@ where
         reviewed: Option<(ManualChargePrefs, ManualChargePowerPath)>,
     ) -> Result<ChargeControlSnapshot, ManualChargeControlError> {
         if self.manual_charge_runtime.active {
+            if reviewed.is_some() {
+                return Err(Self::manual_charge_control_error(
+                    "manual_charge_preview_changed",
+                ));
+            }
             return Ok(self.current_manual_charge_control_snapshot());
         }
         let evaluation = self.current_manual_charge_control_evaluation();
+        if let Some((prefs, path)) = reviewed {
+            if self.manual_charge_prefs != prefs
+                || manual_charge_bound_path_name(evaluation.bound_power_path)
+                    != Some(manual_charge_power_path_name(path))
+                || confirm_loop != evaluation.loop_confirmation_required
+            {
+                return Err(Self::manual_charge_control_error(
+                    "manual_charge_preview_changed",
+                ));
+            }
+        }
         if let Some(code) = evaluation.start_block_reason {
             return Err(Self::manual_charge_control_error(code));
         }
@@ -9655,18 +9681,17 @@ where
         &mut self,
         prefs: mains_aegis_firmware::usb_cdc_protocol::ManualChargePrefsCommand,
     ) {
-        self.request_manual_charge_action(ManualChargeUiAction::SetTarget(
-            web_serial_manual_charge_target(prefs.target),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetSpeed(
-            web_serial_manual_charge_speed(prefs.speed),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetTimerLimit(
-            web_serial_manual_charge_timer(prefs.timer_limit),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetPowerPath(
-            web_serial_manual_charge_power_path(prefs.power_path),
-        ));
+        let next = ManualChargePrefs {
+            target: web_serial_manual_charge_target(prefs.target),
+            speed: web_serial_manual_charge_speed(prefs.speed),
+            timer_limit: web_serial_manual_charge_timer(prefs.timer_limit),
+            power_path: web_serial_manual_charge_power_path(prefs.power_path),
+        };
+        let changed = self.manual_charge_prefs != next;
+        if changed {
+            self.manual_charge_prefs = next;
+            self.persist_manual_charge_prefs();
+        }
     }
 
     pub fn manual_charge_prefs_snapshot(&self) -> ManualChargePrefs {

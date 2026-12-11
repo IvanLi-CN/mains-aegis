@@ -3,11 +3,13 @@ import { describe, expect, test } from "bun:test";
 import {
   getDevdDeviceAlerts,
   getDevdDeviceDiagSnapshot,
+  getDevdDeviceIdentity,
   getDeviceAlerts,
   getDeviceChargeControl,
   getSettings,
   getStatus,
   isTransportErrorEnvelope,
+  listDevdDevices,
   MainsAegisApiError,
   muteDevdDeviceAlert,
   muteDeviceAlert,
@@ -254,6 +256,58 @@ async function withFetchMock<T>(implementation: typeof fetch, run: () => Promise
 }
 
 describe("alert mute errors", () => {
+  test("classifies missing alert routes as unsupported", async () => {
+    await withFetchMock(
+      async () =>
+        jsonResponse(
+          { error: { code: "missing", message: "missing", retryable: false, details: null } },
+          { status: 404 },
+        ),
+      async () => {
+        await expect(getDeviceAlerts("", { timeoutMs: 0 })).rejects.toMatchObject({
+          envelope: { code: "unsupported" },
+        });
+      },
+    );
+  });
+
+  test("parses alert route paths independently of query text", async () => {
+    await withFetchMock(
+      async () =>
+        jsonResponse(
+          { error: { code: "missing", message: "missing", retryable: false, details: null } },
+          { status: 404 },
+        ),
+      async () => {
+        await expect(muteDeviceAlert("", "alert", 1)).rejects.toMatchObject({
+          envelope: { code: "unsupported" },
+        });
+      },
+    );
+  });
+
+  test("routes an empty devd base to same-origin URLs", async () => {
+    let requestedUrl = "";
+    await withFetchMock(
+      async (input) => {
+        requestedUrl = String(input);
+        return jsonResponse({ devices: [] });
+      },
+      async () => listDevdDevices(""),
+    );
+    expect(requestedUrl).toBe("/api/v1/devices");
+  });
+
+  test("rejects an identity returned for a different devd device", async () => {
+    await withFetchMock(
+      async () => jsonResponse({ device_id: "other-device" }),
+      async () => {
+        await expect(getDevdDeviceIdentity("", "expected-device")).rejects.toMatchObject({
+          envelope: { code: "device_identity_mismatch" },
+        });
+      },
+    );
+  });
   test("classifies retryable HTTP failures separately from non-retryable command errors", () => {
     expect(
       isTransportErrorEnvelope({

@@ -189,9 +189,8 @@ function buildSerialTarget(
     transport: "serial",
     preferredTransport: "serial",
     rememberedChannels: {
-      serial: {
-        seenAt: now,
-      },
+      ...known?.rememberedChannels,
+      serial: { seenAt: now },
     },
     serialProtocol: protocol,
   };

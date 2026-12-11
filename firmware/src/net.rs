@@ -146,6 +146,10 @@ pub enum LanManagementCommand {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LanCommandResult {
     Ok,
+    WifiConfigApplied {
+        generation: u32,
+    },
+    WifiConfigWriteFailed,
     Json(String<HTTP_RESPONSE_BODY_CAP>),
     AlertConflict(String<HTTP_RESPONSE_BODY_CAP>),
     AdvancedPowerValidation {
@@ -314,12 +318,18 @@ pub fn set_usb_wifi_config(config: Option<WifiConfigSecret>) -> u32 {
             None => WifiSettingsSnapshot::unconfigured(),
         };
         *DEVICE_SETTINGS.borrow_ref_mut(cs) = Some(settings);
-    });
-    WIFI_CONFIG_GENERATION.fetch_add(1, Ordering::SeqCst);
+        WIFI_CONFIG_GENERATION
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1)
+    })
 }
 
-fn current_usb_wifi_config() -> Option<WifiConfigSecret> {
-    critical_section::with(|cs| USB_WIFI_CONFIG.borrow_ref(cs).clone())
+fn current_usb_wifi_config() -> (u32, Option<WifiConfigSecret>) {
+    critical_section::with(|cs| {
+        let config = USB_WIFI_CONFIG.borrow_ref(cs).clone();
+        let generation = wifi_config_generation();
+        (generation, config)
+    })
 }
 
 fn wifi_config_generation() -> u32 {
@@ -529,7 +539,13 @@ async fn wifi_task(
             if let Err(err) = controller.set_config(&client_config) {
                 esp_println::println!("net: set_config failed");
                 warn!("net: set_config failed: {:?}", err);
-                note_wifi_error(mac, configured_dns, is_static, WifiErrorKind::ConnectFailed);
+                note_wifi_error(
+                    credential_generation,
+                    mac,
+                    configured_dns,
+                    is_static,
+                    WifiErrorKind::ConnectFailed,
+                );
                 Timer::after(Duration::from_secs(backoff_secs)).await;
                 backoff_secs = backoff_secs.saturating_mul(2).min(30);
                 continue;
@@ -539,7 +555,13 @@ async fn wifi_task(
             if let Err(err) = controller.start_async().await {
                 esp_println::println!("net: start_async failed");
                 warn!("net: start_async failed: {:?}", err);
-                note_wifi_error(mac, configured_dns, is_static, WifiErrorKind::ConnectFailed);
+                note_wifi_error(
+                    credential_generation,
+                    mac,
+                    configured_dns,
+                    is_static,
+                    WifiErrorKind::ConnectFailed,
+                );
                 Timer::after(Duration::from_secs(backoff_secs)).await;
                 backoff_secs = backoff_secs.saturating_mul(2).min(30);
                 continue;
@@ -562,7 +584,13 @@ async fn wifi_task(
                 }
                 if !ready {
                     esp_println::println!("net: config wait timeout");
-                    note_wifi_error(mac, configured_dns, is_static, WifiErrorKind::DhcpTimeout);
+                    note_wifi_error(
+                        credential_generation,
+                        mac,
+                        configured_dns,
+                        is_static,
+                        WifiErrorKind::DhcpTimeout,
+                    );
                     Timer::after(Duration::from_secs(backoff_secs)).await;
                     backoff_secs = backoff_secs.saturating_mul(2).min(30);
                     continue;
@@ -649,13 +677,25 @@ async fn wifi_task(
                 }
                 esp_println::println!("net: wifi disconnected");
                 warn!("net: wifi disconnected");
-                note_wifi_error(mac, configured_dns, is_static, WifiErrorKind::LinkLost);
+                note_wifi_error(
+                    credential_generation,
+                    mac,
+                    configured_dns,
+                    is_static,
+                    WifiErrorKind::LinkLost,
+                );
                 Timer::after(Duration::from_secs(3)).await;
             }
             Err(err) => {
                 esp_println::println!("net: connect_async failed");
                 warn!("net: connect_async failed: {:?}", err);
-                note_wifi_error(mac, configured_dns, is_static, WifiErrorKind::ConnectFailed);
+                note_wifi_error(
+                    credential_generation,
+                    mac,
+                    configured_dns,
+                    is_static,
+                    WifiErrorKind::ConnectFailed,
+                );
                 Timer::after(Duration::from_secs(backoff_secs)).await;
                 backoff_secs = backoff_secs.saturating_mul(2).min(30);
             }
@@ -1179,6 +1219,29 @@ async fn handle_http_write(
             if let Some(result) = take_lan_command_result(ticket) {
                 match result {
                     LanCommandResult::Ok => break,
+                    LanCommandResult::WifiConfigApplied { generation } => {
+                        body.clear();
+                        let _ = write!(body, r#"{{"config_generation":{generation}}}"#);
+                        write_http_response(socket, "200 OK", body.as_str(), origin).await?;
+                        return Ok(());
+                    }
+                    LanCommandResult::WifiConfigWriteFailed => {
+                        write_error_body(
+                            &mut body,
+                            "wifi_config_write_failed",
+                            "failed to persist WiFi credentials",
+                            true,
+                            None,
+                        );
+                        write_http_response(
+                            socket,
+                            "503 Service Unavailable",
+                            body.as_str(),
+                            origin,
+                        )
+                        .await?;
+                        return Ok(());
+                    }
                     LanCommandResult::Json(json) => {
                         write_http_response(socket, "200 OK", json.as_str(), origin).await?;
                         return Ok(());
@@ -1656,7 +1719,13 @@ mod tests {
     }
 }
 
-fn note_wifi_error(mac: [u8; 6], dns: Option<[u8; 4]>, is_static: bool, error: WifiErrorKind) {
+fn note_wifi_error(
+    generation: u32,
+    mac: [u8; 6],
+    dns: Option<[u8; 4]>,
+    is_static: bool,
+    error: WifiErrorKind,
+) {
     set_wifi_snapshot(WifiSnapshot {
         state: WifiConnectionState::Error,
         config_generation: Some(generation),

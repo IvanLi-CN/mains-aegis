@@ -311,7 +311,9 @@ function buildFleetEntryTarget(
   const targetTransport = useDevd ? "devd" : "http";
   const targetBaseUrl = useDevd
     ? devdBaseUrl
-    : (channels.httpBaseUrl ?? existingRecord?.target.baseUrl ?? devdBaseUrl);
+    : (channels.httpBaseUrl ??
+      (!channels.lanConflict ? existingRecord?.target.baseUrl : null) ??
+      "");
   const devdRecordId =
     channels.devdDevice?.id ??
     channels.httpDevice?.id ??
@@ -327,9 +329,11 @@ function buildFleetEntryTarget(
     preferredTransport: channels.lanConflict ? targetTransport : (preferred ?? targetTransport),
     rememberedChannels: {
       ...existingRecord?.target.rememberedChannels,
-      ...(channels.httpDevice
-        ? { http: buildHttpRememberedChannel(channels, existingRecord) }
-        : {}),
+      ...(channels.lanConflict
+        ? { http: undefined }
+        : channels.httpDevice && channels.httpBaseUrl
+          ? { http: buildHttpRememberedChannel(channels, existingRecord) }
+          : {}),
       ...(channels.devdDevice
         ? { devd: buildDevdRememberedChannel(channels.devdDevice, devdBaseUrl, devdRecordId) }
         : {}),
@@ -355,7 +359,8 @@ function resolveFleetEntryConnection(
     (httpDevice?.connection === "connected" && httpBaseUrl !== null) ||
     devdDevice?.connection === "connected";
   const connecting = httpDevice?.connection === "busy" || devdDevice?.connection === "busy";
-  const errored = httpDevice?.connection === "error" || devdDevice?.connection === "error";
+  const errored =
+    lanConflict || httpDevice?.connection === "error" || devdDevice?.connection === "error";
   const preserveTransportFailure =
     existingRecord?.target.temporary === true && hasTransportFailure(existingRecord);
   const recoveredTransportFailure =
@@ -400,6 +405,42 @@ function fleetEntryStreamState(
   return existingRecord?.streamState ?? "idle";
 }
 
+function fleetEntryTelemetry(
+  channels: FleetEntryChannels,
+  existingRecord: DeviceRecord | null | undefined,
+  connection: FleetEntryConnection,
+) {
+  const currentStatus =
+    (channels.httpDevice?.connection === "connected" ? channels.httpDevice.status : null) ??
+    channels.devdDevice?.status ??
+    null;
+  if (
+    existingRecord?.connectionState === "online" &&
+    (!channels.lanConflict || existingRecord.target.transport !== "http") &&
+    existingRecord.status &&
+    existingRecord.lastUpdated
+  )
+    return {
+      currentStatus,
+      status: existingRecord.status,
+      lastUpdated: existingRecord.lastUpdated,
+    };
+
+  // devd discovery does not provide a timestamp for its cached status.
+  if (
+    currentStatus ||
+    channels.lanConflict ||
+    connection.recoveredTransportFailure ||
+    (connection.connected && existingRecord?.connectionState === "offline")
+  )
+    return { currentStatus, status: currentStatus, lastUpdated: null };
+  return {
+    currentStatus,
+    status: existingRecord?.status ?? null,
+    lastUpdated: existingRecord?.lastUpdated ?? null,
+  };
+}
+
 function buildFleetEntrySerial(
   devdDevice: DevdDevice | null,
   devdBaseUrl: string,
@@ -428,11 +469,20 @@ function buildFleetEntryRecord(
   const deviceId = discovered.deviceId;
   if (!deviceId) return null;
   const channels = resolveFleetEntryChannels(discovered, existingRecord);
-  const connection = resolveFleetEntryConnection(discovered, existingRecord);
-  const currentStatus = channels.httpDevice?.status ?? channels.devdDevice?.status ?? null;
-  const useRegistrySample =
+  if (
+    channels.lanConflict &&
     existingRecord?.connectionState === "online" &&
-    Boolean(existingRecord.status && existingRecord.lastUpdated);
+    existingRecord.serial?.connected &&
+    existingRecord.target.transport !== "http"
+  )
+    return existingRecord;
+  const connection = resolveFleetEntryConnection(channels, existingRecord);
+  const conflicted = channels.lanConflict && !connection.connected;
+  const { currentStatus, status, lastUpdated } = fleetEntryTelemetry(
+    channels,
+    existingRecord,
+    connection,
+  );
   return {
     target: buildFleetEntryTarget(discovered, existingRecord, devdBaseUrl, deviceId, channels),
     identity: channels.identity,
@@ -441,8 +491,21 @@ function buildFleetEntryRecord(
     status,
     connectionState: fleetEntryConnectionState(connection, existingRecord),
     streamState: fleetEntryStreamState(connection, existingRecord, currentStatus),
-    error: connection.recoveredTransportFailure ? null : (existingRecord?.error ?? null),
-    errorSource: connection.recoveredTransportFailure ? undefined : existingRecord?.errorSource,
+    error: conflicted
+      ? {
+          code: "lan_identity_conflict",
+          message: "Multiple LAN addresses reported this device identity.",
+          retryable: true,
+          details: null,
+        }
+      : connection.recoveredTransportFailure
+        ? null
+        : (existingRecord?.error ?? null),
+    errorSource: conflicted
+      ? "transport"
+      : connection.recoveredTransportFailure
+        ? undefined
+        : existingRecord?.errorSource,
     commandError: existingRecord?.commandError,
     lastUpdated,
     serial: buildFleetEntrySerial(channels.devdDevice, devdBaseUrl, existingRecord),

@@ -75,6 +75,27 @@ const identity = {
 } satisfies Identity;
 
 describe("firmware catalog helpers", () => {
+  test("the API client forwards catalog cancellation to a same-origin fetch", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedSignal: AbortSignal | undefined;
+    let requestedUrl = "";
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrl = String(input);
+        requestedSignal = init?.signal ?? undefined;
+        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+      },
+    });
+    const controller = new AbortController();
+    try {
+      await loadFirmwareCatalogFromUrl("/firmware/catalog.json", { signal: controller.signal });
+    } finally {
+      Object.defineProperty(globalThis, "fetch", { configurable: true, value: originalFetch });
+    }
+    expect(requestedUrl).toBe("/firmware/catalog.json");
+    expect(requestedSignal).toBe(controller.signal);
+  });
   test("matches artifact identity by build, profile, and feature set", () => {
     expect(firmwareArtifactMatchesIdentity(artifact, identity)).toBe(true);
     expect(firmwareArtifactMatchesIdentity({ ...artifact, features: [] }, identity)).toBe(false);

@@ -7,6 +7,7 @@ import {
   makeMockRecords,
   makeStoredTargetPreset,
 } from "../fixtures/mockDevices";
+import { mergeRememberedChannels } from "./registry-channels";
 import { recordFromStoredTarget, upsertRecord } from "./registry-records";
 
 const STORAGE_KEY = "mains-aegis-web.devices.v1";
@@ -26,10 +27,10 @@ export function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {
       : makeMockRecords(seed);
   }
 
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (!stored) return [];
-
   try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return [];
+
     type StoredDeviceTarget = Omit<DeviceTarget, "transport"> & {
       transport?: DeviceTarget["transport"] | string;
     };
@@ -52,18 +53,72 @@ export function persistedTargetsForRecord(record: DeviceRecord): DeviceTarget[] 
   if (target.mock || target.temporary) return [];
   if (target.transport !== "serial") return [target];
 
-  const devd = target.rememberedChannels?.devd;
-  const http = target.rememberedChannels?.http;
-  if (devd)
-    return [{ ...target, transport: "devd", preferredTransport: "devd", baseUrl: devd.baseUrl }];
-  if (http)
-    return [{ ...target, transport: "http", preferredTransport: "http", baseUrl: http.baseUrl }];
-  return [];
+  const channels = target.rememberedChannels;
+  const persisted: DeviceTarget[] = [];
+  if (channels?.devd)
+    persisted.push({
+      ...target,
+      transport: "devd",
+      preferredTransport: "devd",
+      baseUrl: channels.devd.baseUrl,
+    });
+  if (channels?.http)
+    persisted.push({
+      ...target,
+      transport: "http",
+      preferredTransport: "http",
+      baseUrl: channels.http.baseUrl,
+    });
+  return persisted;
 }
 
 export function persistRecords(records: DeviceRecord[]): void {
-  const targets = records.flatMap(persistedTargetsForRecord);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(targets));
+  let previouslyStoredTargets: DeviceTarget[] = [];
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      const parsed = JSON.parse(stored) as Array<
+        Omit<DeviceTarget, "transport"> & { transport?: DeviceTarget["transport"] | string }
+      > | null;
+      if (Array.isArray(parsed))
+        previouslyStoredTargets = parsed.flatMap((target) => {
+          if (!target || typeof target !== "object") return [];
+          if (target.mock) return [];
+          const normalized = normalizeStoredTarget(target);
+          return normalized ? [normalized] : [];
+        });
+    }
+  } catch {
+    // Continue with live records when browser storage cannot be read.
+  }
+  const targets = records.flatMap((record) => {
+    if (record.target.transport !== "serial") return persistedTargetsForRecord(record);
+    const rememberedChannels = previouslyStoredTargets
+      .filter((target) => target.deviceId === record.target.deviceId)
+      .reduce(
+        (channels, target) => mergeRememberedChannels(channels, target.rememberedChannels),
+        record.target.rememberedChannels,
+      );
+    const persistedRecord = {
+      ...record,
+      target: { ...record.target, rememberedChannels },
+    };
+    const persisted = persistedTargetsForRecord(persistedRecord);
+    const prior = previouslyStoredTargets.filter(
+      (target) => target.deviceId === record.target.deviceId,
+    );
+    const merged = new Map<string, DeviceTarget>();
+    for (const target of prior)
+      merged.set(`${target.transport ?? "http"}:${target.baseUrl}`, target);
+    for (const target of persisted)
+      merged.set(`${target.transport ?? "http"}:${target.baseUrl}`, target);
+    return [...merged.values()];
+  });
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(targets));
+  } catch {
+    // Browser storage can be unavailable or full; persistence is best effort.
+  }
 }
 
 function normalizeStoredTarget(

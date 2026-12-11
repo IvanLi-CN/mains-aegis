@@ -29,6 +29,9 @@ const WIFI_CONFIG_SSID_OFFSET: usize = 8;
 const WIFI_CONFIG_PSK_OFFSET: usize = WIFI_CONFIG_SSID_OFFSET + WIFI_SSID_MAX_LEN;
 const WIFI_ACK_RESULT_CAPACITY: usize = 192;
 
+#[cfg(test)]
+const WIFI_SSID_ESCAPE_MAX_LEN: usize = WIFI_SSID_MAX_LEN * 2 + 9;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UsbCdcFrame {
     Hello {
@@ -1284,9 +1287,15 @@ mod tests {
             ssid.push('"').unwrap();
         }
         let mut frame = String::<512>::new();
-        render_wifi_config_ack_json(&mut frame, "req-escape", true, Some(ssid.as_str()));
+        render_wifi_config_ack_json(
+            &mut frame,
+            "req-escape",
+            true,
+            Some(ssid.as_str()),
+            Some(u32::MAX),
+        );
 
-        let mut expected_ssid = String::<96>::new();
+        let mut expected_ssid = String::<WIFI_SSID_ESCAPE_MAX_LEN>::new();
         expected_ssid.push_str(r#""ssid":""#).unwrap();
         for _ in 0..WIFI_SSID_MAX_LEN {
             expected_ssid.push_str(r#"\""#).unwrap();
@@ -2136,6 +2145,18 @@ mod tests {
         let command = parse_http_manual_charge_control_request(
             r#"{"action":"start_reviewed","target":"rsoc_80","speed":"ma_100","timer_h":2,"power_path":"auto","expected_bound_path":"dcin","confirm_loop":false}"#,
         ).unwrap();
+        assert_eq!(
+            command.action,
+            ManualChargeControlAction::StartReviewed {
+                prefs: ManualChargePrefsCommand {
+                    target: ManualChargeTarget::Rsoc80,
+                    speed: ManualChargeSpeed::Ma100,
+                    timer_limit: ManualChargeTimerLimit::H2,
+                    power_path: ManualChargePowerPath::Auto,
+                },
+                bound_power_path: ManualChargePowerPath::DcIn,
+            }
+        );
         assert_eq!(
             parse_http_manual_charge_control_request(r#"{"action":"start_reviewed"}"#),
             Err(UsbCdcProtocolError::MissingField),

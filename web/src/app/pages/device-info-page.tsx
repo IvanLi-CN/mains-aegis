@@ -178,6 +178,11 @@ function useInterlockControl(record: DeviceRecord) {
         target.baseUrl,
         target.deviceId,
         target.leaseId,
+        activeRecordTransport(record),
+        record.target.transport,
+        record.serial?.source,
+        record.serial?.baseUrl,
+        record.serial?.leaseId,
         record.runtimeId,
         record.serial?.connected,
         record.connectionState,
@@ -278,6 +283,19 @@ function useInterlockControl(record: DeviceRecord) {
         });
         return;
       }
+      if (
+        activeRecordTransport(record) !== "devd" ||
+        !hasInterlockWriteLease(record) ||
+        releaseTarget.leaseId !== record.serial?.leaseId
+      ) {
+        setDialogOpen(false);
+        setReleaseFeedback({
+          tone: "error",
+          message:
+            "The active devd transport or write lease changed. Review current diagnostics before releasing it.",
+        });
+        return;
+      }
       readSequence.current++;
       const result = await releaseDevdTpsEnableInterlock(
         releaseTarget.baseUrl,
@@ -338,6 +356,7 @@ function hasInterlockWriteLease(record: DeviceRecord): boolean {
   return Boolean(
     record.target.rememberedChannels?.devd?.devdDeviceId &&
       record.target.transport === "devd" &&
+      activeRecordTransport(record) === "devd" &&
       record.connectionState === "online" &&
       record.serial?.source === "devd" &&
       record.serial.connected &&
@@ -540,10 +559,10 @@ function interlockTiming(interlock: TpsEnableInterlock | null): string[] {
 }
 
 function formatUptime(ms: number): string {
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
   const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
+  const rest = seconds % 60;
   return `${minutes} min ${rest} s`;
 }
 

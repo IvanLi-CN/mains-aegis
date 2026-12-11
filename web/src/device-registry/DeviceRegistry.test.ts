@@ -561,6 +561,47 @@ describe("sameDeviceRuntime", () => {
     ).toBe(false);
   });
 
+  test("does not disconnect a new devd lease through an expired record's remembered binding", async () => {
+    const serial: NonNullable<DeviceRecord["serial"]> = {
+      connected: false,
+      source: "devd",
+      baseUrl: "http://fixture.invalid",
+      protocol: "mains-aegis.cdc.v1",
+      logs: [],
+      trace: [],
+    };
+    const record: DeviceRecord = {
+      ...baseRecord,
+      serial,
+      target: {
+        ...baseRecord.target,
+        transport: "devd",
+        rememberedChannels: {
+          devd: { baseUrl: "http://fixture.invalid", devdDeviceId: "physical-binding", seenAt: "" },
+        },
+      },
+    };
+    const requests: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        requests.push(String(input));
+        return Response.json({ released: true });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    try {
+      await disconnectDevdSerialDevice(record);
+      expect(requests).toEqual([]);
+      await disconnectDevdSerialDevice({ ...record, serial: { ...serial, leaseId: "old-lease" } });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain("/old-lease");
+      expect(requests[0]).not.toContain("/physical-binding");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("accepts the same runtime after state-only updates", () => {
     expect(
       sameDeviceRuntime(

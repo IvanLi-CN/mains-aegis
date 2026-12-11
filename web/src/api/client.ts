@@ -1,7 +1,17 @@
 import { isDemoQueryEnabled } from "../demo/query";
 import { getMockIdentity } from "../fixtures/mockDevices";
+import { describeHttpFailure, parseJsonPayload, requestPathname } from "./client-http";
+import type {
+  DevdDeviceEvent,
+  DevdSerialEvent,
+  DevdSerialEventStream,
+  RequestOptions,
+} from "./client-types";
 import { defaultMockSettings, requestMock } from "./mockBackend";
 import { resolvePreTpsVinMv } from "./runtimeModeProfiles";
+
+export type { DevdDeviceEvent, DevdSerialEvent, DevdSerialEventStream } from "./client-types";
+
 import type {
   ActiveAlertsSnapshot,
   AdvancedPowerSettings,
@@ -94,12 +104,6 @@ function demoSeedEnabled(): boolean {
   return isDemoQueryEnabled();
 }
 
-type RequestOptions = {
-  bridgeAuth?: boolean;
-  timeoutMs?: number;
-  expectedDeviceId?: string;
-};
-
 const ACTIVE_ALERT_REQUEST_TIMEOUT_MS = 1_500;
 
 async function requestJson<T>(baseUrl: string, path: string, options?: RequestOptions): Promise<T> {
@@ -117,18 +121,19 @@ async function requestWithBody<T>(
     return requestMock<T>(baseUrl, path, method, body);
   }
 
+  const requestBaseUrl = normalizeBaseUrl(baseUrl);
   const demoMockBaseUrl =
-    demoSeedEnabled() && canResolveDemoHttpMock(baseUrl) ? normalizeBaseUrl(baseUrl) : null;
+    demoSeedEnabled() && canResolveDemoHttpMock(requestBaseUrl) ? requestBaseUrl : null;
   if (demoMockBaseUrl) {
     return requestMock<T>(demoMockBaseUrl, path, method, body);
   }
 
-  const response = await fetch(`${baseUrl}${path}`, {
-    signal: requestSignal(options.timeoutMs),
+  const response = await fetch(`${requestBaseUrl}${path}`, {
+    signal: options.signal ?? requestSignal(options.timeoutMs),
     method,
     headers: {
       Accept: "application/json",
-      ...(options.bridgeAuth ? bridgeAuthHeaders(baseUrl) : {}),
+      ...(options.bridgeAuth ? bridgeAuthHeaders(requestBaseUrl) : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -138,9 +143,10 @@ async function requestWithBody<T>(
   const payload = parseJsonPayload<T>(responseText);
 
   if (!response.ok) {
+    const routePath = requestPathname(path);
     if (
       response.status === 404 &&
-      (path === "/api/v1/alerts" || path.startsWith("/api/v1/alerts/"))
+      (routePath === "/api/v1/alerts" || routePath.startsWith("/api/v1/alerts/"))
     ) {
       throw new MainsAegisApiError({
         code: "unsupported",
@@ -256,24 +262,6 @@ export async function bridgeAuthRequired(baseUrl: string): Promise<boolean> {
     bridgeAuthToken(baseUrl) !== null ||
     (await getBridgeBootstrap(baseUrl))?.token_required === true
   );
-}
-
-function parseJsonPayload<T>(text: string): T | ApiErrorEnvelope | null {
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as T | ApiErrorEnvelope;
-  } catch {
-    return null;
-  }
-}
-
-function describeHttpFailure(response: Response, path: string, responseText: string): string {
-  if (path === "/api/v1/defmt/decode" && response.status >= 500) {
-    return "defmt decode API is unavailable. Check that the Web dev server proxies /api to the running mains-aegis-devd instance.";
-  }
-  const statusText = response.statusText || "request failed";
-  const body = responseText.trim();
-  return body ? `${statusText}: ${body.slice(0, 160)}` : statusText;
 }
 
 function canResolveDemoHttpMock(baseUrl: string): boolean {
@@ -696,33 +684,6 @@ async function setDeviceManualChargeControlCompat(
   return loadCompatibleDeviceChargeControl(baseUrl, undefined, undefined, undefined, options);
 }
 
-export type DevdSerialEvent = {
-  id: string;
-  timestamp: string;
-  device_id: string | null;
-  kind: "serial_trace" | "serial_log" | "monitor" | string;
-  message: string;
-  payload: {
-    trace?: SerialTraceEntry;
-    log?: SerialLogEntry;
-    status?: UpsStatus;
-    [key: string]: unknown;
-  };
-};
-
-export type DevdSerialEventStream = {
-  close: () => void;
-};
-
-export type DevdDeviceEvent = {
-  id: string;
-  timestamp: string;
-  device_id: string | null;
-  kind: string;
-  message: string;
-  payload: unknown;
-};
-
 type DevdSerialSessionOptions = {
   logsLimit?: number;
   traceLimit?: number;
@@ -769,10 +730,11 @@ export const heartbeatDevdWebLease = (baseUrl: string, leaseId: string) =>
 export const releaseDevdWebLease = (baseUrl: string, leaseId: string, keepalive = false) => {
   const path = `/api/v1/serial/lease/${encodeURIComponent(leaseId)}`;
   if (keepalive && !isMockBaseUrl(baseUrl)) {
-    return fetch(`${baseUrl}${path}`, {
+    const requestBaseUrl = normalizeBaseUrl(baseUrl);
+    return fetch(`${requestBaseUrl}${path}`, {
       method: "DELETE",
       keepalive,
-      headers: { Accept: "application/json", ...bridgeAuthHeaders(baseUrl) },
+      headers: { Accept: "application/json", ...bridgeAuthHeaders(requestBaseUrl) },
     }).then(() => undefined);
   }
   return requestWithBody<unknown>(baseUrl, path, "DELETE", undefined, {
@@ -789,9 +751,12 @@ export function subscribeDevdSerialEvents(
   },
 ): DevdSerialEventStream {
   const params = new URLSearchParams({ lease_id: leaseId });
-  const token = bridgeAuthToken(baseUrl);
+  const requestBaseUrl = normalizeBaseUrl(baseUrl);
+  const token = bridgeAuthToken(requestBaseUrl);
   if (token) params.set(APP_SESSION_QUERY_PARAM, token);
-  const eventSource = new EventSource(`${baseUrl}/api/v1/serial/events?${params.toString()}`);
+  const eventSource = new EventSource(
+    `${requestBaseUrl}/api/v1/serial/events?${params.toString()}`,
+  );
   const handleEvent = (event: Event) => {
     callbacks.onEvent(JSON.parse((event as MessageEvent<string>).data) as DevdSerialEvent);
   };
@@ -812,12 +777,13 @@ export function subscribeDevdDeviceEvents(
 ): DevdSerialEventStream {
   if (isMockBaseUrl(baseUrl)) return { close: () => undefined };
 
+  const requestBaseUrl = normalizeBaseUrl(baseUrl);
   const params = new URLSearchParams();
-  const token = bridgeAuthToken(baseUrl);
+  const token = bridgeAuthToken(requestBaseUrl);
   if (token) params.set(APP_SESSION_QUERY_PARAM, token);
   const query = params.toString();
   const eventSource = new EventSource(
-    `${baseUrl}/api/v1/devices/events${query ? `?${query}` : ""}`,
+    `${requestBaseUrl}/api/v1/devices/events${query ? `?${query}` : ""}`,
   );
   const handleEvent = (event: Event) => {
     callbacks.onEvent(JSON.parse((event as MessageEvent<string>).data) as DevdDeviceEvent);
@@ -914,7 +880,11 @@ export const getDevdDeviceDiagSnapshot = (baseUrl: string, deviceId: string, fre
     `/api/v1/devices/${encodeURIComponent(deviceId)}/diag-snapshot?package=mcu.runtime${fresh ? "&fresh=true" : ""}`,
     { bridgeAuth: true },
   );
-export const requestDevdBmsLowVoltagePrecharge = (baseUrl: string, deviceId: string) =>
+export const requestDevdBmsLowVoltagePrecharge = (
+  baseUrl: string,
+  deviceId: string,
+  leaseId: string,
+) =>
   requestWithBody<UvPrechargeActionResponse>(
     baseUrl,
     `/api/v1/devices/${encodeURIComponent(deviceId)}/recovery/bms-low-voltage-precharge/request`,
@@ -940,7 +910,9 @@ export const getDevdUvPrechargePolicy = async (
     { bridgeAuth: true },
   );
   const pkg = snapshot.packages?.["derived.power"];
-  return pkg?.payload?.policy ?? pkg?.policy ?? null;
+  return pkg && "ok" in pkg && pkg.ok === false
+    ? null
+    : (pkg?.payload?.policy ?? pkg?.policy ?? null);
 };
 
 export const getDirectUvPrechargePolicy = async (
@@ -951,7 +923,9 @@ export const getDirectUvPrechargePolicy = async (
     "/api/v1/diag-snapshot?package=derived.power",
   );
   const pkg = snapshot.packages?.["derived.power"];
-  return pkg?.payload?.policy ?? pkg?.policy ?? null;
+  return pkg && "ok" in pkg && pkg.ok === false
+    ? null
+    : (pkg?.payload?.policy ?? pkg?.policy ?? null);
 };
 
 export const releaseDevdTpsEnableInterlock = (baseUrl: string, deviceId: string, leaseId: string) =>
@@ -1141,7 +1115,8 @@ function isApiError(value: unknown): value is ApiErrorEnvelope["error"] {
   );
 }
 
-export const loadFirmwareCatalogFromUrl = (url: string) => requestJson<FirmwareCatalog>("", url);
+export const loadFirmwareCatalogFromUrl = (url: string, options?: RequestOptions) =>
+  requestJson<FirmwareCatalog>("", url, options);
 export const decodeDefmtFrame = (input: { elf_path: string; frame_hex: string }, baseUrl = "") =>
   requestWithBody<DefmtDecodeResult>(baseUrl, "/api/v1/defmt/decode", "POST", input, {
     bridgeAuth: true,
@@ -1159,10 +1134,22 @@ export const scanDevdDevices = (baseUrl = "") =>
     undefined,
     { bridgeAuth: true },
   );
-export const getDevdDeviceIdentity = (baseUrl: string, deviceId: string) =>
-  requestJson<Identity>(baseUrl, `/api/v1/devices/${encodeURIComponent(deviceId)}/identity`, {
-    bridgeAuth: true,
-  });
+export const getDevdDeviceIdentity = async (baseUrl: string, deviceId: string) => {
+  const identity = await requestJson<Identity>(
+    baseUrl,
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/identity`,
+    { bridgeAuth: true },
+  );
+  if (identity.device_id !== deviceId) {
+    throw new MainsAegisApiError({
+      code: "device_identity_mismatch",
+      message: `devd identity resolved to unexpected device ${identity.device_id}; expected ${deviceId}`,
+      retryable: false,
+      details: { actual: identity.device_id, expected: deviceId },
+    });
+  }
+  return identity;
+};
 export const getDevdDeviceSettings = (baseUrl: string, deviceId: string) =>
   requestJson<DeviceSettings>(baseUrl, `/api/v1/devices/${encodeURIComponent(deviceId)}/settings`, {
     bridgeAuth: true,

@@ -2960,9 +2960,28 @@ mod tests {
             rssi_dbm: None,
             mac: None,
         });
+        status.charge_control = crate::net_types::ChargeControlSnapshot {
+            mode: "manual",
+            manual_active: true,
+            takeover: true,
+            stop_inhibit: false,
+            last_stop_reason: "timer_expired",
+            remaining_minutes: Some(360),
+            requested_power_path: "auto",
+            bound_power_path: Some("usbc"),
+            binding_reason: Some("usb_pd_high_power"),
+            start_state: "ready",
+            start_block_reason: None,
+            loop_confirmation_required: false,
+            loop_override_active: false,
+            output_power_w10: Some(u32::MAX),
+            power_telemetry_fresh: true,
+        };
         render_status_json(&mut body, status);
         assert!(body.as_str().contains("\"mode\":\"backup\""));
         assert!(body.as_str().contains("\"config_generation\":7"));
+        assert!(body.as_str().contains("\"output_power_w10\":4294967295"));
+        assert!(body.len() < body.capacity());
         assert!(body
             .as_str()
             .contains("\"host\":{\"power_profile\":\"power_saver\"}"));
@@ -3013,6 +3032,7 @@ mod tests {
         let parsed =
             serde_json::from_str::<Value>(body.as_str()).expect("status JSON should be valid");
         assert_eq!(parsed["network"]["last_error"].as_str(), Some("link_lost"));
+        assert_eq!(parsed["network"]["config_generation"].as_u64(), Some(7));
     }
 
     #[test]

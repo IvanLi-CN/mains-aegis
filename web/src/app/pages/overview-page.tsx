@@ -27,12 +27,13 @@ export function overviewAttentionItems(
   alertsUnavailable = false,
 ): OverviewAttentionItem[] {
   const items: OverviewAttentionItem[] = [];
-  const alerts = snapshot?.alerts;
+  const alerts = alertsUnavailable ? undefined : snapshot?.alerts;
   const primary = alerts?.find((alert) => alert.severity === "critical") ?? alerts?.[0];
   if (alertsUnavailable) {
     items.push({
       key: "alerts:unavailable",
       title: "Alerts unavailable",
+      detail: "Current alerts could not be checked.",
       href: deviceSectionHref(record, "safety"),
       tone: "warning",
     });
@@ -147,16 +148,36 @@ function powerPathChargerNode(
   record: DeviceRecord,
   status: UpsStatus | null | undefined,
 ): PowerPathNode {
-  const chargeAllowed = status?.charger.allow_charge;
+  const charger = status?.charger;
+  const state = charger?.state;
+  const actual = charger?.ibat_ma;
+  const charging = (typeof actual === "number" && actual > 0) || state === "charging";
+  const warning = state === "warn" || state === "warning";
+  const fault = state === "fault" || state === "err";
+  const unknown =
+    !charger ||
+    !status ||
+    (state === "unknown" && !charging) ||
+    (charger.allow_charge !== true && charger.allow_charge !== false && !charging);
+  const chargeState = fault
+    ? "fault"
+    : unknown
+      ? "unknown"
+      : charging
+        ? "charging"
+        : charger?.allow_charge === true
+          ? "permitted"
+          : "idle";
   return {
     key: "charger",
     label: "Charger",
-    value: status?.charger.state ?? "—",
-    detail: chargeAllowed
-      ? `${formatCurrent(status?.charger.ichg_ma)} into pack`
-      : "charge path closed",
-    state: chargeAllowed ? "charging" : "blocked",
-    tone: chargeAllowed ? "ok" : "warning",
+    value: state ?? "—",
+    detail:
+      typeof actual === "number"
+        ? `${formatCurrent(actual)} pack current`
+        : "Pack current unavailable",
+    state: chargeState,
+    tone: fault ? "critical" : warning ? "warning" : charging ? "ok" : "neutral",
     href: deviceSectionHref(record, "power"),
   };
 }
@@ -404,7 +425,11 @@ export function DeviceOverviewPage({
   record: DeviceRecord;
   alerts?: ActiveAlertsViewState;
 }) {
-  const attention = overviewAttentionItems(record, alerts?.snapshot ?? null);
+  const attention = overviewAttentionItems(
+    record,
+    alerts?.snapshot ?? null,
+    Boolean(alerts?.error),
+  );
   const groups = overviewReadoutGroups(record, alerts);
   const path = overviewPowerPath(record);
   const hardwareCapability = resolveUpsHardwareCapability(record);

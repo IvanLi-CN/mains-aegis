@@ -1,8 +1,7 @@
-# UI 数据呈现对账
+| `battery.{no_battery,discharge_ready,recovery_pending,issue_detail}` || `network.{dns,is_static,last_error}`：屏幕 `WIFI DETAIL` 呈现，Web Device 页不呈现；错误也可由 `connectionState` 与 `error.message` 表达。 || 告警静音动作：Web 通过设备 HTTP、devd 设备级 HTTP 或 Web Serial 发起，屏幕 Alerts 详情也可静音；Web 请求携带 `instance_id`。 || `host.power_profile`：Web Overview 事实行呈现 `host <profile>`；前面板 snapshot 有字段，但屏幕没有渲染点。 |# UI 数据呈现对账
 
 本文对账同一台 UPS 的两套人机界面：Web App（浏览器）与硬件自带屏幕（前面板，`320x172`）。目标是回答三个问题——某个数据是否存在、在哪个界面哪一处呈现、为什么另一处不呈现。
 
-对账依据是当前代码，不是设计意图：Web 侧为 `web/src/app/App.tsx`、`web/src/app/firmware-page.tsx`、`web/src/api/types.ts`；设备侧契约与渲染为 `firmware/src/net_contract.rs`、`firmware/src/net_types.rs`、`firmware/src/front_panel_scene.rs`、`firmware/src/front_panel.rs`。字段"是否呈现"以实际渲染点检索为准，字段存在但无渲染点即记为"契约有、界面无"。
 对账依据是当前代码，不是设计意图：Web 侧为 `web/src/app/App.tsx`、`web/src/app/firmware-page.tsx`、`web/src/api/types.ts`；设备侧契约与渲染为 `firmware/src/net_contract.rs`、`firmware/src/net_types.rs`、`firmware/src/front_panel_scene.rs`、`firmware/src/front_panel.rs`。字段“是否呈现”以实际渲染点检索为准，字段存在但无渲染点即记为“契约有、界面无”。
 
 界面设计本身见 [Web 管理界面规划](web-management-ui.md) 与 [前面板 UI 文档](../firmware/ui/README.md)；本文只负责数据归属与显隐，不重复布局与视觉规则。
@@ -14,15 +13,15 @@
 | 界面 | 数据入口 | 说明 |
 | --- | --- | --- |
 | Web · 设备 HTTP | `GET /api/v1/identity`、`/network`、`/status`（含 SSE）、`/settings`、`/charge-control`、`/alerts`、`/diag-snapshot` | 设备端状态与配置；逐节温度、REMCAP/FCC 和能量在状态快照内 |
-| Web · devd | `/api/v1/serial/session`、`/api/v1/serial/events`，以及 `/api/v1/devices/{device}/…` | USB 会话提供状态、设置和日志；设备级路由提供告警与按 package 请求的诊断。诊断不是周期状态源 |
-| Web · Web Serial | USB CDC JSONL 的 `hello`、`get_status`、`get_settings`、`get_charge_control`、`get_alerts` 和推送帧 | 浏览器直连的身份、状态、设置与告警；依设备能力读取，不假定具备 devd 诊断路由 |
+| Web · devd device HTTP | `/api/v1/devices/{device}/identity`、`/network`、`/status`、`/settings`、`/charge-control`、`/alerts`、`/diag-snapshot` 等设备级代理路由；`/api/v1/serial/session` 与 `/events` 管理 USB lease 与 trace | 设备状态与配置由 USB bridge 或设备本体 HTTP 提供；诊断按 package 请求，不是周期状态源 |
+| Web · Web Serial | USB CDC JSONL request/response frame（`get_identity`、`get_status`、`get_settings`、`get_charge_control`、`get_alerts`）及推送帧 | 浏览器直接连接 USB CDC，不经 HTTP；不假定具备 devd 设备级诊断路由 |
 | 硬件屏幕 | 固件内部 `SelfCheckUiSnapshot`、`DashboardLiveData`、`DashboardDetailSnapshot` | 不经过 HTTP。风扇、板温等仅由屏幕使用；逐节温度和 REMCAP/FCC 与 Web 的状态快照共享 |
 
 由此产生三类事实：仅屏幕可见、仅 Web 可见、两边都不可见。第 5 节汇总。
 
 ## 2. 领域与字段清单
 
-来源缩写：`ST`=`/api/v1/status`，`ID`=`/api/v1/identity`，`NW`=`/api/v1/network`，`SET`=`/api/v1/settings`，`CC`=`/api/v1/charge-control`，`AL`=`/api/v1/alerts`，`DIAG`=`/api/v1/diag-snapshot`（显式 package），`REG`=Web 本地 `DeviceRegistry` 状态，`SCR`=仅固件内部（屏幕可用、HTTP 不可用）。
+来源缩写：`ST`=`/api/v1/status`，`ID`=`/api/v1/identity`，`NW`=`/api/v1/network`，`SET`=`/api/v1/settings`，`CC`=`/api/v1/charge-control`，`AL`=`/api/v1/alerts`，`DIAG`=`/api/v1/diag-snapshot`（显式 package），这些相对路径在设备 HTTP 直连与 devd 设备级 HTTP 代理下分别访问；Web Serial 使用对应 CDC request/response 而非 HTTP；`REG`=Web 本地 `DeviceRegistry` 状态，`SCR`=仅固件内部（屏幕可用、HTTP 不可用）。
 
 每个条目是一级域加来源标注，其下缩进行是该域的二级字段。
 
@@ -57,22 +56,21 @@
   charge_control.power_telemetry_fresh
 
 充电详情 [CC]
-  summary.remaining_minutes, summary.loop_override_active
   summary.{mode,manual_active,takeover,stop_inhibit,last_stop_reason,remaining_minutes,loop_override_active}
-  readiness.{state,action,planned_path,block,loop_override}
+  readiness.{state,action,planned_path.{requested,bound,binding_reason},block.{code,message},loop_override.{required,active,allowed_guards}}
   telemetry.*, evidence[]
 
 电池与 BMS [ST]
   battery.state, battery.pack_mv, battery.current_ma, battery.soc_pct
-  battery.cell_temp_c[4]
-  battery.remaining_capacity_mah, battery.full_charge_capacity_mah
+  battery.cell_temp_c[4]（元素可为 null）
+  battery.remaining_capacity_mah?, battery.full_charge_capacity_mah?（均可为 null）
   battery.energy_mwh, battery.full_capacity_mwh
-  battery.cell_mv[4], battery.cell_delta_mv, battery.balance_enabled
-  battery.balance_cfg_match, battery.balance_active, battery.balance_mask
-  battery.balance_cell, battery.balance_min_start_delta_mv, battery.no_battery
+  battery.cell_mv[4]（元素可为 null）, battery.cell_delta_mv?, battery.balance_enabled?
+  battery.balance_cfg_match?, battery.balance_active?, battery.balance_mask?
+  battery.balance_cell?, battery.balance_min_start_delta_mv?, battery.no_battery
   battery.discharge_ready, battery.issue_detail, battery.recovery_pending
-  battery.last_result, battery.charge_fet_on, battery.discharge_fet_on
-  battery.precharge_fet_on
+  battery.last_result, battery.charge_fet_on?, battery.discharge_fet_on?
+  battery.precharge_fet_on?（以上 FET 状态可为 null）
 
 热 [ST]
   thermal.tmp_a_state, thermal.tmp_a_c, thermal.tmp_b_state, thermal.tmp_b_c
@@ -96,8 +94,8 @@
   manual_charge.{target,speed,timer_h,power_path}
   charge_capabilities.*, advanced_power.*, advanced_power_capabilities.*
 
-主机协同 [ST，Web 契约未解析]
-  host.power_profile
+主机协同 [ST]
+  host.power_profile?（可为 null；Overview 的主机协同摘要展示非空值）
 
 启动可靠性 [ST，Web 契约未解析]
   boot.reset_cause, boot.phase, boot.abnormal_boots, boot.safe_mode
@@ -113,7 +111,7 @@
   serial.connected, serial.protocol, serial.leaseId, serial.logs, serial.trace
 
 深度诊断 [DIAG]
-  mcu.runtime（TPS_EN 联锁）
+  packages["mcu.runtime"].payload.tps_enable_interlock（TPS_EN 联锁）
   derived.power（policy / charger / bms / usbpd）
   bq40.manufacturing（Safety / PF / Operation raw）, bq40.core
   tps55288.*, bq25792.regs, ina3221.regs, tmp112.*, fusb302.regs, front_panel.io
@@ -125,6 +123,7 @@
   fc, fd, pf, rca_alarm, xchg, xdsg, charge_ready
   out_a_temp_c, out_b_temp_c
   wifi.mac, 自检模块状态矩阵
+  BeeperPrefs.{action_volume,system_volume}；`selected_target` 是当前编辑目标状态
 ```
 
 ## 3. Web App 呈现矩阵
@@ -150,7 +149,7 @@
 | 活动 transport | 卡片脚注的渠道词（`WiFi` / `devd` / `USB`） |
 | `lastUpdated` | 卡片脚注新鲜度（`updated …`）；离线卡片显示 `last seen …` 以保留 stale 时间 |
 | 底部操作 | `Details` 按钮，与 alias 链接目标一致 |
-| `hardware_capabilities`、OUT A/B 通道明细、charger、pack voltage、raw payload | 不在 Fleet 呈现（各自详情页或 API 调试页） |
+| `hardware_capabilities`、OUT A/B 通道明细、charger、pack voltage | 不在 Fleet 呈现（各自详情页）；API 页 JSON 视图只展示 identity/network/settings/status/error 与 serial connected/protocol，不是任意原始 HTTP payload 或全量 CDC trace。 |
 
 ### 3.2 Connect（`/connect`）
 
@@ -179,12 +178,12 @@
 | `input.source`、`input.input_vbus_mv`、`input.input_ibus_ma` | 结论行事实尾、功率路径 Mains input 节点（值 + 电压/电流 + `present` / `absent`） |
 | `output.active`、`output.out_a/out_b.{vbus_mv,iout_ma}` | 结论行事实尾（`Both outputs live` / `One output live` / `Output off`）、功率路径 Load outputs 节点（状态词 + 合计输出功率） |
 | `battery.soc_pct`、`battery.pack_mv`、`battery.current_ma` | 结论行事实尾（`<n>% battery`）、功率路径 Battery 节点（SOC + 电压/电流 + 状态词）、Battery 组 State of charge / Pack / Current 行 |
-| `battery.discharge_ready`、`no_battery` | 功率路径 Battery 节点状态词、Battery 组 Backup 行（`Ready` / `Low` / `Not ready` / `No pack`） |
+| `battery.discharge_ready`、`battery.no_battery` | 功率路径 Battery 节点状态词、Battery 组 Backup 行（`Ready` / `Low` / `Not ready` / `No pack`） |
 | `battery.issue_detail` | `Needs attention` 行（`batteryIssueGuidance` 文案） |
 | 告警计数、严重级、`sound_state`；最高严重级告警标题 | Alerts 组 Active / Critical / Warning / Sound 行；最高严重级告警进入 `Needs attention` 首行，并在结论行事实尾点名 |
 | `thermal.{tmp_a_c,tmp_a_state,tmp_b_c,tmp_b_state}` | Thermal 组 TMP A / TMP B / Peak 行 |
 | `connectionState`、`streamState`、`lastUpdated` | 结论行事实尾（`Live` / `Polling fallback` 等 + `updated …`） |
-| `charge_control.{mode,manual_active,takeover,stop_inhibit}`、`summary.remaining_minutes` | 事实行会话段 |
+| `charge_control.{mode,manual_active,takeover,stop_inhibit}`、`ChargeControlDetail.summary.remaining_minutes` | 事实行会话段 |
 | `hardware_capabilities`、`firmware.package_version` | 事实行 |
 | `pressure_state`、`pressure_score_pct`、`pressure_reason`、`tps_total_iout_ma`、`tps_limit_threshold_ma` | 不在 Overview（Power 页） |
 | `charger.{state,allow_charge,ichg_ma,ibat_ma,limit_*}` | 不在 Overview（Power 页） |
@@ -227,7 +226,7 @@
 | `charger.ichg_ma` | `Charger` 阶段读数 + `Charger` 簇刻度条的 `actual` |
 | `charger.{state,detail_status,allow_charge,policy_target_ichg_ma,limit_active,limit_reason,limit_threshold_ma,ibat_ma}` | `Charger` 阶段状态词与 `limit <…>` 副读数；`Charger` 簇头（`state · detail`）、刻度条（`policy` / `actual`）、门控链（`allow charge` / `limit`）、caption（`limit threshold` / `limit reason` / `IBAT`）；第二条连接列呈现 `IBAT` |
 | `charge_control.last_stop_reason` | `Charger` 门控链末节 `stop cause` |
-| `summary.{mode,manual_active,takeover,stop_inhibit,last_stop_reason,remaining_minutes,loop_override_active}` | `Control` 簇头（模式徽标；`takeover` / `stop held` 仅在为真时出现）、按钮文案、状态机节点与 tooltip（`remaining` 仅在存在会话时出现）；`last_stop_reason` 在 `Charger` 门控链的 `stop cause` |
+| `ChargeControlDetail.summary.{mode,manual_active,takeover,stop_inhibit,last_stop_reason,remaining_minutes,loop_override_active}` | `Control` 簇头（模式徽标；`takeover` / `stop held` 仅在为真时出现）、按钮文案、状态机节点与 tooltip（`remaining` 仅在存在会话时出现）；`last_stop_reason` 在 `Charger` 门控链的 `stop cause` |
 | `readiness.{state,action,block.message,planned_path.requested,planned_path.bound,loop_override.required,loop_override.active}` | `Control` 簇：状态机节点（状态徽标 + 可用转移）与悬停 tooltip 分解（`state` / `next action` / `loop guard`）、阻断说明句、簇头 `requested → bound` 关系（两者相同时只显示一条路径）；`loop guard` 由 `loop_override.required` / `.active` 优先驱动，其次回退到 `state` 与 `planned_path` |
 | `telemetry.{input_source,target_voltage_mv,input_limit_summary,output_limit_summary,vindpm_mv,iindpm_ma}` | `Control` 簇头 `current <…>`；配置折叠触发器（当前生效限值：`pressure_state=limited` 时 `input_limit_summary`，否则 `output_limit_summary`）；展开后为按域分组的配置栅格（`Voltage`: target / VINDPM；`Input`: limit / IINDPM；`Output`: limit）；同一批读数也在手动充电弹窗内呈现 |
 | `telemetry.power_telemetry_fresh`（缺省回退 `status.charge_control.power_telemetry_fresh`） | `Charger` 簇头的 `fresh` / `stale` 徽标 |
@@ -237,7 +236,7 @@
 | `out_a/out_b.{vbus_mv,iout_ma,state,enabled}` | `Discharging` 流图的两条分支（读数 + 电流 + 状态词）；`enabled` 由状态词体现 |
 | `charge_capabilities.*` | 手动充电弹窗内折叠的 "Charge capabilities and rules" |
 | 模式（`chargeModeLabel`） | `Control` 簇头：模式徽标（`.charge-control-status` 容器，Storybook 断言依赖） |
-| 当前态摘要（`chargeControlSummaryText`） | 本页不重复呈现：其内容（绑定路径、目标电流、就绪）已由簇头路由、就绪链与 `Charger` 刻度条分别给出；该组合句仅出现在手动充电弹窗与告警文案中 |
+| 当前态摘要（`chargeControlSummaryText`） | 本页不重复呈现：其绑定路径、目标电流与就绪信息已由本页其它字段给出；该组合句用于弹窗确认文案与告警文案 |
 
 **本页不呈现的字段及理由**
 
@@ -258,27 +257,27 @@
 
 ### 3.5 Battery（`/devices/:id/battery`）
 
-`battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah,full_charge_capacity_mah,energy_mwh,full_capacity_mwh,cell_mv[],cell_temp_c[],cell_delta_mv,balance_enabled,balance_cfg_match,balance_active,balance_mask,balance_cell,balance_min_start_delta_mv,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}`、`charge_fet_on/discharge_fet_on/precharge_fet_on` 均呈现；逐节温度在电芯行内以带温度计图标的 `℃` 列显示，按 `≥45 ℃` 警告、`≥55 ℃` 严重着色，容量与能量以 `remaining / full` 呈现（`mAh` 与 `mWh`）。`cell_temp_c[4]` 由电芯间 NTC 推算：`C1=TS2`、`C2=(TS2+TS3)/2`、`C3=(TS3+TS4)/2`、`C4=TS4`；`TS1` 是板侧温度点，不参与电芯温度。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页。
+`battery.{state,soc_pct,pack_mv,current_ma,remaining_capacity_mah?,full_charge_capacity_mah?,energy_mwh?,full_capacity_mwh?,cell_mv[],cell_temp_c[],cell_delta_mv?,balance_enabled?,balance_cfg_match?,balance_active?,balance_mask?,balance_cell?,balance_min_start_delta_mv?,no_battery,discharge_ready,recovery_pending,last_result,issue_detail}` 与 `charge_fet_on?` / `discharge_fet_on?` / `precharge_fet_on?` 均可呈现；这些可选数值与布尔字段可为 `null`，电芯数组元素也可为 `null`，界面按有效值显示而不把缺测当零。逐节温度在 Battery 电芯行内以带温度计图标的 `℃` 列显示，按 `≥45 ℃` 警告、`≥55 ℃` 严重着色；容量与能量以 `remaining / full` 呈现（`mAh` 与 `mWh`）。`cell_temp_c[4]` 由电芯间 NTC 推算：`C1=TS2`、`C2=(TS2+TS3)/2`、`C3=(TS3+TS4)/2`、`C4=TS4`；`TS1` 是板侧温度点，不参与电芯温度。Battery 与 Safety 的 Thermal 面板都呈现电池逐节温度，Safety 里是附加细行。另含 UV precharge 策略区（`UvPrechargePolicy`）。`host.power_profile`、`boot.*`、风扇与板温不在此页；
 
 ### 3.6 Safety（`/devices/:id/safety`）
 
 安全、保护与温度同页；`/alerts` 旧链接解析到本页。
 
-- **`Alerts` 面板**：呈现告警 ID 对应的名称、`severity`、`sound_state` 与 `summary`。静音使用读到告警的连接，HTTP 请求为 `POST /api/v1/alerts/{alert_id}/mute` 或 devd 的 `POST /api/v1/devices/{device}/alerts/{alert_id}/mute`，body 为 `{"instance_id": <当前告警实例>}`。2 秒轮询刷新；缺失的快照不表示零告警。
+- **`Alerts` 面板**：呈现告警 ID 对应的名称、`severity`、`instance_id`、`sound_state` 与 `summary`。静音使用读到告警的当前连接，设备 HTTP 请求为 `POST /api/v1/alerts/{alert_id}/mute`，devd 设备级 HTTP 请求为 `POST /api/v1/devices/{device}/alerts/{alert_id}/mute`，两者 body 均为 `{"instance_id": <当前告警实例>}`；Web Serial 发送 `mute_alert` CDC 请求，payload 同样包含 `alert_id` 和 `instance_id`。静音动作发出前会验证连接/运行时身份仍匹配，切换中的旧目标以 stale operation 拒绝；成功或失败后重读告警快照。2 秒轮询刷新；缺失的快照不表示零告警。
 - **`Protection` 面板**：顶部是保护判定（`Clear` / `Blocked` / `Recovering` / `No pack` / `No data`，由充电与放电通路的放行结果、`battery.issue_detail` 与 `recovery_pending` 推出）；其下三行路径，每行是「标签 + 状态链 + 右对齐放行徽标」：`Charge`（`charger.state` → `charge_fet_on` → `allowed` / `blocked`）、`Discharge`（`discharge_fet_on` → `output.gate_reason` → `allowed` / `blocked`）、`Precharge`（`precharge_fet_on` → `idle` / `active`）。电池包存在性（`no_battery`）与 `discharge_ready` 参与判定和放行结果，阻断原因写在判定说明句里。
 - **`Thermal` 面板**：TMP A / TMP B 读数与状态（`thermal.tmp_a_c/tmp_a_state/tmp_b_c/tmp_b_state`），整体状态徽章与最高温；逐节温度（`battery.cell_temp_c[]`，`≥45 ℃` 警告、`≥55 ℃` 严重）是**附加信息**，以底部细行呈现。
 - **`TPS enable interlock` 面板**：顶部为联锁判定（`Released` / `Inhibited` / `Unavailable`）与来源说明（`mcu_i2c_retry_exhausted` / `external_or_unknown` / `released`）；其下状态链 `THERM_KILL_N → MCU drive → TPS_EN`；断言/释放时刻以设备运行时间呈现（`s` / `min s`）；存在失败通道时追加 `Last TPS failure` 行。释放必须有当前设备的有效 devd USB 租约，且提交前实时读回的 MCU 保持与用户确认的一致。
 
 | 数据 | 位置 |
 | --- | --- |
-| `alerts[].{alert_id,severity,sound_state,summary}` | `Alerts` 面板 |
+| `alerts[].{alert_id,instance_id,severity,sound_state,summary}` | `Alerts` 面板 |
 | `output.gate_reason` | `Protection` 面板 `Discharge` 链的「Output gate」节 |
 | `charger.state` | `Protection` 面板 `Charge` 链的「Charger」节 |
-| `battery.{charge_fet_on,discharge_fet_on,precharge_fet_on}` | 三条链的 FET 节 |
+| `battery.{charge_fet_on?,discharge_fet_on?,precharge_fet_on?}`（值可为 null） | 三条链的 FET 节，有有效值时呈现 |
 | `battery.{no_battery,discharge_ready,recovery_pending,issue_detail}` | 保护判定与链末放行结果 |
 | `thermal.{tmp_a_state,tmp_a_c,tmp_b_state,tmp_b_c}` | `Thermal` 面板读数与状态、整体徽章、最高温 |
 | `battery.cell_temp_c[]` | `Thermal` 面板底部逐节温度行（附加信息） |
-| `mcu.runtime` 联锁字段 | `TPS enable interlock` 面板 |
+| `packages["mcu.runtime"].payload.tps_enable_interlock.{therm_kill_n_low,mcu_drive_low,tps_en_effective_inhibit,source,asserted_at_ms,last_release_at_ms,failure_channel,failure_stage,failure_code}` | `TPS enable interlock` 面板 |
 
 ### 3.7 Device（`/devices/:id/device`）
 
@@ -295,24 +294,17 @@
 
 页面使用 `PageLayout` 的 `form` 宽度（≤880px）并水平居中（面包屑、标题与卡片同一列），由两张卡片组成：
 
-- **`WiFi provisioning`**：`wifi.ssid`（回填当前 SSID，可编辑）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
+- **`WiFi provisioning`**：设置快照中的 `wifi.ssid`（回填当前 SSID，可编辑）与 PSK 写入/清除的双列表单，附写入说明与校验提示。
 - **`Advanced Power`**：`advanced_power.*` 5 个字段的双列栅格编辑与重置，`advanced_power_capabilities.*` 作为默认/范围/步进提示，`19V profile` 说明当前额定输出。
 
 充电控制位于 Power 页；USB 调试台位于 API 页；`log_level` 无界面控件（`setSerialLogLevel` 存在于 registry，无调用点）。
 
 ### 3.9 Firmware（`/devices/:id/firmware`）
 
-页面由 **运行固件状态条** 与 **可用构建列表** 组成：
-
-- **运行固件状态条**：`package_version` 为大号读数，`build_profile` 徽标，`build_id` / `git_sha` 为等宽说明行；`In catalog` / `Not in catalog` 徽标表示当前构建是否能在 catalog 中匹配到；右侧为 catalog 摘要（artifact 数、Web Serial 就绪数）与 GitHub release catalog 不可用时的警告。
-- **版本选择抽屉**：`Available builds` 抽屉（桌面端右侧 560px、移动端底部弹出）；每个 artifact 是 `version` 大号读数 + `profile` 徽标 + 来源徽标（Bundled / GitHub Release / Bundled override）+ `Web Serial ready/unavailable` 徽标 + `Select`，`Current` 徽标标记与运行构建匹配的 artifact，选中项高亮。
-- **烧录区**：Flash 工作流内联在页面内（`Choose build` 打开版本抽屉；选中后抽屉关闭并滚动到烧录区）。桌面端两栏：左栏为当前信息（`Firmware information` + `Hardware information`）；右栏为烧录操作面板（进度条与 stage / task / written / total / path / outcome、确认勾选 + `Start flash`）与 `Stage log`（撑满右栏高度）；≤900px 单栏堆叠。
 固件页呈现设备固件摘要、catalog 来源与 artifact、可用烧录 transport、校验/确认、进度和结果；Web Serial 与 devd 依据各自适用条件烧录，详见 [web-management-ui.md 固件烧录](web-management-ui.md)。
 
-### 3.10 API 与 USB Console（`/devices/:id/api`）
 ### 3.10 API & Console（`/devices/:id/api`）
 
-`identity`、`network`、`settings`、`status`、`error`、`serial.{connected,protocol}` 原样 JSON、endpoint 清单、USB trace/log 过滤视图。这是唯一能看到原始 `status` 全文的页面。
 API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power dry-run、错误 envelope、structured log 与 USB Console。完整字段与操作约束见 [web-management-ui.md 接口调试](web-management-ui.md)。
 
 ## 4. 硬件屏幕呈现矩阵
@@ -327,20 +319,19 @@ API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power 
 | `BATTERY` 卡 | `battery.soc_pct`、`therm_a_c/therm_b_c` 最大值、状态词（`FAULT/RECOV/NOBAT/ALARM/LIMIT/DSG/CHG/READY`） |
 | `CHARGE` 卡 | 充电电流（`bq25792_ibat_ma` 优先，回退 `ichg_ma`）、`Tmax`、token（`CHG/WAIT/FULL/WARM/TEMP/LOAD/LOCK/NOAC`）、使能位 |
 | `DISCHG` 卡 | `battery.current_ma` 取绝对值作为放电电流、温度、电源侧 accent |
-| `ALERTS` 列表/详情 | 运行态 `alerts[].{severity,sound_state,summary}`；静音动作回传固件；页头指示点 |
+| `ALERTS` 列表/详情 | 运行态 `alerts[].{alert_id,instance_id,severity,sound_state,summary}`；`MuteAlert` / 静音动作回传固件；页头指示点 |
 | `CELL DETAIL`（`Battery` 卡） | `pack_mv`、`soc_pct`、`balance_enabled/active/mask/cell/min_start_delta_mv` 派生的 `BAL STATE`、`cell_mv[4]`、`cell_temp_c[4]` |
 | `BMS DETAIL`（`CELL DETAIL` 下钻） | `remcap_mah`、`fcc_mah`、`learn_qen/vok/rest` 徽标、`balance_cfg_match` 徽标、`charge_ready`、`xchg`、`charge_fet_on`、`discharge_ready`、`xdsg`、`discharge_fet_on`、`fc`、`pf`、`fd`、`rca_alarm`、`reason_label` |
 | `BATTERY FLOW`（`DISCHG` 卡） | `pack_mv`、`current_ma`、`battery_energy_mwh`、`battery_full_capacity_mwh`、`soc_pct`、`CHG/DSG/PCHG` gate、`battery.state` |
 | `OUTPUT DETAIL`（主 KPI） | 输出母线电压、`POUT`、`OUT-A/OUT-B` 电流、`out_*_temp_c`（缺省回退对应 TMP）、`STATE`（`RUN/OFF/HOLD/RECOVER`）、`FAULT` 行 |
 | `CHARGER DETAIL`（`CHARGE` 卡） | `IN W`、`CHARGE W`、会话 `ACTIVE`、`STATE`、`IBAT`、`INPUT PRESENT/ABSENT`、`VPACK`、BMS `READY/WARN/FAULT`、充电状态 token |
-| `MANUAL`（`CHARGER DETAIL` 下钻） | `manual_charge.{target,speed,timer_h}`、`mode`（`AUTO/AUTO CHG/MANUAL/TAKEOVER/STOPPED`）、`remaining_minutes` 派生的 footer notice、`START/STOP` |
+| `MANUAL`（`CHARGER DETAIL` 下钻） | `manual_charge.{target,speed,timer_h,power_path}`、`mode`（`AUTO/AUTO CHG/MANUAL/TAKEOVER/STOPPED`）、`remaining_minutes` 派生的 footer notice、`START/STOP` |
 | `THERMAL DETAIL`（次级面板） | `HOTSPOT`（`tmp_a/tmp_b` 最大值）、`FAN`（`fan_rpm`/`fan_pwm_pct`/`fan_status`）、`TMP-A`、`TMP-B`、`BOARD`（`board_temp_c`）、`BAT`（`battery_temp_c`）、`FAN CTRL`、`RPM` |
 | `WIFI DETAIL`（顶栏图标） | `network.{ipv4,gateway,dns,is_static}`、`state`、`rssi_dbm`、`last_error`、`wifi.mac` |
-| `MENU` / `AUDIO` | `BeeperPrefs.{action_volume,system_volume}`（1..6 级，`0`=OFF） |
+| `MENU` / `AUDIO` | `BeeperPrefs.{action_volume,system_volume}`（音量等级 0..6，`0`=OFF）；可分别调整按键音与系统提示音 |
 | `SELF CHECK` | 自检模块矩阵：`gc9307`、`tca6408a`、`fusb302`、`ina3221`、`bq25792`、`bq40z50`、`tps_a`、`tps_b`、`tmp_a`、`tmp_b` 的通讯与端口状态、`requested/active outputs` 一致性 |
 | `RECOVERY SAFE MODE` | `boot.reset_cause`、`boot.abnormal_boots`、`BOOT LOOP BLOCKED` |
 
-屏幕未呈现但模型已具备：`host_power_profile`（`DashboardLiveData` 字段存在，无渲染点，规格要求的 `SAVER/BAL/PERF` 与 `POL --` 标签目前缺失）、`assist_power_stage`、`assist_target_vout_mv`、`backup_reason`、`input_pressure_*`、`vin_baseline_mv`、`vin_drop_mv`、`input_gate_*`、`charger.limit_active/limit_reason/limit_detail/limit_threshold_ma`、`device_id`、`hostname`、`wifi.ssid`。
 屏幕未呈现但模型已具备：`assist_power_stage`、`assist_target_vout_mv`、`backup_reason`、`input_pressure_*`、`vin_baseline_mv`、`vin_drop_mv`、`input_gate_*`、`charger.limit_active/limit_reason/limit_detail/limit_threshold_ma`、`device_id`、`hostname`、`wifi.ssid`、`network.config_generation`。
 
 ## 5. 跨界面差异
@@ -352,16 +343,18 @@ API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power 
 - `learn_qen/vok/rest`、`fc`、`fd`、`pf`、`xchg`、`xdsg`、`charge_ready`：只在诊断 package 的原始位域里，无直接布尔字段。
 - `out_a_temp_c`、`out_b_temp_c`。
 - `wifi.mac`：`WifiSnapshot` 有值，`net_contract.rs` 的网络序列化不含 `mac`。
+- `BeeperPrefs.{action_volume,system_volume}`：前面板 `MENU / AUDIO` 可分别调整按键音与系统提示音；Web 没有这些音量级别的字段或控件。Web 只显示告警的 `sound_state`，并提供告警静音动作；`selected_target` 仅表示前面板当前编辑目标。
 - 自检模块状态矩阵与 `requested/active outputs` 一致性判定。
 
 ### 5.2 仅 Web 可见
 
 - 身份与固件元数据：`short_id`、`hostname_fqdn`、`api_version`、`capabilities.*`、`firmware.git_sha/build_id/src_hash/features`。
-- `network.dns`、`is_static`。
-- `host.power_profile`：Web Overview 页脚呈现，屏幕有字段但无渲染点。
+- `network.{dns,is_static,last_error}`：屏幕 `WIFI DETAIL` 呈现，Web Device 页不呈现；网络连接失败还可通过 `connectionState` 与 `error.message` 表达。
+- `host.power_profile`：Web Overview 事实行呈现 `host <profile>`；前面板 snapshot 有字段，但硬件屏幕无渲染点。
 - 配置写入面：WiFi SSID/PSK、`advanced_power.*`、`manual_charge` 持久化。
-- 充电控制动作：preview、`START/STOP`、环路确认。
-- 告警静音、TPS_EN 联锁释放、UV precharge 请求。
+- 充电控制动作：preview 与环路确认仅 Web；`START/STOP` 可由 Web Power 页弹窗与屏幕 `MANUAL` 页面发起。
+- 告警静音动作：Web 通过设备 HTTP、devd 设备级 HTTP 或 Web Serial 发起，屏幕 Alerts 详情也可静音；Web 请求携带 `instance_id`。
+- TPS_EN 联锁释放、UV precharge 请求。
 - 固件烧录与 artifact catalog。
 - 结构化日志与 CDC trace。
 
@@ -376,7 +369,6 @@ API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power 
 
 ## 6. 不呈现的原因分类
 
-评审"为什么不显示"时按以下类别判断，避免把有意隐藏当成遗漏。
 评审“为什么不显示”时按以下类别判断，避免把有意隐藏当成遗漏。
 
 | 类别 | 含义 | 例子 |
@@ -389,12 +381,12 @@ API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power 
 | 一次性/事件性 | 非当前态，不进总览 | `battery.last_result` 在 Battery 的 Readiness 块显示；`battery.recovery_pending` 是同一块内的状态标签 |
 | 空间约束 | 屏幕或移动端像素不足 | `cell_mv[4]` 与逐节温度在 Web Overview 不出现；移动端只留 6 项 |
 | 契约缺失 | 固件未暴露字段 | 风扇、板温、MAC |
+| Web 不呈现 | 契约字段在 Web Device 页无渲染点 | `Web Device 页不呈现 `network.{dns,is_static,last_error}`，屏幕 `WIFI DETAIL` 呈现 |
 | 敏感 | 不回显 | WiFi PSK（提交后清空，trace 脱敏） |
 
 ## 7. 待补齐项
 
 - `assist_target_vout_mv`、`boot.*`、`front_panel.*` 不在 Web 的状态呈现模型内。
-- 屏幕 BACKUP 页补 `POL --` / `SAVER / BAL / PERF` 标签，使规格与实现一致。
 - 若要让屏幕呈现 `host.power_profile`，应先补齐 `SAVER/BAL/PERF` 与 `POL --` 标签的绘制。
 - 若要在 Web 展示风扇与板温，需要先扩展 `status` 契约（当前仅屏幕可见）。
 - REMCAP/FCC 与逐节温度都来自状态快照；不进 Overview 是信息层级取舍，不需要额外请求 `bq40.core`。逐节温度还在 Safety 中作为附加信息呈现。
@@ -404,6 +396,5 @@ API & Console 提供 endpoint 验证、响应/SSE、USB CDC 状态、host power 
 
 - 新增或调整一个字段的可见性时，同时更新第 3 节（Web）与第 4 节（屏幕），两者缺一即视为对账不完整。
 - 新增 HTTP 字段先判定它是否也应该出现在屏幕上，反之亦然；只在一端出现的字段必须落入第 5 节的对应小节。
-- 决定"不显示"时按第 6 节给出类别，不写"暂时不用"这类无法复核的理由。
 - 决定“不显示”时按第 6 节给出类别，不写“暂时不用”这类无法复核的理由。
 - 字段名以代码为准，不使用界面缩写替代；界面词形差异（如 `assist` 对应屏幕 `ASSIST`）在第 4 节说明。

@@ -31,7 +31,7 @@ import { navigate } from "../shared/route";
 import type { UiFeedback, UpsHardwareCapability } from "../shared/types";
 
 type SettingsBusy = "wifi-save" | "wifi-clear" | "advanced-power" | "advanced-power-reset" | null;
-type WifiOutcome = "connected" | "disabled" | "saved" | "cleared" | null;
+type WifiOutcome = "connected" | "disabled" | "saved" | "accepted" | "cleared" | null;
 
 type SettingsPageModel = {
   ssid: string;
@@ -61,21 +61,43 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
   const { sendWifiConfig, clearWifiConfig, setAdvancedPower, resetAdvancedPower } =
     useDeviceRegistry();
   const settings = record.settings;
+  const hardwareCapability = resolveUpsHardwareCapability(record);
+  const ratedVoutMv =
+    record.identity?.hardware_capabilities?.rated_vout_mv ??
+    settings?.advanced_power_capabilities?.rated_vout_mv ??
+    hardwareCapability.ratedVoutMv ??
+    12_000;
+  const powerDraftScope = [
+    record.target.deviceId,
+    record.identity?.device_id ?? "",
+    hardwareCapability.outputProfile ?? "",
+    ratedVoutMv,
+  ].join(":");
   const [ssid, setSsid] = useState(settings?.wifi.ssid ?? "");
   const [psk, setPsk] = useState("");
-  const [powerDraft, setPowerDraft] = useState<AdvancedPowerSettings | null>(null);
-  const advancedPower = powerDraft ?? settings?.advanced_power ?? defaultAdvancedPowerSettings();
-  const setAdvancedPowerDraft: SettingsPageModel["setAdvancedPowerDraft"] = (action) =>
-    setPowerDraft((draft) =>
-      typeof action === "function" ? action(draft ?? advancedPower) : action,
-    );
+  const [powerDraft, setPowerDraft] = useState<{
+    scope: string;
+    value: AdvancedPowerSettings;
+  } | null>(null);
+  const advancedPower =
+    (powerDraft?.scope === powerDraftScope ? powerDraft.value : null) ??
+    settings?.advanced_power ??
+    buildAdvancedPowerDefaults(ratedVoutMv);
+  const setAdvancedPowerDraft: SettingsPageModel["setAdvancedPowerDraft"] = (action) => {
+    setPowerDraft((draft) => {
+      const currentDraft = draft?.scope === powerDraftScope ? draft.value : advancedPower;
+      return {
+        scope: powerDraftScope,
+        value: typeof action === "function" ? action(currentDraft) : action,
+      };
+    });
+  };
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [wifiMessage, setWifiMessage] = useState<UiFeedback | null>(null);
   const [wifiOutcome, setWifiOutcome] = useState<WifiOutcome>(null);
   const [wifiProgress, setWifiProgress] = useState<WifiProvisioningProgress | null>(null);
   const [busy, setBusy] = useState<SettingsBusy>(null);
   const activeTransport = activeRecordTransport(record);
-  const hardwareCapability = resolveUpsHardwareCapability(record);
   const settingsReady = deviceSettingsAvailable(record);
   const transportLabel =
     activeTransport === "http" ? "LAN" : activeTransport === "devd" ? "devd" : "hardware";
@@ -98,7 +120,7 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     const nextSsid = settings.wifi.ssid ?? "";
     if (lastSyncedSsid.current !== nextSsid) {
       lastSyncedSsid.current = nextSsid;
-      if (nextSsid) setSsid(nextSsid);
+      setSsid(nextSsid);
     }
   }, [settings]);
 
@@ -120,7 +142,15 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     setBusy(null);
     setPsk("");
     setWifiProgress(null);
-    if (result.ok) setWifiOutcome(connected || result.network?.ipv4 ? "connected" : "saved");
+    if (result.ok) {
+      setWifiOutcome(
+        connected || result.network?.ipv4
+          ? "connected"
+          : result.wifiConfigAcceptedOnly
+            ? "accepted"
+            : "saved",
+      );
+    }
     setWifiMessage(
       result.ok
         ? successFeedback(result.message ?? connected ?? "WiFi credentials saved")
@@ -163,10 +193,13 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
 
   async function onAdvancedPowerSubmit(event: FormEvent) {
     event.preventDefault();
+    const submittedDraft = powerDraft;
     setBusy("advanced-power");
     setMessage(null);
     const result = await setAdvancedPower(record.target.deviceId, advancedPower);
-    if (result.ok) setPowerDraft(null);
+    if (result.ok) {
+      setPowerDraft((draft) => (draft === submittedDraft ? null : draft));
+    }
     setBusy(null);
     setMessage(
       result.ok ? successFeedback("Advanced power settings updated") : errorFeedback(result.error),
@@ -174,10 +207,13 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
   }
 
   async function onAdvancedPowerReset() {
+    const submittedDraft = powerDraft;
     setBusy("advanced-power-reset");
     setMessage(null);
     const result = await resetAdvancedPower(record.target.deviceId);
-    if (result.ok) setPowerDraft(null);
+    if (result.ok) {
+      setPowerDraft((draft) => (draft === submittedDraft ? null : draft));
+    }
     setBusy(null);
     setMessage(
       result.ok ? successFeedback("Advanced power settings reset") : errorFeedback(result.error),
@@ -485,10 +521,6 @@ function AdvancedPowerPanel({ model }: { model: SettingsPageModel }) {
       </form>
     </section>
   );
-}
-
-function defaultAdvancedPowerSettings(): AdvancedPowerSettings {
-  return buildAdvancedPowerDefaults(12_000);
 }
 
 function AdvancedPowerField({

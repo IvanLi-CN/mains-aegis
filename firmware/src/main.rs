@@ -2031,7 +2031,11 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             mains_aegis_firmware::net::publish_diag_snapshot(power.derived_power_snapshot());
             #[cfg(feature = "net_http")]
             {
-                while let Some(command) = mains_aegis_firmware::net::take_pending_lan_command() {
+                while let Some((ticket, command)) =
+                    mains_aegis_firmware::net::take_pending_lan_command()
+                {
+                    let respond =
+                        |result| mains_aegis_firmware::net::set_lan_command_result(ticket, result);
                     match command {
                         mains_aegis_firmware::net::LanManagementCommand::SetWifi(secret) => {
                             let ssid = secret.ssid.clone();
@@ -3041,7 +3045,10 @@ fn handle_web_serial_frame<'d, I2C>(
                 match power.write_web_serial_wifi_config(Some(&secret)) {
                     Ok(()) => {
                         #[cfg(feature = "net_http")]
-                        mains_aegis_firmware::net::set_usb_wifi_config(Some(secret.clone()));
+                        let generation =
+                            Some(mains_aegis_firmware::net::set_usb_wifi_config(Some(secret)));
+                        #[cfg(not(feature = "net_http"))]
+                        let generation = None;
                         render_wifi_config_ack_json(
                             &mut frame,
                             request_id.as_str(),
@@ -3074,8 +3081,16 @@ fn handle_web_serial_frame<'d, I2C>(
                 match power.write_web_serial_wifi_config(None) {
                     Ok(()) => {
                         #[cfg(feature = "net_http")]
-                        mains_aegis_firmware::net::set_usb_wifi_config(None);
-                        render_wifi_config_ack_json(&mut frame, request_id.as_str(), false, None);
+                        let generation = Some(mains_aegis_firmware::net::set_usb_wifi_config(None));
+                        #[cfg(not(feature = "net_http"))]
+                        let generation = None;
+                        render_wifi_config_ack_json(
+                            &mut frame,
+                            request_id.as_str(),
+                            false,
+                            None,
+                            generation,
+                        );
                         write_web_serial_line(serial, frame.as_str());
                         log_state.emit(
                             serial,

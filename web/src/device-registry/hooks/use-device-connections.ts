@@ -161,6 +161,14 @@ async function addHttpDeviceFromTarget(
     result,
     input.expectedDeviceId ?? operationContext?.deviceId ?? result.identity.device_id,
   );
+  if (
+    operationContext &&
+    !deps.currentDeviceOperation(operationContext.deviceId, operationContext.token)
+  )
+    return staleAddDeviceResult();
+  const firmwareMatch = await findFirmwareArtifactForIdentity(result.identity);
+  if (!firmwareMatch && !acceptsFirmwareMismatch(input.ignoreFirmwareMismatch, result.identity))
+    return { ok: false, error: firmwareMismatchError(result.identity) };
   const persistedHttpChannel = resolveManualHttpChannelPersistence({
     baseUrl,
     rememberedHttpBaseUrl: input.rememberedHttpBaseUrl,
@@ -297,6 +305,11 @@ async function addDevdLanDevice(
   const result = await probeDevice(lanBaseUrl);
   if (!devdAddIsCurrent(session)) return staleAddDeviceResult();
   assertProbeResultIdentity(result, identity.device_id);
+  if (!devdAddIsCurrent(session)) return staleAddDeviceResult();
+  const firmwareMatch = await findFirmwareArtifactForIdentity(result.identity);
+  if (!firmwareMatch && !acceptsFirmwareMismatch(input.ignoreFirmwareMismatch, result.identity))
+    return recoverDevdAddFailure(session, firmwareMismatchError(result.identity));
+  if (!devdAddIsCurrent(session)) return staleAddDeviceResult();
   const target: DeviceTarget = {
     deviceId: result.identity.device_id,
     baseUrl: lanBaseUrl,
@@ -528,6 +541,11 @@ async function probeDevdAdd(
     result,
     session.existingOperationRecord?.target.deviceId ?? result.identity.device_id,
   );
+  if (
+    operationContext &&
+    !deps.currentDeviceOperation(operationContext.deviceId, operationContext.token)
+  )
+    return { ok: false, result: staleAddDeviceResult() };
   const firmwareMatch = await findFirmwareArtifactForIdentity(result.identity);
   if (!firmwareMatch && !acceptsFirmwareMismatch(input.ignoreFirmwareMismatch, result.identity)) {
     if (!reusableLease) await releasePendingLease(session).catch(() => undefined);
@@ -668,9 +686,11 @@ function buildDiscoveredChannelMemory(
     const logicalDeviceId = devdLogicalDeviceId(device);
     if (!logicalDeviceId) continue;
     const current = discoveryByDeviceId.get(logicalDeviceId) ?? {};
-    if (device.lan_address) {
-      const lanBaseUrl = devdLanBaseUrl(device, device.identity);
-      if (!lanBaseUrl) continue;
+    const lanBaseUrl =
+      device.lan_address && !conflicts.has(logicalDeviceId)
+        ? devdLanBaseUrl(device, device.identity)
+        : null;
+    if (lanBaseUrl) {
       current.http = {
         baseUrl: lanBaseUrl,
         seenAt: new Date().toISOString(),
@@ -769,6 +789,14 @@ export function useAddDeviceConnection(
       operationContext?: DeviceOperationContext,
     ): Promise<AddDeviceResult> => {
       const baseUrl = normalizeBaseUrl(input.target);
+      const scopedOperation =
+        operationContext ??
+        (input.expectedDeviceId
+          ? {
+              deviceId: input.expectedDeviceId,
+              token: invalidateDeviceReads(input.expectedDeviceId),
+            }
+          : undefined);
       if (
         scopedOperation &&
         !currentDeviceOperation(scopedOperation.deviceId, scopedOperation.token)
@@ -939,6 +967,9 @@ export function useConfirmCompanionLanConnection(
           currentDeviceOperation(deviceId, operationToken) &&
           currentDeviceOperation(logicalDeviceId, logicalOperationToken);
         if (!stillCurrent()) return staleAddDeviceResult();
+        const firmwareMatch = await findFirmwareArtifactForIdentity(probe.result.identity);
+        if (!firmwareMatch && !acceptsFirmwareMismatch(undefined, probe.result.identity))
+          return { ok: false, error: firmwareMismatchError(probe.result.identity) };
         const target: DeviceTarget = {
           deviceId: logicalDeviceId,
           baseUrl: probe.successfulBaseUrl,

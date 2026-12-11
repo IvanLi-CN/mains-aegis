@@ -3361,7 +3361,8 @@ pub(super) fn detail_bms_cell_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>;
     let ts2 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[1]);
     let ts3 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[2]);
     let ts4 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[3]);
-    let whole = |value: i32| (value / 10) as i16;
+    // Floor after averaging so sub-zero cell readings never round toward safety.
+    let whole = |value: i32| value.div_euclid(10) as i16;
     let cell = |a: Option<i32>, b: Option<i32>| match (a, b) {
         (Some(a), Some(b)) => Some((a + b).div_euclid(20) as i16),
         (Some(a), None) => Some(whole(a)),
@@ -7576,6 +7577,20 @@ mod tests {
         assert_eq!(
             detail_bms_cell_temps(&snapshot),
             [Some(0), Some(-1), Some(0), Some(0)]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2331, 3981, 3982]; // Valid endpoints (-40 °C, 125 °C), then invalid.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(-40), Some(42), Some(125), None]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2331, 3981, 3982]; // Valid endpoints (-40 °C, 125 °C), then invalid.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(-40), Some(42), Some(125), None]
         );
     }
 

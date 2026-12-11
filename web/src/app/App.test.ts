@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceRecord } from "../api/types";
+import { getMockStatus } from "../fixtures/mockDevices";
 import {
   ACTIVE_ALERT_REFRESH_MS,
   ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
@@ -29,6 +30,12 @@ import {
   resolveStartupDevdTarget,
   shouldShowDeviceDataContext,
 } from "./App";
+import { FirmwareStatus } from "./firmware/firmware-status";
+import { BatteryPage } from "./pages/battery-page";
+import { DeviceOverviewPage } from "./pages/overview-page";
+import { SafetyPage } from "./pages/safety-page";
+import { getAlertCopy } from "./shared/alert-copy";
+import { DeviceVerdictLine } from "./shared/overview";
 import {
   resolveSpaFallbackInitialPath,
   restoreSpaFallbackHash,
@@ -71,6 +78,18 @@ function makeRecord(overrides: Partial<DeviceRecord>): DeviceRecord {
 }
 
 describe("active alert presentation", () => {
+  test("treats prototype-shaped unknown alert ids as unknown alerts", () => {
+    expect(
+      getAlertCopy({
+        alert_id: "constructor",
+        instance_id: 1,
+        severity: "warning",
+        sound_state: "audible",
+        summary: "unknown fixture alert",
+      }),
+    ).toEqual({ title: "constructor", summary: "unknown fixture alert" });
+  });
+
   test("uses a short deterministic refresh cadence", () => {
     expect(ACTIVE_ALERT_REFRESH_MS).toBe(2_000);
     expect(ACTIVE_ALERT_REQUEST_TIMEOUT_MS).toBe(1_500);
@@ -179,6 +198,110 @@ function deviceError(
   return { code, message, retryable, details: null };
 }
 
+describe("telemetry and catalog presentation", () => {
+  test("reports the firmware blocked mode before generic power-state fallthrough", () => {
+    const status = { ...getMockStatus("mock:lab-standby"), mode: "blocked" };
+    const record = makeRecord({ status });
+    expect(renderToStaticMarkup(createElement(DeviceVerdictLine, { record }))).toContain(
+      "Output blocked",
+    );
+  });
+
+  test("treats missing telemetry as unknown", () => {
+    const record = makeRecord({ status: null });
+    const markup = renderToStaticMarkup(createElement(DeviceOverviewPage, { record }));
+    expect(markup).toContain('class="power-path-node tone-neutral"');
+    expect(markup).toContain("State of charge</dt><dd>--</dd>");
+    expect(markup).toContain("Capability pending");
+  });
+  test("normal battery backup does not look like a protection trip", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      mode: "backup",
+      input: { ...base.input, mains_present: false },
+      charger: { ...base.charger, allow_charge: false },
+      battery: { ...base.battery, issue_detail: null },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(SafetyPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain("Discharge is ready. Charging is idle without input.");
+    expect(markup).not.toContain("A protection gate is blocking a power path.");
+  });
+
+  test("reports BMS recovery before treating the path as blocked", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      battery: { ...base.battery, recovery_pending: true, issue_detail: "OVERVOLTAGE" },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(SafetyPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain("Recovering");
+    expect(markup).toContain("re-enabling paths after a protection trip");
+    expect(markup).not.toContain("A protection gate is blocking a power path.");
+  });
+
+  test("no telemetry and last-known alerts cannot be reported as live", () => {
+    const record = makeRecord({ status: null });
+    const alerts = {
+      snapshot: {
+        alerts: [
+          {
+            alert_id: "module_fault",
+            instance_id: 1,
+            severity: "critical" as const,
+            sound_state: "audible" as const,
+          },
+        ],
+      },
+      loading: false,
+      error: "read failed",
+      lastUpdated: record.lastUpdated,
+      refresh: async () => {},
+    };
+    const verdict = renderToStaticMarkup(createElement(DeviceVerdictLine, { record, alerts }));
+    const overview = renderToStaticMarkup(createElement(DeviceOverviewPage, { record, alerts }));
+    expect(verdict).toContain("Waiting for data");
+    expect(verdict).not.toContain("Critical alert");
+    expect(verdict).toContain("Last seen: Module fault");
+    expect(overview).toContain("Alerts unavailable");
+    expect(overview).not.toContain("Module fault");
+    expect(overview).toContain("Charge control unavailable");
+    expect(overview).not.toContain("charge path closed");
+  });
+
+  test("an idle balancer does not color or animate a stale cell mask", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      battery: { ...base.battery, balance_active: false, balance_mask: 0x0a },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(BatteryPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain('aria-label="C2 not balancing"');
+    expect(markup).not.toContain("battery-cell-over tone-balancing");
+    expect(markup).not.toContain("battery-cell-spark");
+  });
+
+  test("a catalog failure does not leave firmware indefinitely checking", () => {
+    const markup = renderToStaticMarkup(
+      createElement(FirmwareStatus, {
+        record: makeRecord({}),
+        currentArtifact: null,
+        catalog: [],
+        catalogMessage: "Catalog fetch failed",
+        sourceStatus: { bundled: "error", github_release: "error" },
+      }),
+    );
+    expect(markup).toContain("Catalog unavailable");
+    expect(markup).not.toContain("Checking catalog");
+  });
+});
+
 describe("page presentation ownership", () => {
   test("renders route-owned headings and summaries at runtime", () => {
     const record = makeRecord({ status: null });
@@ -259,6 +382,7 @@ describe("page presentation ownership", () => {
     expect(resolveDeviceRouteSection("unknown")).toBe("overview");
     expect(resolveDeviceRouteSection("battery")).toBe("battery");
     expect(resolveDeviceRouteSection("alerts")).toBe("safety");
+    expect(resolveDeviceRouteSection("thermal")).toBe("safety");
   });
 
   test("shows compact data context when device data is not current", () => {

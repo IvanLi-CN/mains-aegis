@@ -187,11 +187,8 @@ function FlashActionPanel({ flash }: { flash: FirmwareFlashController }) {
               : "Start flash"}
         </Button>
       </div>
-      {flash.disableReason ? (
-        <p className="firmware-help">{flash.disableReason}</p>
-      ) : (
-        <p className="firmware-help">Press Enter to start, or use the button.</p>
-      )}
+      <p className="firmware-help">Start flashing with the Start flash button.</p>
+      {flash.disableReason ? <p className="firmware-help">{flash.disableReason}</p> : null}
     </div>
   );
 }

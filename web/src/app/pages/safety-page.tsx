@@ -32,7 +32,7 @@ export function SafetyPage({
 function ProtectionPanel({ record }: { record: DeviceRecord }) {
   const status = record.status;
   const battery = status?.battery;
-  const gate = status?.output.gate_reason ?? "none";
+  const gate = status?.output.gate_reason ?? "unknown";
   const charger = status?.charger.state ?? "unknown";
   const chargeFet = fetWord(battery?.charge_fet_on);
   const dischargeFet = fetWord(battery?.discharge_fet_on);
@@ -96,67 +96,55 @@ type ProtectionOutcome = { word: string; tone: OverviewTone };
 
 type ProtectionVerdict = ProtectionOutcome & { caption: string };
 
-function protectionVerdict({
-  battery,
-  hasBattery,
-  chargeAllowed,
-  dischargeAllowed,
-  chargeFet,
-  charger,
-  dischargeFet,
-  gate,
-}: {
-  battery: UpsStatus["battery"] | undefined;
-  hasBattery: boolean | null;
-  chargeAllowed: boolean;
-  dischargeAllowed: boolean;
-  chargeFet: string;
-  charger: string;
-  dischargeFet: string;
-  gate: string;
-}): ProtectionVerdict {
-  if (!battery) {
-    return {
-      word: "No data",
-      tone: "offline",
-      caption: "No battery telemetry in the current snapshot.",
-    };
-  }
-  if (hasBattery === false) {
-    return {
-      word: "No pack",
-      tone: "offline",
-      caption: "No battery pack installed; charge and discharge paths are inactive.",
-    };
-  }
-  if (battery.issue_detail) {
-    return {
-      word: "Blocked",
-      tone: "critical",
-      caption: `BMS reports ${battery.issue_detail}.`,
-    };
-  }
-  if (!chargeAllowed || !dischargeAllowed) {
-    return {
-      word: "Blocked",
-      tone: "critical",
-      caption: blockedCaption({
-        chargeAllowed,
-        dischargeAllowed,
-        chargeFet,
-        charger,
-        dischargeFet,
-        gate,
-      }),
-    };
-  }
-  if (battery.recovery_pending) {
-    return {
-      word: "Recovering",
-      tone: "warning",
-      caption: "The BMS is re-enabling paths after a protection trip.",
-    };
-  }
+const unknownPath = { word: "unknown", tone: "offline" } as const;
+const inactivePath = { word: "inactive", tone: "offline" } as const;
+const blockedPath = { word: "blocked", tone: "critical" } as const;
+const allowedPath = { word: "allowed", tone: "ok" } as const;
+
+function chargeProtectionOutcome(status: UpsStatus | null): ProtectionOutcome {
+  const charger = status?.charger;
+  const fet = status?.battery.charge_fet_on;
+  const noInput = status?.mode === "backup" && status.input.mains_present === false;
+  if (
+    charger?.state === "fault" ||
+    charger?.state === "err" ||
+    (fet === false && noInput === false)
+  )
+    return blockedPath;
+  if (charger?.allow_charge === true && fet === true) return allowedPath;
+  if (
+    charger?.allow_charge === false &&
+    charger.state !== undefined &&
+    charger.state !== "unknown" &&
+    (fet === true || (fet === false && noInput))
+  )
+    return { word: noInput ? "no input" : "idle", tone: "info" };
+  return unknownPath;
+}
+
+function dischargeProtectionOutcome(status: UpsStatus | null): ProtectionOutcome {
+  const battery = status?.battery;
+  const gate = status?.output.gate_reason;
+  if (
+    battery?.discharge_fet_on === false ||
+    battery?.discharge_ready === false ||
+    (gate != null && gate !== "none")
+  )
+    return blockedPath;
+  if (battery?.discharge_fet_on === true && battery.discharge_ready === true && gate === "none")
+    return allowedPath;
+  return unknownPath;
+}
+
+function protectionModel(status: DeviceRecord["status"]): {
+  verdict: ProtectionVerdict;
+  chargeOutcome: ProtectionOutcome;
+  dischargeOutcome: ProtectionOutcome;
+} {
+  const battery = status?.battery;
+  const packAbsent = battery?.no_battery === true || battery?.state === "missing";
+  const chargeOutcome = packAbsent ? inactivePath : chargeProtectionOutcome(status);
+  const dischargeOutcome = packAbsent ? inactivePath : dischargeProtectionOutcome(status);
   return {
     chargeOutcome,
     dischargeOutcome,
@@ -164,34 +152,54 @@ function protectionVerdict({
   };
 }
 
-function blockedCaption({
-  chargeAllowed,
-  dischargeAllowed,
-  chargeFet,
-  charger,
-  dischargeFet,
-  gate,
-}: {
-  chargeAllowed: boolean;
-  dischargeAllowed: boolean;
-  chargeFet: string;
-  charger: string;
-  dischargeFet: string;
-  gate: string;
-}): string {
-  if (!chargeAllowed && !dischargeAllowed) return "Charging and discharging are gated.";
-  if (!chargeAllowed) {
-    if (chargeFet === "open") return "Charging is gated by the charge FET.";
-    if (charger === "err" || charger === "fault") return "Charging is gated by a charger error.";
-    return "Charging is gated.";
-  }
-  if (dischargeFet === "open") return "Discharging is gated by the discharge FET.";
-  if (gate !== "none") return `Discharging is gated by output gate ${gate}.`;
-  return "Discharging is gated by discharge readiness.";
+function protectionVerdict(
+  battery: UpsStatus["battery"] | undefined,
+  packAbsent: boolean,
+  charge: ProtectionOutcome,
+  discharge: ProtectionOutcome,
+): ProtectionVerdict {
+  if (!battery)
+    return {
+      word: "No data",
+      tone: "offline",
+      caption: "No battery telemetry in the current snapshot.",
+    };
+  if (packAbsent) return { word: "No pack", tone: "offline", caption: "No battery pack detected." };
+  if (battery.recovery_pending)
+    return {
+      word: "Recovering",
+      tone: "warning",
+      caption: "The BMS is re-enabling paths after a protection trip.",
+    };
+  if (battery.issue_detail)
+    return { word: "Blocked", tone: "critical", caption: `BMS reports ${battery.issue_detail}.` };
+  if (charge.word === "blocked" || discharge.word === "blocked")
+    return {
+      word: "Blocked",
+      tone: "critical",
+      caption: "A protection gate is blocking a power path.",
+    };
+  if (charge.word === "unknown" || discharge.word === "unknown")
+    return {
+      word: "Unverified",
+      tone: "offline",
+      caption: "Not enough telemetry to verify both paths.",
+    };
+  if (charge.word === "no input")
+    return {
+      word: "On battery",
+      tone: "info",
+      caption: "Discharge is ready. Charging is idle without input.",
+    };
+  return {
+    word: "Clear",
+    tone: "ok",
+    caption: "No protection gate is blocking the available paths.",
+  };
 }
 
 function fetWord(state: boolean | null | undefined): string {
-  return state === true ? "closed" : state === false ? "open" : "--";
+  return state === true ? "closed" : state === false ? "open" : "unknown";
 }
 
 function fetTone(state: boolean | null | undefined): OverviewTone {
@@ -206,7 +214,8 @@ function chargerTone(charger: string): OverviewTone {
 }
 
 function gateTone(gate: string): OverviewTone {
-  return gate === "none" ? "ok" : "warning";
+  if (gate === "none") return "ok";
+  return gate === "unknown" ? "offline" : "warning";
 }
 
 function prechargeGateTone(prechargeFet: string): OverviewTone {
@@ -218,7 +227,6 @@ function prechargeLaneOutcome(prechargeFet: string): ProtectionOutcome {
   if (prechargeFet === "open") return { word: "idle", tone: "info" };
   return { word: "unknown", tone: "offline" };
 }
-
 function ThermalPanel({ record }: { record: DeviceRecord }) {
   const thermal = record.status?.thermal;
   const cells = record.status?.battery?.cell_temp_c ?? [];

@@ -29,6 +29,7 @@ import {
   devdBaseUrlForRecord,
   devdDeviceIdForRecord,
   devdLeaseIdForRecord,
+  deviceControlScope,
   isDevdWriteAvailable,
   rememberedHttpBaseUrl,
   resolvePreferredTransport,
@@ -308,10 +309,13 @@ async function previewManualChargeHttp(
   input: ReturnType<typeof manualChargePreviewInput>,
 ): Promise<CommandResult> {
   try {
-    const { value: detail } = await withRememberedHttpFallback(record, (httpBaseUrl) =>
-      previewDeviceChargeControl(httpBaseUrl, input, undefined, {
-        expectedDeviceId: record.target.deviceId,
-      }),
+    const { value: detail } = await withRememberedHttpFallback(
+      record,
+      (httpBaseUrl) =>
+        previewDeviceChargeControl(httpBaseUrl, input, undefined, {
+          expectedDeviceId: record.target.deviceId,
+        }),
+      { allowFallback: false },
     );
     deps.markDeviceReadSuccess(readRequest);
     return { ok: true, detail };
@@ -416,7 +420,16 @@ async function controlManualChargeHttp(
         }),
       {
         allowFallback: false,
-        beforeOperation: () => deps.currentDeviceOperation(deviceId, operationToken),
+        beforeOperation: () => {
+          const current = deps.core.recordsRef.current.find(
+            (candidate) => candidate.target.deviceId === deviceId,
+          );
+          return (
+            !!current &&
+            deviceControlScope(current) === scope &&
+            deps.currentDeviceOperation(deviceId, operationToken)
+          );
+        },
       },
     );
     if (!deps.currentDeviceOperation(deviceId, operationToken)) return staleDeviceOperationResult();
@@ -787,7 +800,9 @@ export function useChargeReadCommands(
 
   const previewManualCharge = useCallback(
     async (deviceId: string, prefs: ManualChargePrefsInput): Promise<CommandResult> => {
-      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
+      const record = deps.core.recordsRef.current.find(
+        (candidate) => candidate.target.deviceId === deviceId,
+      );
       if (!record) return deviceNotFoundResult(deviceId);
       const input = manualChargePreviewInput(prefs);
       const { selectedTransport, readRequest } = chargeControlReadRequest(deps, record, deviceId);
@@ -798,11 +813,13 @@ export function useChargeReadCommands(
         markDeviceReadSuccess(readRequest);
         return { ok: true, detail, previewTransport: selectedTransport };
       }
-      if (selectedTransport === "http")
-        return previewManualChargeHttp(deps, record, readRequest, input);
-      if (selectedTransport === "devd")
-        return previewManualChargeDevd(deps, record, readRequest, input);
-      return previewManualChargeSerial(deps, deviceId, readRequest, input);
+      const result =
+        selectedTransport === "http"
+          ? await previewManualChargeHttp(deps, record, readRequest, input)
+          : selectedTransport === "devd"
+            ? await previewManualChargeDevd(deps, record, readRequest, input)
+            : await previewManualChargeSerial(deps, deviceId, readRequest, input);
+      return result.ok ? { ...result, previewTransport: selectedTransport } : result;
     },
     [deps, markDeviceReadSuccess],
   );
@@ -817,7 +834,9 @@ export function useManualChargeControlCommand(
 
   const controlManualCharge = useCallback(
     async (deviceId: string, input: ManualChargeControlInput): Promise<CommandResult> => {
-      const record = records.find((candidate) => candidate.target.deviceId === deviceId);
+      const record = deps.core.recordsRef.current.find(
+        (candidate) => candidate.target.deviceId === deviceId,
+      );
       if (!record) return deviceNotFoundResult(deviceId);
       const selectedTransport = resolvePreferredTransport(record, deps.core.serialSessions.current);
       let request: ManualChargeControlRequest = { action: "stop" };

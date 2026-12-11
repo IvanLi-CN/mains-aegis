@@ -13,7 +13,8 @@ function bundledCatalogUrl(): string {
   return `${normalizeServiceWorkerScope(import.meta.env.BASE_URL, pathname)}firmware/firmware-catalog.json`;
 }
 
-const loadBundledFirmwareCatalog = () => loadFirmwareCatalogFromUrl(bundledCatalogUrl());
+const loadBundledFirmwareCatalog = (signal?: AbortSignal) =>
+  loadFirmwareCatalogFromUrl(bundledCatalogUrl(), { signal });
 export const DEFAULT_GITHUB_FIRMWARE_CATALOG_URL = "github-release:IvanLi-CN/mains-aegis";
 export const GITHUB_FIRMWARE_CATALOG_URL =
   import.meta.env.VITE_FIRMWARE_CATALOG_URL ?? DEFAULT_GITHUB_FIRMWARE_CATALOG_URL;
@@ -34,7 +35,9 @@ export type FirmwareCatalogResolution = {
   overridden_release_count: number;
 };
 
-export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogResolution> {
+export async function loadResolvedFirmwareCatalog(
+  signal?: AbortSignal,
+): Promise<FirmwareCatalogResolution> {
   let bundledStatus: FirmwareCatalogResolution["source_status"]["bundled"] = "loaded";
   let releaseStatus: FirmwareCatalogResolution["source_status"]["github_release"] =
     GITHUB_FIRMWARE_CATALOG_URL.trim() ? "loaded" : "skipped";
@@ -43,17 +46,23 @@ export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogReso
   let releaseCatalogUrl = GITHUB_FIRMWARE_CATALOG_URL;
 
   try {
-    bundledArtifacts = (await loadBundledFirmwareCatalog()).artifacts;
+    bundledArtifacts = (await loadBundledFirmwareCatalog(signal)).artifacts;
   } catch {
+    if (signal?.aborted) throw new DOMException("Firmware catalog request aborted", "AbortError");
     bundledStatus = "error";
   }
 
   if (GITHUB_FIRMWARE_CATALOG_URL.trim()) {
     try {
-      const releaseCatalog = await loadReleaseFirmwareCatalog(GITHUB_FIRMWARE_CATALOG_URL, 1800);
+      const releaseCatalog = await loadReleaseFirmwareCatalog(
+        GITHUB_FIRMWARE_CATALOG_URL,
+        1800,
+        signal,
+      );
       releaseArtifacts = releaseCatalog.catalog.artifacts;
       releaseCatalogUrl = releaseCatalog.catalog_url;
     } catch {
+      if (signal?.aborted) throw new DOMException("Firmware catalog request aborted", "AbortError");
       releaseStatus = "error";
     }
   }
@@ -77,8 +86,9 @@ export async function loadResolvedFirmwareCatalog(): Promise<FirmwareCatalogReso
 async function loadFirmwareCatalogFromUrlWithTimeout(
   url: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<FirmwareCatalog> {
-  const controller = new AbortController();
+  const controller = linkedAbortController(signal);
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, {
@@ -99,19 +109,25 @@ async function loadFirmwareCatalogFromUrlWithTimeout(
 async function loadReleaseFirmwareCatalog(
   url: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<{ catalog: FirmwareCatalog; catalog_url: string }> {
   const releaseRef = parseGitHubReleaseRef(url);
   if (!releaseRef) {
     return {
-      catalog: await loadFirmwareCatalogFromUrlWithTimeout(url, timeoutMs),
+      catalog: await loadFirmwareCatalogFromUrlWithTimeout(url, timeoutMs, signal),
       catalog_url: url,
     };
   }
 
-  const release = await loadGitHubLatestRelease(releaseRef.owner, releaseRef.repo, timeoutMs);
+  const release = await loadGitHubLatestRelease(
+    releaseRef.owner,
+    releaseRef.repo,
+    timeoutMs,
+    signal,
+  );
   const asset = release.assets.find((candidate) => candidate.name === "firmware-catalog.json");
   if (!asset) throw new Error("firmware-catalog.json release asset not found");
-  const catalog = await loadGitHubReleaseAssetJson(asset.url, timeoutMs);
+  const catalog = await loadGitHubReleaseAssetJson(asset.url, timeoutMs, signal);
   return { catalog, catalog_url: asset.browser_download_url };
 }
 
@@ -183,6 +199,7 @@ async function loadGitHubLatestRelease(
   owner: string,
   repo: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<GitHubRelease> {
   return fetchJsonWithTimeout(
     `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
@@ -190,24 +207,32 @@ async function loadGitHubLatestRelease(
     {
       Accept: "application/vnd.github+json",
     },
+    signal,
   );
 }
 
 async function loadGitHubReleaseAssetJson(
   assetApiUrl: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<FirmwareCatalog> {
-  return fetchJsonWithTimeout(assetApiUrl, timeoutMs, {
-    Accept: "application/octet-stream",
-  });
+  return fetchJsonWithTimeout(
+    assetApiUrl,
+    timeoutMs,
+    {
+      Accept: "application/octet-stream",
+    },
+    signal,
+  );
 }
 
 async function fetchJsonWithTimeout<T>(
   url: string,
   timeoutMs: number,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const controller = new AbortController();
+  const controller = linkedAbortController(signal);
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, {
@@ -219,6 +244,13 @@ async function fetchJsonWithTimeout<T>(
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+function linkedAbortController(signal?: AbortSignal): AbortController {
+  const controller = new AbortController();
+  if (signal?.aborted) controller.abort(signal.reason);
+  else signal?.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  return controller;
 }
 
 export async function findFirmwareArtifactForIdentity(

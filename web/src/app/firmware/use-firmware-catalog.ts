@@ -13,10 +13,10 @@ export function useFirmwareCatalog() {
   >(null);
 
   useEffect(() => {
-    let cancelled = false;
-    loadResolvedFirmwareCatalog()
+    const controller = new AbortController();
+    loadResolvedFirmwareCatalog(controller.signal)
       .then((resolution) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setCatalog(resolution.artifacts);
         setSourceStatus(resolution.source_status);
         const sourceParts = [
@@ -27,13 +27,12 @@ export function useFirmwareCatalog() {
         setCatalogMessage(sourceParts.join(", "));
       })
       .catch((error) => {
-        if (!cancelled)
-          setCatalogMessage(
-            error instanceof Error ? error.message : "Firmware catalog unavailable",
-          );
+        if (controller.signal.aborted) return;
+        setSourceStatus({ bundled: "error", github_release: "error" });
+        setCatalogMessage(error instanceof Error ? error.message : "Firmware catalog unavailable");
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 

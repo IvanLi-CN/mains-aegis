@@ -74,13 +74,21 @@ export function connectionEndpointLabel(record: DeviceRecord): string {
     return `${record.target.serialProtocol ?? record.serial?.protocol ?? "USB CDC"} · ${record.serial?.connected ? "connected" : "disconnected"}`;
   }
   if (activeTransport === "devd") {
-    return `${rememberedDevdBaseUrl(record) ?? record.target.baseUrl} · devd USB ${record.serial?.connected ? "connected" : "disconnected"}`;
+    const endpoint = rememberedDevdBaseUrl(record) ?? record.target.baseUrl;
+    if (record.target.rememberedChannels?.devd?.transport === "lan") {
+      return `${endpoint} · devd LAN ${record.connectionState}`;
+    }
+    return `${endpoint} · devd USB ${record.serial?.connected ? "connected" : "disconnected"}`;
   }
   if (activeTransport === "http") {
     return rememberedHttpBaseUrl(record) ?? record.target.baseUrl;
   }
   const rememberedChannels = availableRecordChannels(record);
   if (rememberedChannels.length > 0) {
+    const devdLan = record.target.rememberedChannels?.devd;
+    if (devdLan?.transport === "lan") {
+      return `${devdLan.baseUrl} · devd LAN ${record.connectionState}`;
+    }
     return `Remembered ${rememberedChannels.map((transport) => channelBadgeLabel(transport)).join(" / ")}`;
   }
   return record.target.baseUrl;

@@ -315,17 +315,17 @@ async function refreshHttpDevice(
     if (!previous) return current;
     if (httpState.baseUrl !== null && !rememberedHttpBaseUrls(previous).includes(httpState.baseUrl))
       return current;
-    const streamState =
-      result.identity.capabilities.sse && previous.streamState !== "polling" ? "idle" : "polling";
+    const streaming =
+      core.streams.current.has(deviceId) &&
+      core.streamBaseUrls.current.get(deviceId) === httpState.baseUrl;
+    const streamState = result.identity.capabilities.sse
+      ? streaming
+        ? previous.streamState
+        : "idle"
+      : "polling";
     return upsertRecord(
       current,
-      recordFromProbe(
-        nextTarget,
-        result,
-        "online",
-        streamState,
-        core.streams.current.has(deviceId) ? previous.runtimeId : undefined,
-      ),
+      recordFromProbe(nextTarget, result, "online", streamState, previous.runtimeId),
     );
   });
 }
@@ -377,6 +377,19 @@ function applySerialReadError(
 ): void {
   if (readRequest && !currentDeviceRead(readRequest)) return;
   if (readRequest?.transport === "devd" && isDevdLeaseInvalidError(error)) {
+    const record = core.recordsRef.current.find(
+      (candidate) => candidate.target.deviceId === deviceId,
+    );
+    if (
+      !record ||
+      !canApplyDeviceRead(
+        record,
+        readRequest,
+        core.deviceReadGenerations.current.get(readRequest.deviceId),
+        resolvePreferredTransport(record, core.serialSessions.current),
+      )
+    )
+      return;
     setRecordError(deviceId, error);
     return;
   }
@@ -388,6 +401,7 @@ function applySerialReadError(
           record,
           readRequest,
           core.deviceReadGenerations.current.get(readRequest.deviceId),
+          resolvePreferredTransport(record, core.serialSessions.current),
         ))
         ? {
             ...record,
@@ -632,6 +646,18 @@ export function useDeviceSnapshotReads(
       const record = recordsRef.current.find((candidate) => candidate.target.deviceId === deviceId);
       const leaseId = record?.serial?.leaseId;
       if (!leaseId) throw new Error("devd Web lease is missing");
+      if (
+        record?.serial?.source !== "devd" ||
+        record.serial.baseUrl !== baseUrl ||
+        (readRequest &&
+          !canApplyDeviceRead(
+            record,
+            readRequest,
+            deviceReadGenerations.current.get(readRequest.deviceId),
+            resolvePreferredTransport(record, core.serialSessions.current),
+          ))
+      )
+        return false;
       const session = await getDevdSerialSession(baseUrl, {
         ...DEVD_SERIAL_SESSION_LIMITS,
         leaseId,
@@ -652,6 +678,7 @@ export function useDeviceSnapshotReads(
               record,
               readRequest,
               deviceReadGenerations.current.get(readRequest.deviceId),
+              resolvePreferredTransport(record, core.serialSessions.current),
             ))
             ? mergeDevdSerial(record, baseUrl, session, {
                 lease_id: leaseId,
@@ -698,7 +725,12 @@ export function useDeviceSnapshotReads(
       if (!currentDeviceRead(request)) return;
       setRecords((current) =>
         current.map((record) =>
-          canApplyDeviceRead(record, request, deviceReadGenerations.current.get(request.deviceId))
+          canApplyDeviceRead(
+            record,
+            request,
+            deviceReadGenerations.current.get(request.deviceId),
+            resolvePreferredTransport(record, core.serialSessions.current),
+          )
             ? recoverReadRecord(
                 patch
                   ? patchSerialStatusRecord(
