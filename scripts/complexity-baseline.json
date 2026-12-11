@@ -1,0 +1,11 @@
+{
+  "noExcessiveLinesPerFunction": {
+    "web/src/app/pages/device-info-page.tsx": 1,
+    "web/src/app/pages/power-page.tsx": 1,
+    "web/src/app/pages/settings-page.tsx": 1
+  },
+  "noExcessiveCognitiveComplexity": {
+    "web/src/app/pages/overview-page.tsx": 2,
+    "web/src/device-registry/hooks/use-power-commands.ts": 1
+  }
+}

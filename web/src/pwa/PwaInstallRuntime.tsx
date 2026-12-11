@@ -1,22 +1,22 @@
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
+  type BeforeInstallPromptEventLike,
   clearPwaInstallSnooze,
   isIosDevice,
   isStandaloneDisplayMode,
+  type PwaInstallAvailability,
   readPwaInstallSnooze,
   requestNativePwaInstall,
   resolvePwaInstallAvailability,
-  type BeforeInstallPromptEventLike,
-  type PwaInstallAvailability,
   writePwaInstallSnooze,
 } from "./pwaInstall";
 
@@ -57,9 +57,7 @@ function readStandaloneState(): boolean {
   return isStandaloneDisplayMode({
     standalone,
     matchMedia:
-      typeof window.matchMedia === "function"
-        ? (query) => window.matchMedia(query)
-        : undefined,
+      typeof window.matchMedia === "function" ? (query) => window.matchMedia(query) : undefined,
   });
 }
 
@@ -86,15 +84,11 @@ export function PwaInstallRuntime({
   children: ReactNode;
   initialNativePrompt?: BeforeInstallPromptEventLike;
 }) {
-  const deferredPrompt = useRef<BeforeInstallPromptEventLike | null>(
-    initialNativePrompt ?? null,
-  );
-  const [hasNativePrompt, setHasNativePrompt] = useState(
-    initialNativePrompt !== undefined,
-  );
+  const deferredPrompt = useRef<BeforeInstallPromptEventLike | null>(initialNativePrompt ?? null);
+  const [hasNativePrompt, setHasNativePrompt] = useState(initialNativePrompt !== undefined);
   const [isInstalled, setIsInstalled] = useState(readStandaloneState);
-  const [automaticSnoozed, setAutomaticSnoozed] = useState(() =>
-    readPwaInstallSnooze(readStorage()) !== null,
+  const [automaticSnoozed, setAutomaticSnoozed] = useState(
+    () => readPwaInstallSnooze(readStorage()) !== null,
   );
   const [sessionHidden, setSessionHidden] = useState(false);
   const [iosGuideOpen, setIosGuideOpen] = useState(false);

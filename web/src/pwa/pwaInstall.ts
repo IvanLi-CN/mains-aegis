@@ -29,8 +29,9 @@ export function isIosDevice({
   userAgent = "",
   maxTouchPoints = 0,
 }: PwaInstallPlatform = {}): boolean {
-  return /iPhone|iPad|iPod/i.test(userAgent) ||
-    (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
+  return (
+    /iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1)
+  );
 }
 
 export function isStandaloneDisplayMode({

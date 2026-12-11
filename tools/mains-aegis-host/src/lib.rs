@@ -857,8 +857,24 @@ struct ManualChargePreviewRequest {
 struct ManualChargeControlRequest {
     action: String,
     confirm_loop: Option<bool>,
+    #[serde(flatten)]
+    reviewed: Option<ReviewedManualChargeStart>,
     device_id: Option<String>,
     lease_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ReviewedManualChargeStart {
+    target: String,
+    speed: String,
+    timer_h: u8,
+    power_path: String,
+    expected_bound_path: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WebPrechargeRequest {
+    lease_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1045,6 +1061,10 @@ pub async fn serve_http_service(config: HttpServiceConfig) -> anyhow::Result<()>
         .route(
             "/api/v1/devices/{id}/recovery/bms-low-voltage-precharge",
             post(device_recover_bms_low_voltage_precharge),
+        )
+        .route(
+            "/api/v1/devices/{id}/recovery/bms-low-voltage-precharge/request",
+            post(device_web_bms_low_voltage_precharge),
         )
         .route(
             "/api/v1/devices/{id}/recovery/bms-activation",
@@ -1618,41 +1638,38 @@ fn persist_devd_state(
         .map_err(|error| HttpError::retryable("state_persist_failed", error.to_string()))?;
     let temp_seq = STATE_PERSIST_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp_path = path.with_extension(format!("json.tmp-{}-{temp_seq}", std::process::id()));
-    fs::write(&temp_path, encoded).map_err(|error| {
-        HttpError::retryable(
+    if temp_path == *path {
+        return Err(HttpError::non_retryable(
+            "state_persist_path_invalid",
+            "temporary persistence path must differ from the state file",
+        ));
+    }
+    let mut temp_file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)
+        .map_err(|error| {
+            HttpError::retryable(
+                "state_persist_failed",
+                format!("create {}: {error}", temp_path.display()),
+            )
+        })?;
+    if let Err(error) = temp_file.write_all(&encoded) {
+        drop(temp_file);
+        let _ = fs::remove_file(&temp_path);
+        return Err(HttpError::retryable(
             "state_persist_failed",
             format!("write {}: {error}", temp_path.display()),
-        )
-    })?;
-    match fs::rename(&temp_path, path) {
-        Ok(()) => Ok(()),
-        Err(first_error) if path.exists() => {
-            fs::remove_file(path).map_err(|error| {
-                let _ = fs::remove_file(&temp_path);
-                HttpError::retryable(
-                    "state_persist_failed",
-                    format!("replace {}: {error}", path.display()),
-                )
-            })?;
-            fs::rename(&temp_path, path).map_err(|error| {
-                let _ = fs::remove_file(&temp_path);
-                HttpError::retryable(
-                    "state_persist_failed",
-                    format!(
-                        "replace {}: {error}; first attempt failed: {first_error}",
-                        path.display()
-                    ),
-                )
-            })
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&temp_path);
-            Err(HttpError::retryable(
-                "state_persist_failed",
-                format!("replace {}: {error}", path.display()),
-            ))
-        }
+        ));
     }
+    drop(temp_file);
+    fs::rename(&temp_path, path).map_err(|error| {
+        let _ = fs::remove_file(&temp_path);
+        HttpError::retryable(
+            "state_persist_failed",
+            format!("replace {}: {error}", path.display()),
+        )
+    })
 }
 
 async fn serve_ipc_with_runtime(config: IpcConfig, runtime: IpcRuntime) -> anyhow::Result<()> {
@@ -4816,6 +4833,24 @@ async fn device_tps_en_release_inner(
     .await
 }
 
+async fn device_web_bms_low_voltage_precharge(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(input): Json<WebPrechargeRequest>,
+) -> Result<Json<Value>, HttpError> {
+    let target = resolve_settings_control_target(&state, Some(&id), Some(&input.lease_id))?;
+    let result = send_settings_frame(
+        &state,
+        &target,
+        json!({"type": "request", "op": "recover_bms_low_voltage_precharge"}),
+        |_| {},
+        "bms_low_voltage_precharge",
+        "Low-voltage precharge requested through leased USB CDC",
+    )
+    .await?;
+    Ok(Json(result))
+}
+
 fn recovery_lan_address_for_state_changing_write(
     explicit_lan_address: Option<String>,
     _cached_identity: Option<&Value>,
@@ -5625,11 +5660,18 @@ async fn set_wifi_config(
         "WiFi credentials saved through mains-aegis-devd",
     )
     .await?;
-    let network = wait_for_wifi_connected(&state, &target).await?;
+    let network = match wifi_response_generation(&response) {
+        Some(generation) => {
+            Some(wait_for_wifi_state(&state, &target, "connected", Some(generation)).await?)
+        }
+        None => None,
+    };
+    let verified = network.is_some();
     Ok(Json(json!({
         "wifi_config": response,
         "network": network,
-        "applied": true
+        "applied": verified,
+        "verification": if verified { "verified" } else { "unverified" }
     })))
 }
 
@@ -5659,11 +5701,18 @@ async fn clear_wifi_config(
         "WiFi credentials cleared through mains-aegis-devd",
     )
     .await?;
-    let network = wait_for_wifi_state(&state, &target, "disabled").await?;
+    let network = match wifi_response_generation(&response) {
+        Some(generation) => {
+            Some(wait_for_wifi_state(&state, &target, "disabled", Some(generation)).await?)
+        }
+        None => None,
+    };
+    let verified = network.is_some();
     Ok(Json(json!({
         "wifi_config": response,
         "network": network,
-        "applied": true
+        "applied": verified,
+        "verification": if verified { "verified" } else { "unverified" }
     })))
 }
 
@@ -5751,24 +5800,21 @@ async fn set_manual_charge_control(
         input.device_id.as_deref(),
         input.lease_id.as_deref(),
     )?;
-    let action = normalize_manual_charge_action(&input.action)?;
-    let confirm_loop = input.confirm_loop.unwrap_or(false);
+    let (action, body) = manual_charge_control_body(&input)?;
     let log_message = match action {
-        "start" => "Manual charge start requested through mains-aegis-devd",
+        "start" | "start_reviewed" => "Manual charge start requested through mains-aegis-devd",
         "stop" => "Manual charge stop requested through mains-aegis-devd",
         _ => "Manual charge control requested through mains-aegis-devd",
     };
     let response = match &target {
         SettingsControlTarget::Usb { device_id, .. } => {
+            let mut frame = body.clone();
+            frame["type"] = json!("request");
+            frame["op"] = json!("control_manual_charge");
             let response = match send_settings_frame(
                 &state,
                 &target,
-                json!({
-                    "type": "request",
-                    "op": "control_manual_charge",
-                    "action": action,
-                    "confirm_loop": confirm_loop
-                }),
+                frame,
                 |_| {},
                 "manual_charge",
                 log_message,
@@ -5776,7 +5822,10 @@ async fn set_manual_charge_control(
             .await
             {
                 Ok(response) => response,
-                Err(error) if should_fallback_charge_control_read(&error) => {
+                Err(error)
+                    if action != "start_reviewed"
+                        && should_fallback_charge_control_read(&error) =>
+                {
                     let (lan_address, _, _) = device_charge_control_context(&state, device_id)?;
                     let address = lan_address.ok_or(error)?;
                     send_lan_json_request(
@@ -5786,10 +5835,7 @@ async fn set_manual_charge_control(
                         LanSettingsRequest {
                             method: "POST",
                             path: "/api/v1/control/manual-charge",
-                            body: Some(json!({
-                                "action": action,
-                                "confirm_loop": confirm_loop
-                            })),
+                            body: Some(body),
                         },
                         "manual_charge",
                         log_message,
@@ -5825,10 +5871,7 @@ async fn set_manual_charge_control(
                 LanSettingsRequest {
                     method: "POST",
                     path: "/api/v1/control/manual-charge",
-                    body: Some(json!({
-                        "action": action,
-                        "confirm_loop": confirm_loop
-                    })),
+                    body: Some(body),
                 },
                 "manual_charge",
                 log_message,
@@ -5978,105 +6021,14 @@ async fn device_manual_charge_control(
     Path(id): Path<String>,
     Json(input): Json<ManualChargeControlRequest>,
 ) -> Result<Json<Value>, HttpError> {
-    let target = resolve_settings_control_target(&state, Some(&id), input.lease_id.as_deref())?;
-    let action = normalize_manual_charge_action(&input.action)?;
-    let confirm_loop = input.confirm_loop.unwrap_or(false);
-    let response = match &target {
-        SettingsControlTarget::Usb { device_id, .. } => {
-            let response = match send_settings_frame(
-                &state,
-                &target,
-                json!({
-                    "type": "request",
-                    "op": "control_manual_charge",
-                    "action": action,
-                    "confirm_loop": confirm_loop
-                }),
-                |_| {},
-                "manual_charge",
-                "Manual charge control requested through mains-aegis-devd",
-            )
-            .await
-            {
-                Ok(response) => response,
-                Err(error) if should_fallback_charge_control_read(&error) => {
-                    let (lan_address, _, _) = device_charge_control_context(&state, device_id)?;
-                    let address = lan_address.ok_or(error)?;
-                    send_lan_json_request(
-                        &state,
-                        device_id,
-                        &address,
-                        LanSettingsRequest {
-                            method: "POST",
-                            path: "/api/v1/control/manual-charge",
-                            body: Some(json!({
-                                "action": action,
-                                "confirm_loop": confirm_loop
-                            })),
-                        },
-                        "manual_charge",
-                        "Manual charge control requested through mains-aegis-devd",
-                    )
-                    .await?
-                }
-                Err(error) => return Err(error),
-            };
-            let (lan_address, cached_status, settings) =
-                device_charge_control_context(&state, device_id)?;
-            let response = if is_charge_control_detail_payload(&response) {
-                response
-            } else {
-                load_compatible_charge_control_detail(
-                    &state,
-                    device_id,
-                    lan_address.as_deref(),
-                    cached_status.as_ref(),
-                    &settings,
-                    response.get("charge_control"),
-                    None,
-                )
-                .await?
-            };
-            merge_charge_control_into_cached_status(&state, device_id, &response);
-            response
-        }
-        SettingsControlTarget::Lan { device_id, address } => {
-            let response = send_lan_json_request(
-                &state,
-                device_id,
-                address,
-                LanSettingsRequest {
-                    method: "POST",
-                    path: "/api/v1/control/manual-charge",
-                    body: Some(json!({
-                        "action": action,
-                        "confirm_loop": confirm_loop
-                    })),
-                },
-                "manual_charge",
-                "Manual charge control requested through mains-aegis-devd",
-            )
-            .await?;
-            let (_, cached_status, settings) = device_charge_control_context(&state, device_id)?;
-            let response = if is_charge_control_detail_payload(&response) {
-                response
-            } else {
-                load_compatible_charge_control_detail(
-                    &state,
-                    device_id,
-                    Some(address.as_str()),
-                    cached_status.as_ref(),
-                    &settings,
-                    response.get("charge_control"),
-                    None,
-                )
-                .await?
-            };
-            merge_charge_control_into_cached_status(&state, device_id, &response);
-            response
-        }
-    };
-    Ok(Json(response))
+    set_manual_charge_control(
+        State(state),
+        Json(ManualChargeControlRequest {
+            device_id: Some(id),
+            ..input
+        }),
+    )
+    .await
 }
 
 async fn set_advanced_power(
@@ -7350,15 +7302,51 @@ async fn devd_compat_session(
     })))
 }
 
-fn normalize_manual_charge_action(action: &str) -> Result<&'static str, HttpError> {
-    match action.trim().to_ascii_lowercase().as_str() {
-        "start" => Ok("start"),
-        "stop" => Ok("stop"),
-        _ => Err(HttpError::non_retryable(
-            "manual_charge_control_invalid",
-            "manual charge action must be start or stop",
-        )),
-    }
+fn manual_charge_control_body(
+    input: &ManualChargeControlRequest,
+) -> Result<(&'static str, Value), HttpError> {
+    let (action, mut body) = match input.action.trim().to_ascii_lowercase().as_str() {
+        "start" => ("start", json!({})),
+        "stop" => ("stop", json!({})),
+        "start_reviewed" => {
+            let reviewed = input.reviewed.as_ref().ok_or_else(|| {
+                HttpError::non_retryable(
+                    "manual_charge_control_invalid",
+                    "reviewed START requires preferences and the expected bound path",
+                )
+            })?;
+            let supported_target = matches!(
+                reviewed.target.as_str(),
+                "pack_3v7" | "rsoc_80" | "full_100"
+            );
+            let supported_speed = matches!(reviewed.speed.as_str(), "ma_100" | "ma_500");
+            let supported_timer = matches!(reviewed.timer_h, 1 | 2 | 6);
+            let supported_path = matches!(reviewed.power_path.as_str(), "auto" | "dcin" | "usbc");
+            let supported_bound_path =
+                matches!(reviewed.expected_bound_path.as_str(), "dcin" | "usbc");
+            if !(supported_target
+                && supported_speed
+                && supported_timer
+                && supported_path
+                && supported_bound_path)
+            {
+                return Err(HttpError::non_retryable(
+                    "manual_charge_control_invalid",
+                    "reviewed START contains unsupported preferences or bound path",
+                ));
+            }
+            ("start_reviewed", json!(reviewed))
+        }
+        _ => {
+            return Err(HttpError::non_retryable(
+                "manual_charge_control_invalid",
+                "manual charge action must be start, start_reviewed, or stop",
+            ));
+        }
+    };
+    body["action"] = json!(action);
+    body["confirm_loop"] = json!(input.confirm_loop.unwrap_or(false));
+    Ok((action, body))
 }
 
 fn merge_charge_control_into_cached_status(state: &AppState, device_id: &str, response: &Value) {
@@ -7754,6 +7742,12 @@ fn resolve_settings_control_target(
         let device = guard.devices.get(&lease.device_id).ok_or_else(|| {
             HttpError::not_found("device_not_found", "leased device is not known")
         })?;
+        if target_device_id.is_some_and(|target| !device_matches_identity_id(device, target)) {
+            return Err(HttpError::non_retryable(
+                "web_session_device_mismatch",
+                "Web USB lease does not belong to the requested device",
+            ));
+        }
         if !matches!(device.transport, DeviceTransport::NativeSerial) {
             return Err(HttpError::non_retryable(
                 "devd_usb_session_required",
@@ -7921,6 +7915,7 @@ where
             "USB settings frame requires a USB target",
         ));
     };
+    verify_usb_control_target(state, device_id).await?;
     let request_id = format!("devd-safe-{}", Utc::now().timestamp_millis());
     if let Value::Object(object) = &mut frame {
         object.insert("request_id".to_string(), Value::String(request_id.clone()));
@@ -7973,6 +7968,7 @@ where
             "LAN settings request requires a LAN target",
         ));
     };
+    verify_lan_control_target(state, device_id, address).await?;
     let tx_payload = request
         .body
         .as_ref()
@@ -8049,6 +8045,7 @@ async fn send_lan_json_request(
     log_target: &str,
     log_message: &str,
 ) -> Result<Value, HttpError> {
+    verify_lan_control_target(state, device_id, address).await?;
     let tx_payload = request
         .body
         .as_ref()
@@ -8147,17 +8144,109 @@ fn ensure_wifi_runtime_supported(
     ))
 }
 
-async fn wait_for_wifi_connected(
+async fn verify_lan_control_target(
     state: &AppState,
-    target: &SettingsControlTarget,
-) -> Result<Value, HttpError> {
-    wait_for_wifi_state(state, target, "connected").await
+    device_id: &str,
+    address: &str,
+) -> Result<(), HttpError> {
+    let expected_device_id = {
+        let guard = state.inner.lock().expect("state lock");
+        guard
+            .devices
+            .get(device_id)
+            .and_then(device_logical_device_id)
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                HttpError::retryable(
+                    "lan_identity_missing",
+                    "LAN target has no cached device identity to verify",
+                )
+            })?
+    };
+    let identity = lan_http_json(address, "GET", "/api/v1/identity", None).await?;
+    if probe_identity_device_id(&identity) != Some(expected_device_id.as_str()) {
+        return Err(HttpError::non_retryable(
+            "lan_identity_mismatch",
+            format!("LAN address {address} no longer identifies as {expected_device_id}"),
+        ));
+    }
+    Ok(())
+}
+
+async fn verify_usb_control_target(state: &AppState, device_id: &str) -> Result<(), HttpError> {
+    let (port_path, monitor_command_tx, expected_device_id) = {
+        let guard = state.inner.lock().expect("state lock");
+        let device = guard
+            .devices
+            .get(device_id)
+            .ok_or_else(|| HttpError::not_found("device_not_found", "USB device is not known"))?;
+        let expected = device_logical_device_id(device)
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                HttpError::retryable(
+                    "usb_identity_missing",
+                    "USB target has no cached device identity to verify",
+                )
+            })?;
+        (
+            device.port_path.clone().ok_or_else(|| {
+                HttpError::retryable("device_port_missing", "USB target has no port path")
+            })?,
+            guard
+                .monitors
+                .get(device_id)
+                .and_then(|monitor| monitor.command_tx.clone()),
+            expected,
+        )
+    };
+    let identity = match read_device_identity_async(
+        state,
+        device_id,
+        port_path.clone(),
+        monitor_command_tx.clone(),
+    )
+    .await
+    {
+        Ok(identity) => identity,
+        Err(error) if is_native_monitor_command_error(&error) => {
+            read_device_identity_async(state, device_id, port_path, None).await?
+        }
+        Err(error) => return Err(error),
+    };
+    if probe_identity_device_id(&identity) != Some(expected_device_id.as_str()) {
+        return Err(HttpError::non_retryable(
+            "usb_identity_mismatch",
+            "USB path no longer identifies as the selected device",
+        ));
+    }
+    Ok(())
+}
+
+fn wifi_response_generation(response: &Value) -> Option<u64> {
+    response
+        .get("response")
+        .unwrap_or(response)
+        .get("config_generation")
+        .and_then(Value::as_u64)
+}
+
+fn wifi_network_matches(network: &Value, expected_state: &str, generation: Option<u64>) -> bool {
+    network.get("state").and_then(Value::as_str) == Some(expected_state)
+        && generation.is_some_and(|generation| {
+            network.get("config_generation").and_then(Value::as_u64) == Some(generation)
+        })
+        && (expected_state != "connected"
+            || network
+                .get("ipv4")
+                .and_then(Value::as_str)
+                .is_some_and(|ip| !ip.is_empty()))
 }
 
 async fn wait_for_wifi_state(
     state: &AppState,
     target: &SettingsControlTarget,
     expected_state: &str,
+    generation: Option<u64>,
 ) -> Result<Value, HttpError> {
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
     let mut last_network = Value::Null;
@@ -8197,22 +8286,22 @@ async fn wait_for_wifi_state(
             update_device_status_snapshot(state, &device_id, status.clone());
             last_network = network.clone();
         }
-        match network.get("state").and_then(Value::as_str) {
-            Some(state) if state == expected_state => return Ok(network),
-            Some("error") if expected_state != "disabled" => {
-                return Err(HttpError::retryable(
-                    "wifi_connect_failed",
-                    format!(
-                        "WiFi failed to connect: {}",
-                        network
-                            .get("last_error")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unknown")
-                    ),
-                ));
-            }
-            _ => tokio::time::sleep(Duration::from_millis(750)).await,
+        if wifi_network_matches(&network, expected_state, generation) {
+            return Ok(network);
         }
+        if expected_state != "disabled" && wifi_network_matches(&network, "error", generation) {
+            return Err(HttpError::retryable(
+                "wifi_connect_failed",
+                format!(
+                    "WiFi configuration saved; the device reported {} while connecting",
+                    network
+                        .get("last_error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                ),
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(750)).await;
     }
     Err(HttpError::retryable(
         if expected_state == "disabled" {
@@ -12668,6 +12757,140 @@ mod tests {
         .expect_err("Web release without a lease must be rejected");
 
         assert_eq!(error.0.code, "web_session_required");
+    }
+
+    #[test]
+    fn review_verified_charge_request_preserves_expected_path_and_preferences() {
+        let body = json!({
+            "action": "start_reviewed",
+            "target": "rsoc_80",
+            "speed": "ma_100",
+            "timer_h": 2,
+            "power_path": "auto",
+            "expected_bound_path": "dcin",
+            "confirm_loop": false,
+        });
+        let request = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(
+            manual_charge_control_body(&request).unwrap(),
+            ("start_reviewed", body)
+        );
+        let incomplete = serde_json::from_value(json!({"action": "start_reviewed"})).unwrap();
+        assert_eq!(
+            manual_charge_control_body(&incomplete).unwrap_err().0.code,
+            "manual_charge_control_invalid"
+        );
+        let invalid = serde_json::from_value(json!({
+            "action": "start_reviewed",
+            "target": "rsoc_80",
+            "speed": "ma_1000",
+            "timer_h": 2,
+            "power_path": "auto",
+            "expected_bound_path": "dcin"
+        }))
+        .unwrap();
+        assert_eq!(
+            manual_charge_control_body(&invalid).unwrap_err().0.code,
+            "manual_charge_control_invalid"
+        );
+    }
+
+    #[test]
+    fn review_wifi_proof_cannot_reuse_a_previous_connected_snapshot() {
+        let ack = json!({"response": {"config_generation": 8}});
+        let generation = wifi_response_generation(&ack);
+        assert!(!wifi_network_matches(
+            &json!({"state": "connected", "config_generation": 7, "ipv4": "192.0.2.42"}),
+            "connected",
+            generation
+        ));
+        assert!(!wifi_network_matches(
+            &json!({"state": "connected", "config_generation": 8}),
+            "connected",
+            generation
+        ));
+        assert!(wifi_network_matches(
+            &json!({"state": "connected", "config_generation": 8, "ipv4": "192.0.2.42"}),
+            "connected",
+            generation
+        ));
+        assert_eq!(wifi_response_generation(&json!({"accepted":true})), None);
+        assert!(!wifi_network_matches(
+            &json!({"state": "connected", "ipv4": "192.0.2.42"}),
+            "connected",
+            None
+        ));
+        assert!(!wifi_network_matches(
+            &json!({"state": "disabled", "config_generation": 8}),
+            "disabled",
+            None
+        ));
+    }
+
+    #[tokio::test]
+    async fn review_precharge_rejects_an_expired_lease_without_touching_a_port() {
+        let error = device_web_bms_low_voltage_precharge(
+            State(create_app_state(false)),
+            Path("fixture-ups-device".to_string()),
+            Json(WebPrechargeRequest {
+                lease_id: "expired".to_string(),
+            }),
+        )
+        .await
+        .expect_err("Web precharge must not use an unowned port");
+        assert_eq!(error.0.code, "web_session_expired");
+    }
+
+    #[tokio::test]
+    async fn review_precharge_rejects_lease_for_another_device() {
+        let state = create_app_state(false);
+        {
+            let mut guard = state.inner.lock().expect("state lock");
+            guard.devices.insert(
+                "usb-a".into(),
+                DeviceRecord {
+                    id: "usb-a".into(),
+                    display_name: "USB CDC".into(),
+                    port_path: Some("/tmp/fixture-usb-a".into()),
+                    lan_address: None,
+                    lan_conflict_addresses: Vec::new(),
+                    companion_lan_candidate: None,
+                    transport: DeviceTransport::NativeSerial,
+                    binding: None,
+                    connection: ConnectionState::Connected,
+                    identity: Some(json!({"device_id": "mains-aegis-usb-a"})),
+                    status: None,
+                    status_updated_at: None,
+                    diag_snapshot: None,
+                    diag_snapshot_updated_at: None,
+                    selected_artifact_id: None,
+                    log_decode: LogDecodeState::default(),
+                    settings: default_settings(),
+                    logs: VecDeque::new(),
+                    trace: VecDeque::new(),
+                    last_power_event_signature: None,
+                },
+            );
+            guard.web_leases.insert(
+                "fixture-lease".into(),
+                WebUsbLease {
+                    lease_id: "fixture-lease".into(),
+                    device_id: "usb-a".into(),
+                    identity_device_id: Some("mains-aegis-usb-a".into()),
+                    expires_at: Instant::now() + Duration::from_secs(60),
+                },
+            );
+        }
+        let error = device_web_bms_low_voltage_precharge(
+            State(state),
+            Path("different-device".to_string()),
+            Json(WebPrechargeRequest {
+                lease_id: "fixture-lease".to_string(),
+            }),
+        )
+        .await
+        .expect_err("a lease must not authorize recovery against a different device");
+        assert_eq!(error.0.code, "web_session_device_mismatch");
     }
 
     #[tokio::test]

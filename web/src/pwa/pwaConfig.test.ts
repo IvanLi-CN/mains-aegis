@@ -82,23 +82,38 @@ describe("PWA workbox contract", () => {
     expect(options.workbox?.navigateFallback).toBe("index.html");
     expect(options.workbox?.maximumFileSizeToCacheInBytes).toBeGreaterThan(7 * 1024 * 1024);
     expect(options.workbox?.navigateFallbackDenylist).toHaveLength(3);
-    expect(options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/api/status"))).toBe(true);
-    expect(options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/events"))).toBe(true);
-    expect(options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/mains-aegis/docs/"))).toBe(true);
-    expect(options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/mains-aegis/connect"))).toBe(false);
+    expect(
+      options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/api/status")),
+    ).toBe(true);
+    expect(
+      options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test("/events")),
+    ).toBe(true);
+    expect(
+      options.workbox?.navigateFallbackDenylist?.some((pattern) =>
+        pattern.test("/mains-aegis/docs/"),
+      ),
+    ).toBe(true);
+    expect(
+      options.workbox?.navigateFallbackDenylist?.some((pattern) =>
+        pattern.test("/mains-aegis/devices/demo/api?demo=true"),
+      ),
+    ).toBe(false);
   });
 
   test("keeps absolute deployment bases on the app shell fallback", () => {
     const options = createPwaOptions("/mains-aegis/");
     expect(options.workbox?.navigateFallback).toBe("index.html");
+    const denied = (path: string) =>
+      options.workbox?.navigateFallbackDenylist?.some((pattern) => pattern.test(path));
+    expect(denied("/mains-aegis/api/v1/status?fresh=true")).toBe(true);
+    expect(denied("/mains-aegis/events?device=demo")).toBe(true);
+    expect(denied("/mains-aegis/devices/demo/api?demo=true")).toBe(false);
   });
 });
 
 describe("PWA service worker registration target", () => {
   test("roots relative Pages builds at the deployed app root on deep routes", () => {
-    expect(
-      resolveServiceWorkerTarget("./", "/mains-aegis/devices/demo"),
-    ).toEqual({
+    expect(resolveServiceWorkerTarget("./", "/mains-aegis/devices/demo")).toEqual({
       scriptUrl: "/mains-aegis/sw.js",
       scope: "/mains-aegis/",
     });
@@ -109,9 +124,7 @@ describe("PWA service worker registration target", () => {
   });
 
   test("keeps explicit deployment subpaths stable", () => {
-    expect(
-      resolveServiceWorkerTarget("/mains-aegis/", "/mains-aegis/devices/demo"),
-    ).toEqual({
+    expect(resolveServiceWorkerTarget("/mains-aegis/", "/mains-aegis/devices/demo")).toEqual({
       scriptUrl: "/mains-aegis/sw.js",
       scope: "/mains-aegis/",
     });

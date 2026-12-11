@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-
+import { loadFirmwareCatalogFromUrl } from "../api/client";
 import type { FirmwareArtifact, Identity } from "../api/types";
 import {
   firmwareArtifactFileUrl,
   firmwareArtifactHasWebFlashImages,
-  firmwareArtifactMatchesIdentity,
   firmwareArtifactImageFiles,
+  firmwareArtifactMatchesIdentity,
   resolveFirmwareCatalogArtifacts,
 } from "./catalog";
 
@@ -27,7 +27,13 @@ const artifact: FirmwareArtifact = {
   },
   files: [
     { kind: "elf", path: "artifact/esp-firmware", sha256: "0".repeat(64), size: 16 },
-    { kind: "image", path: "artifact/merged.bin", sha256: "1".repeat(64), size: 32, flash_address: 0 },
+    {
+      kind: "image",
+      path: "artifact/merged.bin",
+      sha256: "1".repeat(64),
+      size: 32,
+      flash_address: 0,
+    },
     { kind: "image", path: "artifact/no-address.bin", sha256: "2".repeat(64), size: 32 },
   ],
 };
@@ -69,6 +75,27 @@ const identity = {
 } satisfies Identity;
 
 describe("firmware catalog helpers", () => {
+  test("the API client forwards catalog cancellation to a same-origin fetch", async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedSignal: AbortSignal | undefined;
+    let requestedUrl = "";
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrl = String(input);
+        requestedSignal = init?.signal ?? undefined;
+        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+      },
+    });
+    const controller = new AbortController();
+    try {
+      await loadFirmwareCatalogFromUrl("/firmware/catalog.json", { signal: controller.signal });
+    } finally {
+      Object.defineProperty(globalThis, "fetch", { configurable: true, value: originalFetch });
+    }
+    expect(requestedUrl).toBe("/firmware/catalog.json");
+    expect(requestedSignal).toBe(controller.signal);
+  });
   test("matches artifact identity by build, profile, and feature set", () => {
     expect(firmwareArtifactMatchesIdentity(artifact, identity)).toBe(true);
     expect(firmwareArtifactMatchesIdentity({ ...artifact, features: [] }, identity)).toBe(false);
@@ -76,7 +103,13 @@ describe("firmware catalog helpers", () => {
 
   test("uses only image files with explicit flash addresses for Web Serial flashing", () => {
     expect(firmwareArtifactImageFiles(artifact)).toEqual([
-      { kind: "image", path: "artifact/merged.bin", sha256: "1".repeat(64), size: 32, flash_address: 0 },
+      {
+        kind: "image",
+        path: "artifact/merged.bin",
+        sha256: "1".repeat(64),
+        size: 32,
+        flash_address: 0,
+      },
     ]);
     expect(firmwareArtifactHasWebFlashImages(artifact)).toBe(true);
     expect(
@@ -97,13 +130,24 @@ describe("firmware catalog helpers", () => {
     const resolution = resolveFirmwareCatalogArtifacts(bundled, release);
 
     expect(resolution.overridden_release_count).toBe(1);
-    expect(resolution.artifacts.map((entry) => entry.artifact.artifact_id)).toEqual(["shared", "release-only"]);
-    expect(resolution.artifacts.find((entry) => entry.artifact.artifact_id === "shared")?.source).toBe("bundled_overrides_release");
-    expect(resolution.artifacts.find((entry) => entry.artifact.artifact_id === "shared")?.release_duplicate?.build_id).toBe("release-build");
+    expect(resolution.artifacts.map((entry) => entry.artifact.artifact_id)).toEqual([
+      "shared",
+      "release-only",
+    ]);
+    expect(
+      resolution.artifacts.find((entry) => entry.artifact.artifact_id === "shared")?.source,
+    ).toBe("bundled_overrides_release");
+    expect(
+      resolution.artifacts.find((entry) => entry.artifact.artifact_id === "shared")
+        ?.release_duplicate?.build_id,
+    ).toBe("release-build");
   });
 
   test("uses devd manifest paths exposed by the dev firmware catalog", () => {
-    const resolution = resolveFirmwareCatalogArtifacts([{ ...artifact, devd_manifest_path: "/tmp/mains-aegis/manifest.json" }], []);
+    const resolution = resolveFirmwareCatalogArtifacts(
+      [{ ...artifact, devd_manifest_path: "/tmp/mains-aegis/manifest.json" }],
+      [],
+    );
 
     expect(resolution.artifacts[0]?.manifest_path).toBe("/tmp/mains-aegis/manifest.json");
   });
@@ -111,10 +155,10 @@ describe("firmware catalog helpers", () => {
   test("resolves bundled and release artifact file URLs from their source", () => {
     expect(
       firmwareArtifactFileUrl(
-        { artifact, source: "bundled", catalog_url: "/firmware/firmware-catalog.json" },
+        { artifact, source: "bundled", catalog_url: "/mains-aegis/firmware/firmware-catalog.json" },
         "artifact/merged.bin",
       ),
-    ).toBe("/firmware/artifact/merged.bin");
+    ).toBe("/mains-aegis/firmware/artifact/merged.bin");
     expect(
       firmwareArtifactFileUrl(
         {

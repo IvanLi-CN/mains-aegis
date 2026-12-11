@@ -376,7 +376,27 @@ pub fn render_status_json_with_device_id<const N: usize>(
     json_field_opt_u16(buf, "pack_mv", status.battery_pack_mv, true);
     json_field_opt_i16(buf, "current_ma", status.battery_current_ma, true);
     json_field_opt_u16(buf, "soc_pct", status.battery_soc_pct, true);
+    json_field_opt_u16(
+        buf,
+        "remaining_capacity_mah",
+        status.battery_remaining_capacity_mah,
+        true,
+    );
+    json_field_opt_u16(
+        buf,
+        "full_charge_capacity_mah",
+        status.battery_full_charge_capacity_mah,
+        true,
+    );
+    json_field_opt_u32(buf, "energy_mwh", status.battery_energy_mwh, true);
+    json_field_opt_u32(
+        buf,
+        "full_capacity_mwh",
+        status.battery_full_capacity_mwh,
+        true,
+    );
     json_field_opt_u16_array(buf, "cell_mv", status.battery_cell_mv, true);
+    json_field_opt_i16_array(buf, "cell_temp_c", status.battery_cell_temp_c, true);
     json_field_opt_u16(buf, "cell_delta_mv", status.battery_cell_delta_mv, true);
     json_field_opt_bool(buf, "balance_enabled", status.battery_balance_enabled, true);
     json_field_opt_bool(
@@ -453,6 +473,7 @@ pub fn render_status_json_with_device_id<const N: usize>(
         status.network.state.as_str(),
         status.network.ipv4,
         status.network.last_error.map(|err| err.as_str()),
+        status.network.config_generation,
     );
     let boot = crate::boot_recovery::diagnostics();
     let _ = buf.push_str(",\"boot\":{");
@@ -2305,11 +2326,13 @@ fn write_network_summary_object<const N: usize>(
     state: &str,
     ipv4: Option<[u8; 4]>,
     last_error: Option<&str>,
+    config_generation: Option<u32>,
 ) {
     let _ = buf.push('{');
     json_field_str(buf, "state", state, true);
     json_field_opt_ipv4(buf, "ipv4", ipv4, true);
-    json_field_opt_str(buf, "last_error", last_error, false);
+    json_field_opt_str(buf, "last_error", last_error, true);
+    json_field_opt_u32(buf, "config_generation", config_generation, false);
     let _ = buf.push('}');
 }
 
@@ -2690,6 +2713,29 @@ fn json_field_opt_u16_array<const N: usize>(
     }
 }
 
+fn json_field_opt_i16_array<const N: usize>(
+    buf: &mut String<N>,
+    key: &str,
+    value: [Option<i16>; 4],
+    trailing_comma: bool,
+) {
+    let _ = write!(buf, "\"{}\":[", key);
+    for (index, item) in value.iter().enumerate() {
+        if index != 0 {
+            let _ = buf.push(',');
+        }
+        if let Some(item) = item {
+            let _ = write!(buf, "{}", item);
+        } else {
+            let _ = buf.push_str("null");
+        }
+    }
+    let _ = buf.push(']');
+    if trailing_comma {
+        let _ = buf.push(',');
+    }
+}
+
 fn json_field_opt_u8_array<const N: usize>(
     buf: &mut String<N>,
     key: &str,
@@ -2826,6 +2872,7 @@ mod tests {
             &derive_device_identity([0x30, 0xae, 0xa4, 0x12, 0x34, 0x56]),
             WifiSnapshot {
                 state: WifiConnectionState::Connected,
+                config_generation: Some(7),
                 ipv4: Some([192, 168, 31, 15]),
                 gateway: Some([192, 168, 31, 1]),
                 dns: Some([1, 1, 1, 1]),
@@ -2866,7 +2913,8 @@ mod tests {
 
     #[test]
     fn status_json_keeps_network_summary() {
-        let mut body = String::<2048>::new();
+        // Matches HTTP_RESPONSE_BODY_CAP; the full status must fit with the network tail.
+        let mut body = String::<3072>::new();
         let mut status = UpsStatusSnapshot::empty();
         status.mode = "backup";
         status.host_power_profile = Some("power_saver");
@@ -2893,11 +2941,17 @@ mod tests {
         status.battery_balance_mask = Some(0b1010);
         status.battery_balance_cell = None;
         status.battery_balance_min_start_delta_mv = Some(3);
+        status.battery_remaining_capacity_mah = Some(2_750);
+        status.battery_full_charge_capacity_mah = Some(5_000);
+        status.battery_energy_mwh = Some(41_000);
+        status.battery_full_capacity_mwh = Some(76_000);
+        status.battery_cell_temp_c = [Some(31), Some(32), Some(30), Some(33)];
         status.battery_charge_fet_on = Some(false);
         status.battery_discharge_fet_on = Some(true);
         status.battery_precharge_fet_on = Some(false);
         status.network = NetworkUiSummary::from_wifi(WifiSnapshot {
             state: WifiConnectionState::Error,
+            config_generation: Some(7),
             ipv4: None,
             gateway: None,
             dns: None,
@@ -2906,8 +2960,28 @@ mod tests {
             rssi_dbm: None,
             mac: None,
         });
+        status.charge_control = crate::net_types::ChargeControlSnapshot {
+            mode: "manual",
+            manual_active: true,
+            takeover: true,
+            stop_inhibit: false,
+            last_stop_reason: "timer_expired",
+            remaining_minutes: Some(360),
+            requested_power_path: "auto",
+            bound_power_path: Some("usbc"),
+            binding_reason: Some("usb_pd_high_power"),
+            start_state: "ready",
+            start_block_reason: None,
+            loop_confirmation_required: false,
+            loop_override_active: false,
+            output_power_w10: Some(u32::MAX),
+            power_telemetry_fresh: true,
+        };
         render_status_json(&mut body, status);
         assert!(body.as_str().contains("\"mode\":\"backup\""));
+        assert!(body.as_str().contains("\"config_generation\":7"));
+        assert!(body.as_str().contains("\"output_power_w10\":4294967295"));
+        assert!(body.len() < body.capacity());
         assert!(body
             .as_str()
             .contains("\"host\":{\"power_profile\":\"power_saver\"}"));
@@ -2937,6 +3011,11 @@ mod tests {
         assert!(body.as_str().contains("\"balance_active\":true"));
         assert!(body.as_str().contains("\"balance_mask\":10"));
         assert!(body.as_str().contains("\"balance_min_start_delta_mv\":3"));
+        assert!(body.as_str().contains("\"remaining_capacity_mah\":2750"));
+        assert!(body.as_str().contains("\"full_charge_capacity_mah\":5000"));
+        assert!(body.as_str().contains("\"energy_mwh\":41000"));
+        assert!(body.as_str().contains("\"full_capacity_mwh\":76000"));
+        assert!(body.as_str().contains("\"cell_temp_c\":[31,32,30,33]"));
         assert!(body.as_str().contains("\"charge_fet_on\":false"));
         render_status_json_with_device_id(&mut body, status, Some("mains-aegis-123456"));
         assert!(body
@@ -2945,6 +3024,15 @@ mod tests {
         assert!(body.as_str().contains("\"discharge_fet_on\":true"));
         assert!(body.as_str().contains("\"precharge_fet_on\":false"));
         assert!(body.as_str().contains("\"last_error\":\"link_lost\""));
+        // A full status must fit the response buffer without truncation.
+        assert!(
+            body.len() < body.capacity(),
+            "status JSON must fit the response buffer"
+        );
+        let parsed =
+            serde_json::from_str::<Value>(body.as_str()).expect("status JSON should be valid");
+        assert_eq!(parsed["network"]["last_error"].as_str(), Some("link_lost"));
+        assert_eq!(parsed["network"]["config_generation"].as_u64(), Some(7));
     }
 
     #[test]
@@ -2969,6 +3057,7 @@ mod tests {
         status.battery_cell_mv = [Some(3812), Some(3817), Some(3809), Some(3822)];
         status.network = NetworkUiSummary::from_wifi(WifiSnapshot {
             state: WifiConnectionState::Error,
+            config_generation: Some(7),
             ipv4: None,
             gateway: None,
             dns: None,

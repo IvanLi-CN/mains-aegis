@@ -1,19 +1,27 @@
-import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { VitePWA, type ManifestOptions, type VitePWAOptions } from "vite-plugin-pwa";
+import { type ManifestOptions, VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 
-const devdUrl = process.env.MAINS_AEGIS_DEVD_URL ?? process.env.VITE_DEFAULT_DEVD_URL ?? process.env.VITE_DEVD_API_BASE ?? "http://127.0.0.1:30080";
+const devdUrl =
+  process.env.MAINS_AEGIS_DEVD_URL ??
+  process.env.VITE_DEFAULT_DEVD_URL ??
+  process.env.VITE_DEVD_API_BASE ??
+  "http://127.0.0.1:30080";
 const appBase = normalizeBase(process.env.PAGES_BASE ?? process.env.VITE_BASE);
-const appRuntimeMode = process.env.VITE_APP_RUNTIME_MODE ?? (process.env.PAGES_BASE ? "public_static" : "unknown");
+const appRuntimeMode =
+  process.env.VITE_APP_RUNTIME_MODE ?? (process.env.PAGES_BASE ? "public_static" : "unknown");
 const webRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(webRoot, "..");
 const publicFirmwareRoot = resolve(webRoot, "public/firmware");
-const localFirmwareArtifactsRoot = resolve(repoRoot, process.env.MAINS_AEGIS_FIRMWARE_ARTIFACTS_DIR ?? "firmware/target/mains-aegis-artifacts");
+const localFirmwareArtifactsRoot = resolve(
+  repoRoot,
+  process.env.MAINS_AEGIS_FIRMWARE_ARTIFACTS_DIR ?? "firmware/target/mains-aegis-artifacts",
+);
 const firmwareTargetRoot = resolve(repoRoot, "firmware/target");
 const devFirmwareCacheRoot = resolve(repoRoot, "tmp/web-dev-firmware");
 const pwaThemeColor = "#183f39";
@@ -33,12 +41,12 @@ function resolvePwaUrl(base: string, path: string): string {
   return `${base}${normalizedPath}`;
 }
 
-function createNavigationFallbackDenylist(): RegExp[] {
-  return [
-    /(?:^|\/)api(?:\/|$)/,
-    /(?:^|\/)events(?:\/|$)/,
-    /(?:^|\/)docs(?:\/|$)/,
-  ];
+function createNavigationFallbackDenylist(base: string): RegExp[] {
+  const scope =
+    base === "./"
+      ? "/(?:(?!devices/|connect/)[^/?]+/)*"
+      : base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return ["api", "events", "docs"].map((segment) => new RegExp(`^${scope}${segment}(?:/|\\?|$)`));
 }
 
 export function createPwaManifest(base: string = appBase): Partial<ManifestOptions> {
@@ -99,14 +107,16 @@ export function createPwaOptions(base: string = appBase): Partial<VitePWAOptions
       importScripts: ["pwa-navigation-fallback.js"],
       maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
       navigateFallback: "index.html",
-      navigateFallbackDenylist: createNavigationFallbackDenylist(),
+      navigateFallbackDenylist: createNavigationFallbackDenylist(base),
     },
   };
 }
 
 function pwaPluginEnabled(): boolean {
   const lifecycle = process.env.npm_lifecycle_event ?? "";
-  return lifecycle !== "storybook" && lifecycle !== "build-storybook" && process.env.STORYBOOK !== "true";
+  return (
+    lifecycle !== "storybook" && lifecycle !== "build-storybook" && process.env.STORYBOOK !== "true"
+  );
 }
 
 type FirmwareArtifactFile = {
@@ -189,7 +199,9 @@ function devFirmwarePlugin(): Plugin {
             return;
           }
         } catch (error) {
-          server.config.logger.warn(`dev firmware catalog failed: ${error instanceof Error ? error.message : String(error)}`);
+          server.config.logger.warn(
+            `dev firmware catalog failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         next();
       });
@@ -231,7 +243,11 @@ async function loadLocalArtifactRecords(): Promise<FirmwareArtifactRecord[]> {
   return loadManifestRecords(localFirmwareArtifactsRoot, 20, true);
 }
 
-async function loadManifestRecords(root: string, priority: number, strictFiles: boolean): Promise<FirmwareArtifactRecord[]> {
+async function loadManifestRecords(
+  root: string,
+  priority: number,
+  strictFiles: boolean,
+): Promise<FirmwareArtifactRecord[]> {
   const entries = await safeReadDir(root);
   const records: FirmwareArtifactRecord[] = [];
   for (const entry of entries) {
@@ -256,7 +272,10 @@ async function loadDevdFirmwareRecords(): Promise<FirmwareArtifactRecord[]> {
   const devices = Array.isArray(devicesPayload?.devices) ? devicesPayload.devices : [];
   const records: FirmwareArtifactRecord[] = [];
   for (const device of devices) {
-    const selected = await fetchJsonWithTimeout(`${devdUrl}/api/v1/devices/${encodeURIComponent(String(device.id))}/artifact`, 700);
+    const selected = await fetchJsonWithTimeout(
+      `${devdUrl}/api/v1/devices/${encodeURIComponent(String(device.id))}/artifact`,
+      700,
+    );
     const selectedArtifact = selected?.artifact;
     if (selectedArtifact) {
       const record = await makeFirmwareRecord(selectedArtifact, null, 40, false);
@@ -272,7 +291,12 @@ async function loadDevdFirmwareRecords(): Promise<FirmwareArtifactRecord[]> {
   return records;
 }
 
-async function makeFirmwareRecord(raw: unknown, sourceRoot: string | null, priority: number, strictFiles: boolean): Promise<FirmwareArtifactRecord | null> {
+async function makeFirmwareRecord(
+  raw: unknown,
+  sourceRoot: string | null,
+  priority: number,
+  strictFiles: boolean,
+): Promise<FirmwareArtifactRecord | null> {
   if (!isFirmwareArtifact(raw)) return null;
   const artifactId = raw.artifact_id;
   const files: FirmwareArtifactFile[] = [];
@@ -285,40 +309,19 @@ async function makeFirmwareRecord(raw: unknown, sourceRoot: string | null, prior
       if (strictFiles) return null;
       continue;
     }
-    const source = await resolveArtifactFile(sourceRoot, file);
-    const stats = source ? await safeStat(source) : null;
-    if (!source || !stats?.isFile()) {
+    const entry = await resolveFirmwareFileEntry(artifactId, file, sourceRoot);
+    if (!entry) {
       if (strictFiles) return null;
       continue;
     }
-    const resolvedSource = source;
-    if (stats.size !== file.size || (await sha256File(resolvedSource)) !== file.sha256) {
-      if (strictFiles) return null;
-      continue;
-    }
-
-    const browserPath = `${artifactId}/${basename(resolvedSource)}`;
-    const browserFile: FirmwareArtifactFile = {
-      kind: file.kind,
-      path: browserPath,
-      sha256: file.sha256,
-      size: file.size,
-    };
-    if (typeof file.flash_address === "number") browserFile.flash_address = file.flash_address;
-    files.push(browserFile);
-    fileRoutes.set(browserPath, resolvedSource);
-
-    const devdFile: FirmwareArtifactFile = { ...browserFile, path: resolvedSource };
-    devdFiles.push(devdFile);
+    files.push(entry.browserFile);
+    fileRoutes.set(entry.browserFile.path, entry.source);
+    devdFiles.push({ ...entry.browserFile, path: entry.source });
   }
 
   const artifact: FirmwareArtifact = {
     ...raw,
-    defmt: {
-      ...raw.defmt,
-      elf_sha256: files.find((file) => file.kind === "elf")?.sha256 ?? raw.defmt.elf_sha256 ?? null,
-      metadata_sha256: files.find((file) => file.kind === "defmt_metadata")?.sha256 ?? raw.defmt.metadata_sha256 ?? null,
-    },
+    defmt: resolveDefmtHashes(raw, files),
     files,
   };
   if (devdFiles.length > 0) {
@@ -327,9 +330,46 @@ async function makeFirmwareRecord(raw: unknown, sourceRoot: string | null, prior
   return { artifact, fileRoutes, priority };
 }
 
-function makeObservedFirmwareRecord(identity: { firmware: Record<string, unknown> }): FirmwareArtifactRecord {
+async function resolveFirmwareFileEntry(
+  artifactId: string,
+  file: FirmwareArtifactFile,
+  sourceRoot: string | null,
+): Promise<{ browserFile: FirmwareArtifactFile; source: string } | null> {
+  const source = await resolveArtifactFile(sourceRoot, file);
+  const stats = source ? await safeStat(source) : null;
+  if (!source || !stats?.isFile()) return null;
+  if (stats.size !== file.size || (await sha256File(source)) !== file.sha256) return null;
+  const browserFile: FirmwareArtifactFile = {
+    kind: file.kind,
+    path: `${artifactId}/${basename(source)}`,
+    sha256: file.sha256,
+    size: file.size,
+  };
+  if (typeof file.flash_address === "number") browserFile.flash_address = file.flash_address;
+  return { browserFile, source };
+}
+
+function resolveDefmtHashes(raw: FirmwareArtifact, files: FirmwareArtifactFile[]) {
+  const elfSha256 =
+    files.find((file) => file.kind === "elf")?.sha256 ?? raw.defmt.elf_sha256 ?? null;
+  const metadataSha256 =
+    files.find((file) => file.kind === "defmt_metadata")?.sha256 ??
+    raw.defmt.metadata_sha256 ??
+    null;
+  return {
+    ...raw.defmt,
+    elf_sha256: elfSha256,
+    metadata_sha256: metadataSha256,
+  };
+}
+
+function makeObservedFirmwareRecord(identity: {
+  firmware: Record<string, unknown>;
+}): FirmwareArtifactRecord {
   const firmware = identity.firmware;
-  const features = Array.isArray(firmware.features) ? firmware.features.filter((item): item is string => typeof item === "string") : [];
+  const features = Array.isArray(firmware.features)
+    ? firmware.features.filter((item): item is string => typeof item === "string")
+    : [];
   const profile = isProfile(firmware.build_profile) ? firmware.build_profile : "dev";
   const buildId = typeof firmware.build_id === "string" ? firmware.build_id : "unknown";
   const gitSha = typeof firmware.git_sha === "string" ? firmware.git_sha : "unknown";
@@ -413,7 +453,10 @@ function resolveArtifactFilePath(sourceRoot: string | null, path: string): strin
   return resolve(sourceRoot ?? repoRoot, path);
 }
 
-async function resolveArtifactFile(sourceRoot: string | null, file: FirmwareArtifactFile): Promise<string | null> {
+async function resolveArtifactFile(
+  sourceRoot: string | null,
+  file: FirmwareArtifactFile,
+): Promise<string | null> {
   const direct = resolveArtifactFilePath(sourceRoot, file.path);
   if (await artifactFileMatches(direct, file)) return direct;
   return findMatchingArtifactFile(file);
@@ -441,7 +484,9 @@ async function artifactFileMatches(path: string, file: FirmwareArtifactFile): Pr
 }
 
 async function sha256File(path: string): Promise<string> {
-  return createHash("sha256").update(await readFile(path)).digest("hex");
+  return createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
 }
 
 async function safeReadDir(path: string): Promise<string[]> {
@@ -460,21 +505,33 @@ async function safeStat(path: string) {
   }
 }
 
-async function readJson(path: string): Promise<any | null> {
+async function readJson(path: string): Promise<Record<string, unknown> | null> {
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<any | null> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown> | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
     if (!response.ok) return null;
-    return await response.json();
+    const payload: unknown = await response.json();
+    return typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   } finally {
@@ -482,7 +539,14 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<any
   }
 }
 
-function sendJson(res: { statusCode: number; setHeader: (name: string, value: string) => void; end: (body: string) => void }, payload: unknown) {
+function sendJson(
+  res: {
+    statusCode: number;
+    setHeader: (name: string, value: string) => void;
+    end: (body: string) => void;
+  },
+  payload: unknown,
+) {
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");

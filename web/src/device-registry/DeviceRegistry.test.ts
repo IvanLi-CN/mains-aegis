@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import type { DeviceRecord } from "../api/types";
 import {
   canApplyDeviceRead,
   isDevdLeaseInvalidError,
@@ -7,12 +7,34 @@ import {
   loadUsbProbeSettings,
   markClosedRuntimeUnavailableRecord,
   recoverReadRecord,
-  resolveManualHttpChannelPersistence,
   rememberedHttpBaseUrls,
+  resolveManualHttpChannelPersistence,
   sameDeviceRuntime,
   waitForPendingDevdLeaseRelease,
 } from "./DeviceRegistry";
-import type { DeviceRecord } from "../api/types";
+import { disconnectDevdSerialDevice } from "./registry-runtime";
+import { wifiAssociationVerified } from "./registry-serial";
+import { persistedTargetsForRecord } from "./registry-storage";
+
+function defined<T>(value: T | null | undefined, what: string): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
+test("old and addressless WiFi snapshots cannot prove a new configuration was applied", () => {
+  const network = { state: "connected", ipv4: "192.0.2.42" };
+  expect(wifiAssociationVerified(network, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 7 }, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 8, ipv4: null }, 8)).toBe(false);
+  expect(wifiAssociationVerified({ ...network, config_generation: 8 }, 8)).toBe(true);
+});
+
+test("a connected snapshot without a matching generation cannot verify a WiFi update", () => {
+  expect(wifiAssociationVerified({ state: "connected", ipv4: "192.0.2.42" }, 8)).toBe(false);
+  expect(
+    wifiAssociationVerified({ state: "connected", ipv4: "192.0.2.42", config_generation: 7 }, 8),
+  ).toBe(false);
+});
 
 describe("loadUsbProbeSettings", () => {
   test("skips get_settings for hello frames that do not advertise settings support", async () => {
@@ -38,7 +60,6 @@ describe("loadUsbProbeSettings", () => {
     expect(called).toBe(false);
     expect(settings).toBeNull();
   });
-
   test("falls back to defaults when an older firmware rejects get_settings", async () => {
     const settings = await loadUsbProbeSettings(
       {
@@ -137,41 +158,70 @@ describe("rememberedHttpBaseUrls", () => {
   });
 });
 
+function devdRecoveryTarget(): DeviceRecord["target"] {
+  return {
+    deviceId: "mains-aegis-a1b2c3",
+    baseUrl: "http://127.0.0.1:8765",
+    alias: "Bench A",
+    location: "Lab",
+    addedAt: "2026-06-07T00:00:00.000Z",
+    transport: "devd",
+    preferredTransport: "devd",
+  };
+}
+
+function httpRecoveryTarget(): DeviceRecord["target"] {
+  return {
+    deviceId: "mains-aegis-a1b2c3",
+    baseUrl: "http://mains-aegis-a1b2c3.local",
+    alias: "Bench A",
+    location: "Lab",
+    addedAt: "2026-06-07T00:00:00.000Z",
+    transport: "http",
+  };
+}
+
+function devdSerialState(
+  overrides: Partial<NonNullable<DeviceRecord["serial"]>> = {},
+): NonNullable<DeviceRecord["serial"]> {
+  return {
+    connected: false,
+    source: "devd",
+    baseUrl: "http://127.0.0.1:8765",
+    protocol: "mains-aegis.cdc.v1",
+    logs: [],
+    trace: [],
+    ...overrides,
+  };
+}
+
+function readFailure(
+  code: string,
+  message: string,
+  retryable: boolean,
+): NonNullable<DeviceRecord["error"]> {
+  return { code, message, retryable, details: null };
+}
+
+function recoveryRecord(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
+  return {
+    target: devdRecoveryTarget(),
+    identity: null,
+    network: null,
+    settings: null,
+    status: null,
+    connectionState: "error",
+    streamState: "error",
+    error: readFailure("http_503", "charge control unavailable", true),
+    errorSource: "read",
+    lastUpdated: "2026-06-07T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
 describe("recoverReadRecord", () => {
   test("restores a devd record after a transient read failure", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge control unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+    const record = recoveryRecord({ serial: devdSerialState() });
 
     const recovered = recoverReadRecord(record, "devd");
 
@@ -182,40 +232,9 @@ describe("recoverReadRecord", () => {
   });
 
   test("restores devd ownership when a live web lease remains attached", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge control unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        leaseId: "lease-1",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+    const record = recoveryRecord({
+      serial: devdSerialState({ leaseId: "lease-1" }),
+    });
 
     const recovered = recoverReadRecord(record, "devd");
 
@@ -223,68 +242,20 @@ describe("recoverReadRecord", () => {
   });
 
   test("does not resurrect a devd record after its lease is invalidated", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://127.0.0.1:8765",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "devd",
-        preferredTransport: "devd",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "web_session_expired",
-        message: "lease expired",
-        retryable: false,
-        details: null,
-      },
+    const record = recoveryRecord({
+      error: readFailure("web_session_expired", "lease expired", false),
       errorSource: "transport",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-      serial: {
-        connected: false,
-        source: "devd",
-        baseUrl: "http://127.0.0.1:8765",
-        protocol: "mains-aegis.cdc.v1",
-        logs: [],
-        trace: [],
-      },
-    };
+      serial: devdSerialState(),
+    });
 
     expect(recoverReadRecord(record, "devd")).toBe(record);
   });
 
   test("keeps an active HTTP stream streaming after a read succeeds", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_400",
-        message: "invalid preview",
-        retryable: false,
-        details: null,
-      },
-      errorSource: "read",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
+      error: readFailure("http_400", "invalid preview", false),
+    });
 
     const recovered = recoverReadRecord(record, "http", true);
 
@@ -294,30 +265,13 @@ describe("recoverReadRecord", () => {
   });
 
   test("preserves an online command error while recovering transport state", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
       connectionState: "online",
       streamState: "polling",
-      error: {
-        code: "manual_charge_failed",
-        message: "charge command rejected",
-        retryable: false,
-        details: null,
-      },
+      error: readFailure("manual_charge_failed", "charge command rejected", false),
       errorSource: "command",
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    });
 
     const recovered = recoverReadRecord(record, "http");
 
@@ -328,36 +282,11 @@ describe("recoverReadRecord", () => {
   });
 
   test("restores a preserved command error after a read error recovers", () => {
-    const record: DeviceRecord = {
-      target: {
-        deviceId: "mains-aegis-a1b2c3",
-        baseUrl: "http://mains-aegis-a1b2c3.local",
-        alias: "Bench A",
-        location: "Lab",
-        addedAt: "2026-06-07T00:00:00.000Z",
-        transport: "http",
-      },
-      identity: null,
-      network: null,
-      settings: null,
-      status: null,
-      connectionState: "error",
-      streamState: "error",
-      error: {
-        code: "http_503",
-        message: "charge read unavailable",
-        retryable: true,
-        details: null,
-      },
-      errorSource: "read",
-      commandError: {
-        code: "manual_charge_failed",
-        message: "charge command rejected",
-        retryable: false,
-        details: null,
-      },
-      lastUpdated: "2026-06-07T00:00:00.000Z",
-    };
+    const record = recoveryRecord({
+      target: httpRecoveryTarget(),
+      error: readFailure("http_503", "charge read unavailable", true),
+      commandError: readFailure("manual_charge_failed", "charge command rejected", false),
+    });
 
     const recovered = recoverReadRecord(record, "http");
 
@@ -394,16 +323,51 @@ describe("canApplyDeviceRead", () => {
     };
 
     expect(canApplyDeviceRead(record, request, 2)).toBe(true);
-    expect(
-      canApplyDeviceRead(record, { ...request, baseUrl: record.target.baseUrl }, 2),
-    ).toBe(true);
-    expect(
-      canApplyDeviceRead(record, { ...request, baseUrl: "http://192.168.31.42" }, 2),
-    ).toBe(false);
+    expect(canApplyDeviceRead(record, { ...request, baseUrl: record.target.baseUrl }, 2)).toBe(
+      true,
+    );
+    expect(canApplyDeviceRead(record, { ...request, baseUrl: "http://192.168.31.42" }, 2)).toBe(
+      false,
+    );
     expect(canApplyDeviceRead(record, request, 3)).toBe(false);
+    expect(canApplyDeviceRead(record, { ...request, transport: "devd" }, 2)).toBe(false);
+  });
+
+  test("rejects a Web Serial response while the saved channel is devd", () => {
+    const devdTarget = {
+      ...record.target,
+      transport: "devd" as const,
+      rememberedChannels: {
+        devd: { baseUrl: "", devdDeviceId: "usb-record", seenAt: "" },
+      },
+    };
+    const devdRecord = {
+      ...record,
+      target: devdTarget,
+      serial: {
+        connected: true,
+        source: "devd" as const,
+        baseUrl: "",
+        leaseId: "lease-current",
+        protocol: "mains-aegis.cdc.v1",
+        logs: [],
+        trace: [],
+      },
+    };
     expect(
-      canApplyDeviceRead(record, { ...request, transport: "devd" }, 2),
+      canApplyDeviceRead(
+        devdRecord,
+        { deviceId: record.target.deviceId, transport: "serial", generation: 2 },
+        2,
+      ),
     ).toBe(false);
+    expect(
+      canApplyDeviceRead(
+        devdRecord,
+        { deviceId: record.target.deviceId, transport: "devd", generation: 2 },
+        2,
+      ),
+    ).toBe(true);
   });
 
   test("accepts a response from a remembered fallback endpoint", () => {
@@ -492,6 +456,8 @@ describe("isDevdWriteAvailable", () => {
   });
 
   test("allows lease-less writes for devd LAN channels", () => {
+    const rememberedChannels = defined(baseRecord.target.rememberedChannels, "remembered channels");
+    const devdChannel = defined(rememberedChannels.devd, "remembered devd channel");
     expect(
       isDevdWriteAvailable({
         ...baseRecord,
@@ -499,7 +465,7 @@ describe("isDevdWriteAvailable", () => {
           ...baseRecord.target,
           rememberedChannels: {
             devd: {
-              ...baseRecord.target.rememberedChannels!.devd!,
+              ...devdChannel,
               transport: "lan",
             },
           },
@@ -567,6 +533,25 @@ describe("sameDeviceRuntime", () => {
     lastUpdated: "2026-06-07T00:00:00.000Z",
   };
 
+  test("retains a saved HTTP endpoint when the device is using Web Serial", () => {
+    const http = "http://mains-aegis-a1b2c3.local";
+    const record: DeviceRecord = {
+      ...baseRecord,
+      target: {
+        ...baseRecord.target,
+        baseUrl: "serial:mains-aegis-a1b2c3",
+        transport: "serial",
+        preferredTransport: "serial",
+        rememberedChannels: {
+          http: { baseUrl: http, seenAt: baseRecord.target.addedAt },
+        },
+      },
+    };
+    expect(persistedTargetsForRecord(record)).toEqual([
+      { ...record.target, transport: "http", preferredTransport: "http", baseUrl: http },
+    ]);
+  });
+
   test("rejects a successor record before its stream effect installs", () => {
     expect(
       sameDeviceRuntime(
@@ -574,6 +559,47 @@ describe("sameDeviceRuntime", () => {
         { ...baseRecord, runtimeId: "previous" },
       ),
     ).toBe(false);
+  });
+
+  test("does not disconnect a new devd lease through an expired record's remembered binding", async () => {
+    const serial: NonNullable<DeviceRecord["serial"]> = {
+      connected: false,
+      source: "devd",
+      baseUrl: "http://fixture.invalid",
+      protocol: "mains-aegis.cdc.v1",
+      logs: [],
+      trace: [],
+    };
+    const record: DeviceRecord = {
+      ...baseRecord,
+      serial,
+      target: {
+        ...baseRecord.target,
+        transport: "devd",
+        rememberedChannels: {
+          devd: { baseUrl: "http://fixture.invalid", devdDeviceId: "physical-binding", seenAt: "" },
+        },
+      },
+    };
+    const requests: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        requests.push(String(input));
+        return Response.json({ released: true });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    try {
+      await disconnectDevdSerialDevice(record);
+      expect(requests).toEqual([]);
+      await disconnectDevdSerialDevice({ ...record, serial: { ...serial, leaseId: "old-lease" } });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain("/old-lease");
+      expect(requests[0]).not.toContain("/physical-binding");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("accepts the same runtime after state-only updates", () => {
@@ -601,7 +627,10 @@ describe("sameDeviceRuntime", () => {
     };
     expect(
       sameDeviceRuntime(
-        { ...previous, serial: { ...previous.serial!, leaseId: "lease-2" } },
+        {
+          ...previous,
+          serial: { ...defined(previous.serial, "previous serial"), leaseId: "lease-2" },
+        },
         previous,
       ),
     ).toBe(false);
@@ -636,9 +665,7 @@ describe("markClosedRuntimeUnavailableRecord", () => {
       connectionState: "online" as const,
       streamState: "streaming" as const,
     };
-    expect(markClosedRuntimeUnavailableRecord(successor, previous)).toBe(
-      successor,
-    );
+    expect(markClosedRuntimeUnavailableRecord(successor, previous)).toBe(successor);
   });
 
   test("marks the closed runtime offline and disconnects devd leases", () => {
@@ -714,10 +741,7 @@ describe("waitForPendingDevdLeaseRelease", () => {
       ],
     ]);
 
-    const waiting = waitForPendingDevdLeaseRelease(
-      pendingLeases,
-      "mains-aegis-a1b2c3",
-    );
+    const waiting = waitForPendingDevdLeaseRelease(pendingLeases, "mains-aegis-a1b2c3");
     await Promise.resolve();
 
     expect(releaseCalls).toBe(1);

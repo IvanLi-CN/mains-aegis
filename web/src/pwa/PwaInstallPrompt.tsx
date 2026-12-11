@@ -50,21 +50,14 @@ export function PwaInstallPrompt({
   const description = isIosGuide
     ? "Add the console to your home screen for quick access."
     : "Install the console for a dedicated window and quick access.";
-  const className = [
-    "pwa-install-prompt",
-    placement === "inline" ? "is-inline" : "",
-  ]
+  const className = ["pwa-install-prompt", placement === "inline" ? "is-inline" : ""]
     .filter(Boolean)
     .join(" ");
 
   return (
     <>
       {visible ? (
-        <aside
-          className={className}
-          aria-live="polite"
-          aria-label="Mains Aegis Web installation"
-        >
+        <aside className={className} aria-live="polite" aria-label="Mains Aegis Web installation">
           <div className="pwa-install-icon" aria-hidden="true">
             <Download size={18} />
           </div>
@@ -93,10 +86,7 @@ export function PwaInstallPrompt({
           </Button>
         </aside>
       ) : null}
-      <Dialog.Root
-        open={iosGuideOpen}
-        onOpenChange={(open) => onIosGuideOpenChange?.(open)}
-      >
+      <Dialog.Root open={iosGuideOpen} onOpenChange={(open) => onIosGuideOpenChange?.(open)}>
         <Dialog.Portal>
           <Dialog.Overlay className="pwa-install-dialog-overlay" />
           <Dialog.Content

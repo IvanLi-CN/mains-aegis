@@ -7350,7 +7350,7 @@ where
             discharge_reason,
         );
         detail.cell_mv = snapshot.cell_mv.map(Some);
-        detail.cell_temp_c = detail_bms_cell_sensor_temps(snapshot);
+        detail.cell_temp_c = detail_bms_cell_temps(snapshot);
         detail.remcap_mah = Some(snapshot.remcap);
         detail.fcc_mah = Some(snapshot.fcc);
         detail.balance_enabled = balance_config.map(|config| config.cb());
@@ -9093,6 +9093,10 @@ where
                 code: "loop_confirmation_required",
                 message: "USB-C manual charging needs loopback confirmation before start",
             },
+            "manual_charge_preview_changed" => ChargeControlBlockSnapshot {
+                code: "manual_charge_preview_changed",
+                message: "manual charge preferences or readiness changed; review a new preview",
+            },
             _ => ChargeControlBlockSnapshot {
                 code: "blocked_unknown",
                 message: "manual charge control request was rejected",
@@ -9468,14 +9472,20 @@ where
         if self.manual_charge_runtime.active {
             return self.current_manual_charge_control_detail_snapshot();
         }
-        let preview_prefs = ManualChargePrefs {
+        let preview_prefs = Self::manual_charge_prefs_from_command(prefs);
+        let evaluation = self.manual_charge_control_evaluation_for_prefs(preview_prefs);
+        self.charge_control_detail_snapshot_from(preview_prefs, evaluation)
+    }
+
+    fn manual_charge_prefs_from_command(
+        prefs: mains_aegis_firmware::usb_cdc_protocol::ManualChargePrefsCommand,
+    ) -> ManualChargePrefs {
+        ManualChargePrefs {
             target: web_serial_manual_charge_target(prefs.target),
             speed: web_serial_manual_charge_speed(prefs.speed),
             timer_limit: web_serial_manual_charge_timer(prefs.timer_limit),
             power_path: web_serial_manual_charge_power_path(prefs.power_path),
-        };
-        let evaluation = self.manual_charge_control_evaluation_for_prefs(preview_prefs);
-        self.charge_control_detail_snapshot_from(preview_prefs, evaluation)
+        }
     }
 
     fn manual_charge_control_error(code: &'static str) -> ManualChargeControlError {
@@ -9490,11 +9500,22 @@ where
         &mut self,
         command: mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlCommand,
     ) -> Result<ChargeControlSnapshot, ManualChargeControlError> {
+        use mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction;
         match command.action {
-            mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction::Start => {
-                self.start_manual_charge_session(command.confirm_loop)
+            ManualChargeControlAction::Start => {
+                self.start_manual_charge_session(command.confirm_loop, None)
             }
-            mains_aegis_firmware::usb_cdc_protocol::ManualChargeControlAction::Stop => {
+            ManualChargeControlAction::StartReviewed {
+                prefs,
+                bound_power_path,
+            } => self.start_manual_charge_session(
+                command.confirm_loop,
+                Some((
+                    Self::manual_charge_prefs_from_command(prefs),
+                    web_serial_manual_charge_power_path(bound_power_path),
+                )),
+            ),
+            ManualChargeControlAction::Stop => {
                 let now = Instant::now();
                 self.bms_activation_force_charge_requested = false;
                 self.bms_activation_auto_force_charge_until = None;
@@ -9509,11 +9530,28 @@ where
     fn start_manual_charge_session(
         &mut self,
         confirm_loop: bool,
+        reviewed: Option<(ManualChargePrefs, ManualChargePowerPath)>,
     ) -> Result<ChargeControlSnapshot, ManualChargeControlError> {
         if self.manual_charge_runtime.active {
+            if reviewed.is_some() {
+                return Err(Self::manual_charge_control_error(
+                    "manual_charge_preview_changed",
+                ));
+            }
             return Ok(self.current_manual_charge_control_snapshot());
         }
         let evaluation = self.current_manual_charge_control_evaluation();
+        if let Some((prefs, path)) = reviewed {
+            if self.manual_charge_prefs != prefs
+                || manual_charge_bound_path_name(evaluation.bound_power_path)
+                    != Some(manual_charge_power_path_name(path))
+                || confirm_loop != evaluation.loop_confirmation_required
+            {
+                return Err(Self::manual_charge_control_error(
+                    "manual_charge_preview_changed",
+                ));
+            }
+        }
         if let Some(code) = evaluation.start_block_reason {
             return Err(Self::manual_charge_control_error(code));
         }
@@ -9615,13 +9653,13 @@ where
                 }
             }
             ManualChargeUiAction::Start => {
-                if let Err(err) = self.start_manual_charge_session(false) {
+                if let Err(err) = self.start_manual_charge_session(false, None) {
                     defmt::warn!("manual_charge: start rejected reason={}", err.code);
                     esp_println::println!("manual_charge: start rejected reason={}", err.code);
                 }
             }
             ManualChargeUiAction::StartConfirmedLoopback => {
-                if let Err(err) = self.start_manual_charge_session(true) {
+                if let Err(err) = self.start_manual_charge_session(true, None) {
                     defmt::warn!("manual_charge: start rejected reason={}", err.code);
                     esp_println::println!("manual_charge: start rejected reason={}", err.code);
                 }
@@ -9643,18 +9681,17 @@ where
         &mut self,
         prefs: mains_aegis_firmware::usb_cdc_protocol::ManualChargePrefsCommand,
     ) {
-        self.request_manual_charge_action(ManualChargeUiAction::SetTarget(
-            web_serial_manual_charge_target(prefs.target),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetSpeed(
-            web_serial_manual_charge_speed(prefs.speed),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetTimerLimit(
-            web_serial_manual_charge_timer(prefs.timer_limit),
-        ));
-        self.request_manual_charge_action(ManualChargeUiAction::SetPowerPath(
-            web_serial_manual_charge_power_path(prefs.power_path),
-        ));
+        let next = ManualChargePrefs {
+            target: web_serial_manual_charge_target(prefs.target),
+            speed: web_serial_manual_charge_speed(prefs.speed),
+            timer_limit: web_serial_manual_charge_timer(prefs.timer_limit),
+            power_path: web_serial_manual_charge_power_path(prefs.power_path),
+        };
+        let changed = self.manual_charge_prefs != next;
+        if changed {
+            self.manual_charge_prefs = next;
+            self.persist_manual_charge_prefs();
+        }
     }
 
     pub fn manual_charge_prefs_snapshot(&self) -> ManualChargePrefs {

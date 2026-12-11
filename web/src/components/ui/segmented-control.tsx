@@ -10,6 +10,7 @@ type SegmentedControlProps<T extends string> = {
   className?: string;
   variant?: "default" | "compact" | "quiet";
   getOptionTitle?: (value: T) => string;
+  disabled?: boolean;
 };
 
 export function SegmentedControl<T extends string>({
@@ -20,9 +21,14 @@ export function SegmentedControl<T extends string>({
   className,
   variant = "default",
   getOptionTitle,
+  disabled,
 }: SegmentedControlProps<T>) {
   return (
-    <div className={cn("ui-segmented-control", variant !== "default" && `is-${variant}`, className)} aria-label={label}>
+    <fieldset
+      className={cn("ui-segmented-control", variant !== "default" && `is-${variant}`, className)}
+      aria-label={label}
+      disabled={disabled}
+    >
       {options.map(([optionValue, optionLabel]) => (
         <button
           key={optionValue}
@@ -35,6 +41,6 @@ export function SegmentedControl<T extends string>({
           {optionLabel}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

@@ -1,10 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
-import {
-  resolveSpaFallbackInitialPath,
-  restoreSpaFallbackHash,
-} from "./app/spaFallback";
+import { resolveSpaFallbackInitialPath, restoreSpaFallbackHash } from "./app/spaFallback";
 import { DeviceRegistryProvider } from "./device-registry/DeviceRegistry";
 import { PwaInstallRuntime } from "./pwa/PwaInstallRuntime";
 import { PwaUpdateRuntime } from "./pwa/PwaUpdateRuntime";
@@ -18,7 +15,10 @@ const searchParams =
 const initialPath = resolveSpaFallbackInitialPath(searchParams);
 restoreSpaFallbackHash(searchParams);
 
-createRoot(document.getElementById("root")!).render(
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Missing #root element");
+
+createRoot(rootElement).render(
   <StrictMode>
     <DeviceRegistryProvider>
       <PwaInstallRuntime>

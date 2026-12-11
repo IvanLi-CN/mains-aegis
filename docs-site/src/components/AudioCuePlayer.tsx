@@ -230,7 +230,10 @@ export function SystemAudioCueTable({ rows }: { rows: AudioCueRow[] }) {
                 <AudioCueButton
                   src={row.src}
                   label={row.id}
-                  repeatCount={row.repeatCount ?? (row.category === "warning" || row.category === "error" ? 5 : 1)}
+                  repeatCount={
+                    row.repeatCount ??
+                    (row.category === "warning" || row.category === "error" ? 5 : 1)
+                  }
                   repeatIntervalMs={
                     row.repeatIntervalMs ?? (row.category === "warning" ? 2_000 : 0)
                   }

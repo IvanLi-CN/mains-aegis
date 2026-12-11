@@ -34,9 +34,7 @@ function deriveRuntimeScope(pathname: string): string {
   const withLeading = pathnameOnly.startsWith("/") ? pathnameOnly : `/${pathnameOnly}`;
   const rawSegments = withLeading.split("/").filter(Boolean);
   const lastSegment = rawSegments.at(-1);
-  const hasIndexLikeEntry = lastSegment
-    ? ["index.html", "404.html"].includes(lastSegment)
-    : false;
+  const hasIndexLikeEntry = lastSegment ? ["index.html", "404.html"].includes(lastSegment) : false;
   const segments = hasIndexLikeEntry ? rawSegments.slice(0, -1) : rawSegments;
   if (segments.length === 0) return "/";
 
@@ -46,7 +44,6 @@ function deriveRuntimeScope(pathname: string): string {
   if (hasIndexLikeEntry) return `/${segments.join("/")}/`;
   if (withLeading.endsWith("/")) return `/${segments.join("/")}/`;
   if (segments.length === 2) return `/${segments.join("/")}/`;
-  if (segments.length === 1)
-    return withLeading.endsWith("/") ? `/${segments[0]}/` : "/";
+  if (segments.length === 1) return withLeading.endsWith("/") ? `/${segments[0]}/` : "/";
   return "/";
 }

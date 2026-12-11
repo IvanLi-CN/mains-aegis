@@ -42,7 +42,10 @@ export type WifiApplyNetwork = {
   state: NetworkState;
   ipv4: string | null;
   last_error: unknown | null;
+  config_generation?: number | null;
 };
+
+export type WifiConfigAck = { config_generation?: number | null };
 
 export type Identity = {
   device_id: string;
@@ -176,6 +179,9 @@ export type ChargeControlDetail = {
 export type UpsStatus = {
   device_id?: string;
   mode: "standby" | "assist" | "backup" | "off" | "fault" | string;
+  host?: {
+    power_profile?: "power_saver" | "balanced" | "performance" | string | null;
+  };
   input: {
     source?: "dcin" | "usbc" | "auto" | "unknown" | string;
     mains_present: boolean;
@@ -194,6 +200,8 @@ export type UpsStatus = {
     pressure_reason?: string | null;
     vin_baseline_mv?: number | null;
     vin_drop_mv?: number | null;
+    assist_power_stage?: string | null;
+    backup_reason?: string | null;
   };
   output: {
     requested: "none" | "out_a" | "out_b" | "both" | string;
@@ -222,7 +230,12 @@ export type UpsStatus = {
     pack_mv: number | null;
     current_ma: number | null;
     soc_pct: number | null;
+    remaining_capacity_mah?: number | null;
+    full_charge_capacity_mah?: number | null;
+    energy_mwh?: number | null;
+    full_capacity_mwh?: number | null;
     cell_mv?: Array<number | null>;
+    cell_temp_c?: Array<number | null>;
     cell_delta_mv?: number | null;
     balance_enabled?: boolean | null;
     balance_cfg_match?: boolean | null;
@@ -249,16 +262,11 @@ export type UpsStatus = {
     state: NetworkState;
     ipv4: string | null;
     last_error: NetworkSummary["last_error"];
+    config_generation?: number | null;
   };
 };
 
-export type UvPrechargeState =
-  | "idle"
-  | "verifying"
-  | "observing"
-  | "resetting"
-  | "failed"
-  | string;
+export type UvPrechargeState = "idle" | "verifying" | "observing" | "resetting" | "failed" | string;
 
 export type UvPrechargePolicy = {
   uv_precharge_state?: UvPrechargeState | null;
@@ -607,8 +615,4 @@ export type TpsEnableReleaseResponse = {
   output_gate_reason: string;
 };
 
-export type AppRuntimeMode =
-  | "hosted"
-  | "http_service_api_only"
-  | "public_static"
-  | "unknown";
+export type AppRuntimeMode = "hosted" | "http_service_api_only" | "public_static" | "unknown";

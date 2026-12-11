@@ -106,6 +106,7 @@ Web 不得使用 SOC、`diag-snapshot`、transport timeout 或旧字段自行推
   - 输出关闭或 `<2W` 可直接启动。
   - `>=2W` 或功率未知时返回 `confirm_required`。
   - 确认后只允许绕过三类 USB 回环门：低功率启动门、遥测缺样锁存、高输出停充锁存。
+- Web `START` 必须使用 `action=start_reviewed`，携带已审阅的 `target/speed/timer_h/power_path`、`expected_bound_path` 与 `confirm_loop`。固件必须在执行点比较当前保存偏好、重新评估实际将绑定的路径和环路确认条件；不匹配或已有会话时返回 `manual_charge_preview_changed`，不得发起充电。预览与执行必须绑定同一已识别设备会话和传输；不支持该动作时不得降级为旧 `start`。
 - `battery_full` 必须由固件直接根据 `policy.full_reason` / `full_latched` / `termination_done` 等信号归类输出。
 
 ## Web UI

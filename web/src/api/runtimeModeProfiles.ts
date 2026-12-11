@@ -18,15 +18,12 @@ const runtimeModeProfiles = runtimeModeProfilesJson as RuntimeModeProfilesFile;
 
 export function resolveRuntimeModeProfile(ratedVoutMv: number) {
   return (
-    runtimeModeProfiles.profiles.find(
-      (profile) => ratedVoutMv <= profile.max_rated_vout_mv,
-    ) ?? runtimeModeProfiles.profiles[runtimeModeProfiles.profiles.length - 1]
+    runtimeModeProfiles.profiles.find((profile) => ratedVoutMv <= profile.max_rated_vout_mv) ??
+    runtimeModeProfiles.profiles[runtimeModeProfiles.profiles.length - 1]
   );
 }
 
-export function buildAdvancedPowerDefaults(
-  ratedVoutMv: number,
-): DeviceSettings["advanced_power"] {
+export function buildAdvancedPowerDefaults(ratedVoutMv: number): DeviceSettings["advanced_power"] {
   return { ...resolveRuntimeModeProfile(ratedVoutMv).defaults };
 }
 

@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import {
-  PwaUpdatePrompt,
-  type PwaUpdateSnapshot,
-} from "./PwaUpdatePrompt";
+import { PwaUpdatePrompt, type PwaUpdateSnapshot } from "./PwaUpdatePrompt";
 
-function snapshot(status: PwaUpdateSnapshot["status"], error: string | null = null): PwaUpdateSnapshot {
+function snapshot(
+  status: PwaUpdateSnapshot["status"],
+  error: string | null = null,
+): PwaUpdateSnapshot {
   return { status, error };
 }
 
@@ -92,7 +92,9 @@ export const ErrorState: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Update check failed")).toBeInTheDocument();
-    await expect(await canvas.findByText("The browser rejected service worker registration.")).toBeInTheDocument();
+    await expect(
+      await canvas.findByText("The browser rejected service worker registration."),
+    ).toBeInTheDocument();
   },
 };
 

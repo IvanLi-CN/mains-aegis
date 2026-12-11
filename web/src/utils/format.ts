@@ -10,7 +10,7 @@ export function formatCurrent(ma: number | null | undefined): string {
 
 export function formatTemp(c: number | null | undefined): string {
   if (c === null || c === undefined) return "--";
-  return `${c} C`;
+  return `${c} ℃`;
 }
 
 export function formatPercent(value: number | null | undefined): string {

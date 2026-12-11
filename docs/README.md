@@ -20,6 +20,7 @@ This folder stores project documentation and offline-renderable datasheets.
 - Boot self-test flow (module gating + emergency-stop): `docs/boot-self-test-flow.md`
 - UPS main output design: `docs/ups-output-design.md`
 - Web management UI plan: `docs/web-management-ui.md`
+- Web App 与硬件屏幕数据呈现对账: `docs/ui-data-reconciliation.md`
 - Web summary ownership decision: `docs/adr/0001-assign-summary-ownership-to-pages.md`
 - BQ40/BQ25792 charge-temperature profile decision: `docs/adr/0002-bq40-charge-temperature-profile.md`
 - USB CDC / Web Serial protocol: `docs/usb-cdc-web-serial-protocol.md`

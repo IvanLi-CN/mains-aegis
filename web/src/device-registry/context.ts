@@ -1,29 +1,33 @@
 import { createContext, useContext } from "react";
+import type { ManualChargeControlRequest } from "../api/client";
 import type {
   ActiveAlertsSnapshot,
   AdvancedPowerSettings,
   ChargeControlDetail,
+  DevdDevice,
   DeviceRecord,
   DeviceSettings,
   DeviceTarget,
-  DevdDevice,
   WifiApplyNetwork,
 } from "../api/types";
-import type { SerialPortLike } from "../serial/transport";
 import type { DemoSeed } from "../fixtures/mockDevices";
+import type { SerialPortLike } from "../serial/transport";
 
 export type AddDeviceInput = {
   target: string;
+  expectedDeviceId?: string;
   alias?: string;
   location?: string;
   devdDeviceId?: string;
-  ignoreFirmwareMismatch?: boolean;
+  ignoreFirmwareMismatch?: FirmwareMismatchConsent;
   rememberedHttpBaseUrl?: string;
   rememberedHttpMdnsHost?: string;
   rememberedHttpFallbackBaseUrl?: string;
 };
 
 export type DeviceChannelTransport = NonNullable<DeviceTarget["transport"]>;
+
+export type FirmwareMismatchConsent = { deviceId: string; buildId: string };
 
 export type AddDeviceResult =
   | { ok: true; record: DeviceRecord }
@@ -33,8 +37,11 @@ export type CommandResult =
   | {
       ok: true;
       message?: string;
-      network?: WifiApplyNetwork;
+      network?: WifiApplyNetwork | null;
+      wifiConfigAcceptedOnly?: boolean;
+      wifiConfigVerification?: "verified" | "unverified";
       detail?: ChargeControlDetail | null;
+      previewTransport?: DeviceChannelTransport;
     }
   | {
       ok: false;
@@ -54,10 +61,12 @@ export type WifiProvisioningProgress = {
 };
 
 export type ManualChargePrefsInput = DeviceSettings["manual_charge"];
-export type ManualChargeControlInput = {
-  action: "start" | "stop";
-  confirm_loop?: boolean;
-};
+export type ManualChargeControlInput =
+  | { action: "stop" }
+  | (Extract<ManualChargeControlRequest, { action: "start_reviewed" }> & {
+      scope: string;
+      transport: DeviceChannelTransport;
+    });
 export type AdvancedPowerInput = AdvancedPowerSettings;
 
 export type DeviceRegistryContextValue = {
@@ -68,19 +77,38 @@ export type DeviceRegistryContextValue = {
   addDevdDevice: (input: AddDeviceInput) => Promise<AddDeviceResult>;
   confirmDevdCompanionLan: (deviceId: string, devdBaseUrl: string) => Promise<AddDeviceResult>;
   dismissDevdCompanionLan: (deviceId: string, devdBaseUrl: string) => Promise<AddDeviceResult>;
-  connectUsbSerialDevice: (input?: Pick<AddDeviceInput, "alias" | "location" | "ignoreFirmwareMismatch">) => Promise<AddDeviceResult>;
-  connectKnownDeviceChannel: (deviceId: string, transport: DeviceChannelTransport, options?: Pick<AddDeviceInput, "ignoreFirmwareMismatch">) => Promise<AddDeviceResult>;
+  connectUsbSerialDevice: (
+    input?: Pick<AddDeviceInput, "alias" | "location" | "ignoreFirmwareMismatch">,
+  ) => Promise<AddDeviceResult>;
+  connectKnownDeviceChannel: (
+    deviceId: string,
+    transport: DeviceChannelTransport,
+    options?: Pick<AddDeviceInput, "ignoreFirmwareMismatch">,
+  ) => Promise<AddDeviceResult>;
   rememberDiscoveredChannels: (devdBaseUrl: string, devices: DevdDevice[]) => void;
   prepareWebSerialFlashPort: (deviceId: string) => Promise<SerialPortLike | null>;
   attachMockUsbSerialDevice: () => AddDeviceResult;
   disconnectUsbSerialDevice: (deviceId: string) => Promise<void>;
-  sendWifiConfig: (deviceId: string, input: WifiConfigInput, onProgress?: (progress: WifiProvisioningProgress) => void) => Promise<CommandResult>;
-  clearWifiConfig: (deviceId: string, onProgress?: (progress: WifiProvisioningProgress) => void) => Promise<CommandResult>;
-  setSerialLogLevel: (deviceId: string, level: DeviceSettings["log_level"]) => Promise<CommandResult>;
+  sendWifiConfig: (
+    deviceId: string,
+    input: WifiConfigInput,
+    onProgress?: (progress: WifiProvisioningProgress) => void,
+  ) => Promise<CommandResult>;
+  clearWifiConfig: (
+    deviceId: string,
+    onProgress?: (progress: WifiProvisioningProgress) => void,
+  ) => Promise<CommandResult>;
+  setSerialLogLevel: (
+    deviceId: string,
+    level: DeviceSettings["log_level"],
+  ) => Promise<CommandResult>;
   setManualChargePrefs: (deviceId: string, prefs: ManualChargePrefsInput) => Promise<CommandResult>;
   refreshChargeControlDetail: (deviceId: string) => Promise<CommandResult>;
   previewManualCharge: (deviceId: string, prefs: ManualChargePrefsInput) => Promise<CommandResult>;
-  controlManualCharge: (deviceId: string, input: ManualChargeControlInput) => Promise<CommandResult>;
+  controlManualCharge: (
+    deviceId: string,
+    input: ManualChargeControlInput,
+  ) => Promise<CommandResult>;
   setAdvancedPower: (deviceId: string, advancedPower: AdvancedPowerInput) => Promise<CommandResult>;
   resetAdvancedPower: (deviceId: string) => Promise<CommandResult>;
   getSerialAlerts: (deviceId: string) => Promise<ActiveAlertsSnapshot>;

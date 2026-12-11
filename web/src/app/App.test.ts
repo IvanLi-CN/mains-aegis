@@ -1,40 +1,41 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceRecord } from "../api/types";
+import { getMockStatus } from "../fixtures/mockDevices";
 import {
   ACTIVE_ALERT_REFRESH_MS,
   ACTIVE_ALERT_REQUEST_TIMEOUT_MS,
   activeAlertSeverity,
   audibleAlertCount,
-  deviceSettingsAvailable,
-  normalizeBasePath,
-  resolveManualHttpRememberedChannel,
-  resolveBrandLogoAsset,
-  resolveDemoTheme,
-  resolveDevdTarget,
-  resolveOwnerFacingDevdTarget,
-  resolveStartupDevdTarget,
-  resolveMobileNavContext,
-  resolvePagePresentation,
-  resolveDeviceRouteSection,
-  shouldShowDeviceDataContext,
   ConnectPageHeading,
   connectionSummary,
   DeviceDataContext,
   DevicePageFrame,
+  deviceSettingsAvailable,
   FleetHeader,
+  normalizeBasePath,
+  resolveBrandLogoAsset,
+  resolveDemoTheme,
+  resolveDevdTarget,
+  resolveDeviceRouteSection,
+  resolveManualHttpRememberedChannel,
+  resolveMobileNavContext,
+  resolveOwnerFacingDevdTarget,
+  resolvePagePresentation,
+  resolveStartupDevdTarget,
+  shouldShowDeviceDataContext,
 } from "./App";
+import { FirmwareStatus } from "./firmware/firmware-status";
+import { BatteryPage } from "./pages/battery-page";
+import { DeviceOverviewPage } from "./pages/overview-page";
+import { SafetyPage } from "./pages/safety-page";
+import { getAlertCopy } from "./shared/alert-copy";
+import { DeviceVerdictLine } from "./shared/overview";
 import {
   resolveSpaFallbackInitialPath,
   restoreSpaFallbackHash,
@@ -77,6 +78,18 @@ function makeRecord(overrides: Partial<DeviceRecord>): DeviceRecord {
 }
 
 describe("active alert presentation", () => {
+  test("treats prototype-shaped unknown alert ids as unknown alerts", () => {
+    expect(
+      getAlertCopy({
+        alert_id: "constructor",
+        instance_id: 1,
+        severity: "warning",
+        sound_state: "audible",
+        summary: "unknown fixture alert",
+      }),
+    ).toEqual({ title: "constructor", summary: "unknown fixture alert" });
+  });
+
   test("uses a short deterministic refresh cadence", () => {
     expect(ACTIVE_ALERT_REFRESH_MS).toBe(2_000);
     expect(ACTIVE_ALERT_REQUEST_TIMEOUT_MS).toBe(1_500);
@@ -135,7 +148,7 @@ describe("active alert presentation", () => {
     expect(source).toContain("activeAlertsByDevice={fleetAlerts.snapshots}");
     expect(source).toContain('const criticalTarget = alertTargetDeviceId("critical")');
     expect(source).toContain('const warningTarget = alertTargetDeviceId("warning")');
-    expect(source).toContain("top-metric is-actionable");
+    expect(source).toContain('className="fleet-count tone-critical"');
     expect(source).toContain("currentRecords.map(async (record) =>");
   });
 
@@ -146,6 +159,146 @@ describe("active alert presentation", () => {
     expect(source).toContain("refreshGeneration.current += 1;");
     expect(source).toContain("refreshInFlight.current = null;");
     expect(source).toContain("[recordKey, refresh]");
+  });
+});
+
+const deviceRouteSections = [
+  "overview",
+  "safety",
+  "power",
+  "battery",
+  "device",
+  "firmware",
+  "settings",
+  "api",
+] as const;
+
+function renderDeviceRoute(
+  record: DeviceRecord,
+  section: (typeof deviceRouteSections)[number],
+): string {
+  return renderToStaticMarkup(
+    createElement(
+      DevicePageFrame,
+      { presentation: resolvePagePresentation(section), record },
+      createElement("div", { "data-evidence-target": "ability-content" }),
+    ),
+  );
+}
+
+function renderDeviceDataContextMarkup(record: DeviceRecord): string {
+  return renderToStaticMarkup(createElement(DeviceDataContext, { record }));
+}
+
+function deviceError(
+  code: string,
+  message: string,
+  retryable: boolean,
+): NonNullable<DeviceRecord["error"]> {
+  return { code, message, retryable, details: null };
+}
+
+describe("telemetry and catalog presentation", () => {
+  test("reports the firmware blocked mode before generic power-state fallthrough", () => {
+    const status = { ...getMockStatus("mock:lab-standby"), mode: "blocked" };
+    const record = makeRecord({ status });
+    expect(renderToStaticMarkup(createElement(DeviceVerdictLine, { record }))).toContain(
+      "Output blocked",
+    );
+  });
+
+  test("treats missing telemetry as unknown", () => {
+    const record = makeRecord({ status: null });
+    const markup = renderToStaticMarkup(createElement(DeviceOverviewPage, { record }));
+    expect(markup).toContain('class="power-path-node tone-neutral"');
+    expect(markup).toContain("State of charge</dt><dd>--</dd>");
+    expect(markup).toContain("Capability pending");
+  });
+  test("normal battery backup does not look like a protection trip", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      mode: "backup",
+      input: { ...base.input, mains_present: false },
+      charger: { ...base.charger, allow_charge: false },
+      battery: { ...base.battery, issue_detail: null },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(SafetyPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain("Discharge is ready. Charging is idle without input.");
+    expect(markup).not.toContain("A protection gate is blocking a power path.");
+  });
+
+  test("reports BMS recovery before treating the path as blocked", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      battery: { ...base.battery, recovery_pending: true, issue_detail: "OVERVOLTAGE" },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(SafetyPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain("Recovering");
+    expect(markup).toContain("re-enabling paths after a protection trip");
+    expect(markup).not.toContain("A protection gate is blocking a power path.");
+  });
+
+  test("no telemetry and last-known alerts cannot be reported as live", () => {
+    const record = makeRecord({ status: null });
+    const alerts = {
+      snapshot: {
+        alerts: [
+          {
+            alert_id: "module_fault",
+            instance_id: 1,
+            severity: "critical" as const,
+            sound_state: "audible" as const,
+          },
+        ],
+      },
+      loading: false,
+      error: "read failed",
+      lastUpdated: record.lastUpdated,
+      refresh: async () => {},
+    };
+    const verdict = renderToStaticMarkup(createElement(DeviceVerdictLine, { record, alerts }));
+    const overview = renderToStaticMarkup(createElement(DeviceOverviewPage, { record, alerts }));
+    expect(verdict).toContain("Waiting for data");
+    expect(verdict).not.toContain("Critical alert");
+    expect(verdict).toContain("Last seen: Module fault");
+    expect(overview).toContain("Alerts unavailable");
+    expect(overview).not.toContain("Module fault");
+    expect(overview).toContain("Charge control unavailable");
+    expect(overview).not.toContain("charge path closed");
+  });
+
+  test("an idle balancer does not color or animate a stale cell mask", () => {
+    const base = getMockStatus("mock:lab-standby");
+    const status = {
+      ...base,
+      battery: { ...base.battery, balance_active: false, balance_mask: 0x0a },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(BatteryPage, { record: makeRecord({ status }) }),
+    );
+    expect(markup).toContain('aria-label="C2 not balancing"');
+    expect(markup).not.toContain("battery-cell-over tone-balancing");
+    expect(markup).not.toContain("battery-cell-spark");
+  });
+
+  test("a catalog failure does not leave firmware indefinitely checking", () => {
+    const markup = renderToStaticMarkup(
+      createElement(FirmwareStatus, {
+        record: makeRecord({}),
+        currentArtifact: null,
+        catalog: [],
+        catalogMessage: "Catalog fetch failed",
+        sourceStatus: { bundled: "error", github_release: "error" },
+      }),
+    );
+    expect(markup).toContain("Catalog unavailable");
+    expect(markup).not.toContain("Checking catalog");
   });
 });
 
@@ -166,35 +319,16 @@ describe("page presentation ownership", () => {
     );
     expect(connectMarkup).toContain("<h1>Add device</h1>");
 
-    const deviceRouteSections = [
-      "overview",
-      "alerts",
-      "power",
-      "battery",
-      "thermal",
-      "device",
-      "firmware",
-      "settings",
-      "api",
-    ] as const;
-    const renderDeviceRoute = (section: (typeof deviceRouteSections)[number]) =>
-      renderToStaticMarkup(
-        createElement(
-          DevicePageFrame,
-          { presentation: resolvePagePresentation(section), record },
-          createElement("div", { "data-evidence-target": "ability-content" }),
-        ),
-      );
-    const overviewMarkup = renderDeviceRoute("overview");
+    const overviewMarkup = renderDeviceRoute(record, "overview");
     expect(overviewMarkup).toContain("<h1>Overview</h1>");
-    expect(overviewMarkup).toContain("status-band");
+    expect(overviewMarkup).toContain("device-verdict");
     expect(overviewMarkup).not.toContain('data-evidence-target="fleet-summary"');
 
     for (const section of deviceRouteSections.slice(1)) {
-      const markup = renderDeviceRoute(section);
+      const markup = renderDeviceRoute(record, section);
       expect(markup).toContain(`<h1>${resolvePagePresentation(section).title}</h1>`);
       expect(markup).toContain('data-evidence-target="ability-content"');
-      expect(markup).not.toContain("status-band");
+      expect(markup).not.toContain("device-verdict");
       expect(markup).not.toContain('data-evidence-target="fleet-summary"');
     }
   });
@@ -215,10 +349,9 @@ describe("page presentation ownership", () => {
 
     for (const [section, title] of [
       ["overview", "Overview"],
-      ["alerts", "Alerts"],
+      ["safety", "Safety"],
       ["power", "Power"],
       ["battery", "Battery"],
-      ["thermal", "Thermal"],
       ["device", "Device"],
       ["firmware", "Firmware"],
       ["settings", "Settings"],
@@ -235,18 +368,12 @@ describe("page presentation ownership", () => {
   test("keeps device connection state in mobile context", () => {
     const online = makeRecord({ connectionState: "online" });
     const offline = makeRecord({ connectionState: "offline" });
-    expect(resolveMobileNavContext("battery", online)).toBe(
-      "Legacy USB UPS / Online / Battery",
-    );
-    expect(resolveMobileNavContext("alerts", offline)).toBe(
-      "Legacy USB UPS / Offline / Alerts",
-    );
+    expect(resolveMobileNavContext("battery", online)).toBe("Legacy USB UPS / Online / Battery");
+    expect(resolveMobileNavContext("safety", offline)).toBe("Legacy USB UPS / Offline / Safety");
     expect(resolveMobileNavContext("fleet", online)).toBe("Fleet");
     expect(resolveMobileNavContext("connect", null)).toBe("Add device");
     expect(resolveMobileNavContext("battery", null)).toBe("Device / Battery");
-    expect(connectionSummary(makeRecord({ connectionState: "error" }))).toBe(
-      "Connection error",
-    );
+    expect(connectionSummary(makeRecord({ connectionState: "error" }))).toBe("Connection error");
   });
 
   test("normalizes unknown device sections to Overview", () => {
@@ -254,6 +381,8 @@ describe("page presentation ownership", () => {
     expect(resolveDeviceRouteSection("fleet")).toBe("overview");
     expect(resolveDeviceRouteSection("unknown")).toBe("overview");
     expect(resolveDeviceRouteSection("battery")).toBe("battery");
+    expect(resolveDeviceRouteSection("alerts")).toBe("safety");
+    expect(resolveDeviceRouteSection("thermal")).toBe("safety");
   });
 
   test("shows compact data context when device data is not current", () => {
@@ -263,14 +392,10 @@ describe("page presentation ownership", () => {
       ),
     ).toBe(true);
     expect(
-      shouldShowDeviceDataContext(
-        makeRecord({ connectionState: "offline", streamState: "error" }),
-      ),
+      shouldShowDeviceDataContext(makeRecord({ connectionState: "offline", streamState: "error" })),
     ).toBe(true);
     expect(
-      shouldShowDeviceDataContext(
-        makeRecord({ connectionState: "online", streamState: "error" }),
-      ),
+      shouldShowDeviceDataContext(makeRecord({ connectionState: "online", streamState: "error" })),
     ).toBe(true);
     expect(
       shouldShowDeviceDataContext(
@@ -280,62 +405,39 @@ describe("page presentation ownership", () => {
   });
 
   test("labels connecting and error context ahead of retained telemetry", () => {
-    const connectingMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({ connectionState: "connecting" }),
-      }),
+    const connectingMarkup = renderDeviceDataContextMarkup(
+      makeRecord({ connectionState: "connecting" }),
     );
     expect(connectingMarkup).toContain("Connecting");
     expect(connectingMarkup).toContain("Waiting for the first device response");
 
-    const errorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "error",
-          streamState: "polling",
-          error: {
-            code: "transport_error",
-            message: "Device refresh failed",
-            retryable: true,
-            details: null,
-          },
-        }),
+    const errorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "error",
+        streamState: "polling",
+        error: deviceError("transport_error", "Device refresh failed", true),
       }),
     );
     expect(errorMarkup).toContain("Connection error");
     expect(errorMarkup).toContain("Device refresh failed");
     expect(errorMarkup).not.toContain("Live data");
 
-    const commandErrorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          error: {
-            code: "command_failed",
-            message: "Command failed",
-            retryable: true,
-            details: null,
-          },
-        }),
+    const commandErrorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        error: deviceError("command_failed", "Command failed", true),
       }),
     );
     expect(commandErrorMarkup).toContain("Action failed");
     expect(commandErrorMarkup).not.toContain("Connection error");
 
-    const readErrorMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          errorSource: "read",
-          error: {
-            code: "http_400",
-            message: "Charge control read failed",
-            retryable: false,
-            details: null,
-          },
-        }),
+    const readErrorMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        errorSource: "read",
+        error: deviceError("http_400", "Charge control read failed", false),
       }),
     );
     expect(readErrorMarkup).toContain("Data error");
@@ -347,23 +449,16 @@ describe("page presentation ownership", () => {
         makeRecord({
           connectionState: "online",
           streamState: "streaming",
-          error: {
-            code: "command_failed",
-            message: "Command failed",
-            retryable: true,
-            details: null,
-          },
+          error: deviceError("command_failed", "Command failed", true),
         }),
       ),
     ).toBe(true);
 
-    const waitingMarkup = renderToStaticMarkup(
-      createElement(DeviceDataContext, {
-        record: makeRecord({
-          connectionState: "online",
-          streamState: "streaming",
-          status: null,
-        }),
+    const waitingMarkup = renderDeviceDataContextMarkup(
+      makeRecord({
+        connectionState: "online",
+        streamState: "streaming",
+        status: null,
       }),
     );
     expect(waitingMarkup).toContain("Waiting");
@@ -378,15 +473,12 @@ describe("page presentation ownership", () => {
     expect(source).toContain('data-evidence-target="fleet-summary"');
     expect(source).toContain('data-evidence-target="device-page-header"');
     expect(source).toContain("presentation.showDeviceOverview ?");
-    expect(source).toContain("<DeviceStatusBand record={record} />");
+    expect(source).toContain("<DeviceVerdictLine record={record} alerts={alerts} />");
     expect(source).toContain("<DeviceDataContext record={record} />");
   });
 });
 
-function withMockWindow<T>(
-  value: typeof globalThis.window,
-  callback: () => T,
-): T {
+function withMockWindow<T>(value: typeof globalThis.window, callback: () => T): T {
   const originalWindow = globalThis.window;
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -415,41 +507,23 @@ describe("normalizeBasePath", () => {
   test("derives a project path for relative base deployments", () => {
     expect(normalizeBasePath("./", "/mains-aegis")).toBe("/");
     expect(normalizeBasePath("./", "/mains-aegis/")).toBe("/mains-aegis/");
-    expect(normalizeBasePath("./", "/mains-aegis/?demo=true")).toBe(
-      "/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/index.html")).toBe(
-      "/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/404.html")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/?demo=true")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/index.html")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/404.html")).toBe("/mains-aegis/");
     expect(normalizeBasePath("./", "/product/mains-aegis/index.html")).toBe(
       "/product/mains-aegis/",
     );
-    expect(normalizeBasePath("./", "/product/mains-aegis")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/product/mains-aegis/")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/product/mains-aegis/404.html")).toBe(
-      "/product/mains-aegis/",
-    );
-    expect(normalizeBasePath("./", "/mains-aegis/docs/index.html")).toBe(
+    expect(normalizeBasePath("./", "/product/mains-aegis")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/product/mains-aegis/")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/product/mains-aegis/404.html")).toBe("/product/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/docs/index.html")).toBe("/mains-aegis/");
+    expect(normalizeBasePath("./", "/mains-aegis/docs/design/system-overview.html")).toBe(
       "/mains-aegis/",
     );
-    expect(
-      normalizeBasePath("./", "/mains-aegis/docs/design/system-overview.html"),
-    ).toBe("/mains-aegis/");
-    expect(normalizeBasePath("./", "/mains-aegis/devices/demo")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/devices/demo")).toBe("/mains-aegis/");
     expect(normalizeBasePath("./", "/devices/demo")).toBe("/");
     expect(normalizeBasePath("./", "/connect")).toBe("/");
-    expect(normalizeBasePath("./", "/mains-aegis/connect")).toBe(
-      "/mains-aegis/",
-    );
+    expect(normalizeBasePath("./", "/mains-aegis/connect")).toBe("/mains-aegis/");
   });
 
   test("does not treat unknown single-segment routes as deployment roots", () => {
@@ -462,18 +536,12 @@ describe("normalizeBasePath", () => {
 
   test("does not treat unknown deep routes as deployment roots", () => {
     expect(normalizeBasePath("./", "/mains-aegis/api/openapi.json")).toBe("/");
-    expect(normalizeBasePath("./", "/product/mains-aegis/future/page")).toBe(
-      "/",
-    );
+    expect(normalizeBasePath("./", "/product/mains-aegis/future/page")).toBe("/");
   });
 
   test("does not derive the app base from the runtime bundle URL", () => {
     expect(
-      normalizeBasePath(
-        "./",
-        "/app/foo/bar",
-        "https://mains-aegis.example/app/assets/index.js",
-      ),
+      normalizeBasePath("./", "/app/foo/bar", "https://mains-aegis.example/app/assets/index.js"),
     ).toBe("/");
     expect(
       normalizeBasePath(
@@ -482,13 +550,9 @@ describe("normalizeBasePath", () => {
         "https://ivanli-cn.github.io/mains-aegis/assets/index.js",
       ),
     ).toBe("/mains-aegis/");
-    expect(
-      normalizeBasePath(
-        "./",
-        "/devices/demo",
-        "https://cdn.example/assets/index.js",
-      ),
-    ).toBe("/");
+    expect(normalizeBasePath("./", "/devices/demo", "https://cdn.example/assets/index.js")).toBe(
+      "/",
+    );
   });
 
   test("keeps absolute deployment subpaths", () => {
@@ -510,9 +574,7 @@ describe("resolveBrandLogoAsset", () => {
 
   test("does not expose review palette overrides", () => {
     const params = new URLSearchParams({ brand_logo: "08-emerald-slate" });
-    expect(resolveBrandLogoAsset(params, true)).toBe(
-      "mains-aegis-logo-mark-color-light.svg",
-    );
+    expect(resolveBrandLogoAsset(params, true)).toBe("mains-aegis-logo-mark-color-light.svg");
   });
 
   test("uses the dark-theme default mark for a dark demo", () => {
@@ -524,12 +586,8 @@ describe("resolveBrandLogoAsset", () => {
 
 describe("resolveDemoTheme", () => {
   test("allows only explicit demo light and dark themes", () => {
-    expect(resolveDemoTheme(new URLSearchParams({ theme: "dark" }), true)).toBe(
-      "dark",
-    );
-    expect(resolveDemoTheme(new URLSearchParams({ theme: "light" }), true)).toBe(
-      "light",
-    );
+    expect(resolveDemoTheme(new URLSearchParams({ theme: "dark" }), true)).toBe("dark");
+    expect(resolveDemoTheme(new URLSearchParams({ theme: "light" }), true)).toBe("light");
     expect(resolveDemoTheme(new URLSearchParams({ theme: "system" }), true)).toBeNull();
   });
 
@@ -545,19 +603,12 @@ describe("write-spa-fallback", () => {
     try {
       execFileSync(
         "node",
-        [
-          "tools/pages/write-spa-fallback.mjs",
-          outFile,
-          "mains-aegis",
-          "/product/mains-aegis/",
-        ],
+        ["tools/pages/write-spa-fallback.mjs", outFile, "mains-aegis", "/product/mains-aegis/"],
         { cwd: join(import.meta.dir, "../../.."), stdio: "pipe" },
       );
       const html = readFileSync(outFile, "utf8");
       expect(html).toContain('var configuredRoot = "/product/mains-aegis/";');
-      expect(html).toContain(
-        'var configuredRootNoSlash = configuredRoot.replace(/\\/$/, "");',
-      );
+      expect(html).toContain('var configuredRootNoSlash = configuredRoot.replace(/\\/$/, "");');
       expect(html).toContain(
         "if (configuredRoot && (path === configuredRootNoSlash || path.indexOf(configuredRoot) === 0))",
       );
@@ -571,13 +622,9 @@ describe("write-spa-fallback", () => {
       expect(html).toContain('docsPath += ".html";');
       expect(html).toContain('docsPath += "/index.html";');
       expect(html).toContain('docsPath = docsPathWithoutSlash + ".html";');
-      expect(html).toContain(
-        'docsPath = docsPathWithoutSlash + "/index.html";',
-      );
-      expect(html).toContain(
-        "/^\\/docs\\/(handbook|design|manual)$/i.test(docsPath)",
-      );
-      expect(html).toContain("docsPath.replace(/\\/+$/, \"\")");
+      expect(html).toContain('docsPath = docsPathWithoutSlash + "/index.html";');
+      expect(html).toContain("/^\\/docs\\/(handbook|design|manual)$/i.test(docsPath)");
+      expect(html).toContain('docsPath.replace(/\\/+$/, "")');
       expect(html).toContain("!/\\/[^/]*\\.[^/]+$/i.test(docsPath)");
       expect(html).toContain("} else {");
       expect(html).toContain('docsPath = "/docs/404.html";');
@@ -606,6 +653,7 @@ describe("relativize-docs-html", () => {
       );
       writeFileSync(
         join(dir, "static/js/app.js"),
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the fixture writes a docs-site bundle whose own template literals are literal text
         'var n={};n.p="/docs/";var site={base:"/",logo:"/brand/mark.svg",themeConfig:{nav:[{link:"/design/system-overview"}]},pages:[{path:"/docs/design/system-overview",routePath:"/docs/design/system-overview"}]};var search={link:`${item.domain}${(0,n.AP)(item.routePath)}`};var mdx={href:"/design/front-panel-ui-design",src:"/ui/self-check.png",external:"https://reactjs.org/docs/error-decoder.html"};',
       );
       writeFileSync(
@@ -617,9 +665,7 @@ describe("relativize-docs-html", () => {
         stdio: "pipe",
       });
 
-      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain(
-        'href="./"',
-      );
+      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain('href="./"');
       const pageHtml = readFileSync(join(dir, "design", "page.html"), "utf8");
       expect(pageHtml).toContain('href="../"');
       expect(pageHtml).toContain('href="../design/"');
@@ -628,10 +674,8 @@ describe("relativize-docs-html", () => {
       expect(js).toContain(
         'globalThis.__mainsAegisDocsBase=new URL("../../",document.currentScript&&document.currentScript.src||location.href);',
       );
-      expect(js).toContain('n.p=globalThis.__mainsAegisDocsBase.href');
-      expect(js).toContain(
-        "base:globalThis.__mainsAegisDocsBase.pathname",
-      );
+      expect(js).toContain("n.p=globalThis.__mainsAegisDocsBase.href");
+      expect(js).toContain("base:globalThis.__mainsAegisDocsBase.pathname");
       expect(js).toContain(
         'logo:new URL("brand/mark.svg",globalThis.__mainsAegisDocsBase).pathname',
       );
@@ -648,12 +692,9 @@ describe("relativize-docs-html", () => {
       expect(js).toContain(
         'src:new URL("ui/self-check.png",globalThis.__mainsAegisDocsBase).pathname',
       );
-      expect(js).toContain(
-        "link:`${item.domain}${(0,n.pJ)((0,n.AP)(item.routePath))}`",
-      );
-      expect(js).toContain(
-        'external:"https://reactjs.org/docs/error-decoder.html"',
-      );
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the assertion matches the literal template text in the generated bundle
+      expect(js).toContain("link:`${item.domain}${(0,n.pJ)((0,n.AP)(item.routePath))}`");
+      expect(js).toContain('external:"https://reactjs.org/docs/error-decoder.html"');
       expect(readFileSync(join(dir, "static/search_index.json"), "utf8")).toContain(
         '"routePath":"/design/system-overview"',
       );
@@ -674,9 +715,7 @@ describe("relativize-docs-html", () => {
         stdio: "pipe",
       });
 
-      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain(
-        'href="./"',
-      );
+      expect(readFileSync(join(dir, "index.html"), "utf8")).toContain('href="./"');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -689,9 +728,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_path: "/devices/mains-aegis-01/firmware",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/devices/mains-aegis-01/firmware",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/devices/mains-aegis-01/firmware");
   });
 
   test("keeps hash fragments out of the routed pathname", () => {
@@ -700,9 +737,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_hash: "power",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/docs/design/system-overview",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/docs/design/system-overview");
   });
 
   test("normalizes docs HTML fallback paths to SPA routes", () => {
@@ -710,9 +745,7 @@ describe("resolveSpaFallbackInitialPath", () => {
       spa_path: "/docs/design/system-overview.html",
     });
 
-    expect(resolveSpaFallbackInitialPath(params)).toBe(
-      "/docs/design/system-overview",
-    );
+    expect(resolveSpaFallbackInitialPath(params)).toBe("/docs/design/system-overview");
   });
 
   test("ignores invalid paths", () => {
@@ -756,9 +789,7 @@ describe("restoreSpaFallbackLocation", () => {
     let replacedUrl = "";
     withMockWindow(
       {
-        location: new URL(
-          "https://ivanli-cn.github.io/mains-aegis/?spa_path=/devices/demo",
-        ),
+        location: new URL("https://ivanli-cn.github.io/mains-aegis/?spa_path=/devices/demo"),
         history: {
           state: null,
           replaceState: (_state: unknown, _title: string, url: URL) => {
@@ -766,15 +797,10 @@ describe("restoreSpaFallbackLocation", () => {
           },
         },
       },
-      () =>
-        restoreSpaFallbackLocation(
-          new URLSearchParams({ spa_path: "/devices/demo" }),
-        ),
+      () => restoreSpaFallbackLocation(new URLSearchParams({ spa_path: "/devices/demo" })),
     );
 
-    expect(replacedUrl).toBe(
-      "https://ivanli-cn.github.io/mains-aegis/devices/demo",
-    );
+    expect(replacedUrl).toBe("https://ivanli-cn.github.io/mains-aegis/devices/demo");
   });
 
   test("removes fallback transport params when restoring query-only URLs", () => {
@@ -855,9 +881,7 @@ describe("restoreSpaFallbackHash", () => {
     let replacedUrl = "";
     withMockWindow(
       {
-        location: new URL(
-          "https://mains-aegis.example/?spa_path=/docs&spa_hash=power",
-        ),
+        location: new URL("https://mains-aegis.example/?spa_path=/docs&spa_hash=power"),
         history: {
           state: null,
           replaceState: (_state: unknown, _title: string, url: URL) => {
@@ -865,10 +889,7 @@ describe("restoreSpaFallbackHash", () => {
           },
         },
       },
-      () =>
-        restoreSpaFallbackHash(
-          new URLSearchParams({ spa_path: "/docs", spa_hash: "power" }),
-        ),
+      () => restoreSpaFallbackHash(new URLSearchParams({ spa_path: "/docs", spa_hash: "power" })),
     );
 
     expect(replacedUrl).toBe("https://mains-aegis.example/docs#power");
@@ -940,9 +961,7 @@ describe("deviceSettingsAvailable", () => {
 
 describe("resolveOwnerFacingDevdTarget", () => {
   test("accepts explicit devd target values", () => {
-    expect(resolveOwnerFacingDevdTarget(" ipc://devd.sock ", false)).toBe(
-      "ipc://devd.sock",
-    );
+    expect(resolveOwnerFacingDevdTarget(" ipc://devd.sock ", false)).toBe("ipc://devd.sock");
   });
 
   test("allows legacy mock target values in demo mode", () => {
@@ -960,9 +979,7 @@ describe("resolveStartupDevdTarget", () => {
       devd_target: "ipc://preferred.sock",
       mock_devd_target: "ipc://legacy.sock",
     });
-    expect(resolveStartupDevdTarget(params, false)).toBe(
-      "ipc://preferred.sock",
-    );
+    expect(resolveStartupDevdTarget(params, false)).toBe("ipc://preferred.sock");
   });
 
   test("falls back to legacy mock_devd_target when devd_target is absent", () => {
@@ -981,9 +998,7 @@ describe("resolveDevdTarget", () => {
 
 describe("resolveManualHttpRememberedChannel", () => {
   test("keeps verified hostnames as the primary remembered URL", () => {
-    expect(
-      resolveManualHttpRememberedChannel("mains-aegis-a1b2c3.local"),
-    ).toEqual({
+    expect(resolveManualHttpRememberedChannel("mains-aegis-a1b2c3.local")).toEqual({
       rememberedHttpBaseUrl: "http://mains-aegis-a1b2c3.local",
     });
   });

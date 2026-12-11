@@ -1,20 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  getDevdDeviceAlerts,
+  getDevdDeviceDiagSnapshot,
+  getDevdDeviceIdentity,
   getDeviceAlerts,
   getDeviceChargeControl,
-  getDevdDeviceDiagSnapshot,
-  getStatus,
   getSettings,
+  getStatus,
+  isTransportErrorEnvelope,
+  listDevdDevices,
   MainsAegisApiError,
+  muteDevdDeviceAlert,
+  muteDeviceAlert,
   previewDeviceChargeControl,
   releaseDevdTpsEnableInterlock,
-  muteDeviceAlert,
   resetDeviceAdvancedPower,
+  setDeviceAdvancedPower,
   setDeviceManualChargeControl,
   setDeviceManualChargePrefs,
-  setDeviceAdvancedPower,
-  isTransportErrorEnvelope,
   toErrorEnvelope,
 } from "./client";
 import type { DeviceSettings, UpsStatus } from "./types";
@@ -113,25 +117,35 @@ function baseLanStatus(): UpsStatus {
 }
 
 describe("active alerts", () => {
+  test("keeps devd mute state scoped to the device endpoint", async () => {
+    const baseUrl = "mock:devd-multi";
+    const first = "fixture-alert-isolation-first";
+    const second = "fixture-alert-isolation-second";
+    await muteDevdDeviceAlert(baseUrl, first, "mains_absent_dc", 1);
+    expect((await getDevdDeviceAlerts(baseUrl, first)).alerts[0]?.sound_state).toBe("muted");
+    expect((await getDevdDeviceAlerts(baseUrl, second)).alerts[0]?.sound_state).toBe("audible");
+  });
+
   test("mutes one mock alert instance and returns the authoritative reread", async () => {
     const baseUrl = "mock:alerts-test";
     const before = await getDeviceAlerts(baseUrl);
     const alert = before.alerts.find((item) => item.alert_id === "mains_absent_dc");
     expect(alert?.sound_state).toBe("audible");
-    const result = await muteDeviceAlert(baseUrl, alert!.alert_id, alert!.instance_id);
+    if (!alert) throw new Error("missing mains_absent_dc fixture alert");
+    const result = await muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id);
     expect(result).toMatchObject({
-      alert_id: alert!.alert_id,
-      instance_id: alert!.instance_id,
+      alert_id: alert.alert_id,
+      instance_id: alert.instance_id,
       severity: "warning",
       sound_state: "muted",
       result: "muted",
     });
 
     await expect(
-      muteDeviceAlert(baseUrl, alert!.alert_id, alert!.instance_id),
+      muteDeviceAlert(baseUrl, alert.alert_id, alert.instance_id),
     ).resolves.toMatchObject({ result: "already_muted" });
     const after = await getDeviceAlerts(baseUrl);
-    expect(after.alerts.find((item) => item.alert_id === alert!.alert_id)?.sound_state).toBe(
+    expect(after.alerts.find((item) => item.alert_id === alert.alert_id)?.sound_state).toBe(
       "muted",
     );
     expect(after.alerts.find((item) => item.alert_id === "module_fault")?.sound_state).toBe(
@@ -221,10 +235,7 @@ function jsonResponse(body: unknown, init?: ResponseInit): Response {
   });
 }
 
-async function withFetchMock<T>(
-  implementation: typeof fetch,
-  run: () => Promise<T>,
-): Promise<T> {
+async function withFetchMock<T>(implementation: typeof fetch, run: () => Promise<T>): Promise<T> {
   const originalFetch = globalThis.fetch;
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -245,6 +256,58 @@ async function withFetchMock<T>(
 }
 
 describe("alert mute errors", () => {
+  test("classifies missing alert routes as unsupported", async () => {
+    await withFetchMock(
+      async () =>
+        jsonResponse(
+          { error: { code: "missing", message: "missing", retryable: false, details: null } },
+          { status: 404 },
+        ),
+      async () => {
+        await expect(getDeviceAlerts("", { timeoutMs: 0 })).rejects.toMatchObject({
+          envelope: { code: "unsupported" },
+        });
+      },
+    );
+  });
+
+  test("parses alert route paths independently of query text", async () => {
+    await withFetchMock(
+      async () =>
+        jsonResponse(
+          { error: { code: "missing", message: "missing", retryable: false, details: null } },
+          { status: 404 },
+        ),
+      async () => {
+        await expect(muteDeviceAlert("", "alert", 1)).rejects.toMatchObject({
+          envelope: { code: "unsupported" },
+        });
+      },
+    );
+  });
+
+  test("routes an empty devd base to same-origin URLs", async () => {
+    let requestedUrl = "";
+    await withFetchMock(
+      async (input) => {
+        requestedUrl = String(input);
+        return jsonResponse({ devices: [] });
+      },
+      async () => listDevdDevices(""),
+    );
+    expect(requestedUrl).toBe("/api/v1/devices");
+  });
+
+  test("rejects an identity returned for a different devd device", async () => {
+    await withFetchMock(
+      async () => jsonResponse({ device_id: "other-device" }),
+      async () => {
+        await expect(getDevdDeviceIdentity("", "expected-device")).rejects.toMatchObject({
+          envelope: { code: "device_identity_mismatch" },
+        });
+      },
+    );
+  });
   test("classifies retryable HTTP failures separately from non-retryable command errors", () => {
     expect(
       isTransportErrorEnvelope({
@@ -350,10 +413,7 @@ describe("alert mute errors", () => {
   test("maps old firmware direct LAN alert 404 to unsupported", async () => {
     const error = await withFetchMock(
       async () =>
-        jsonResponse(
-          { error: { code: "not_found", message: "not found" } },
-          { status: 404 },
-        ),
+        jsonResponse({ error: { code: "not_found", message: "not found" } }, { status: 404 }),
       async () => {
         try {
           await getDeviceAlerts("http://old-mains-aegis.local");
@@ -469,7 +529,7 @@ describe("mock advanced power reset", () => {
     }
   });
 
-  test("updates mock manual charge prefs and runtime control snapshots", async () => {
+  test("starts only the reviewed manual charge preferences and path", async () => {
     const baseUrl = "mock:lab-standby";
 
     await setDeviceManualChargePrefs(baseUrl, {
@@ -487,9 +547,23 @@ describe("mock advanced power reset", () => {
       power_path: "dcin",
     });
 
-    const response = await setDeviceManualChargeControl(baseUrl, {
-      action: "start",
+    const reviewed = {
+      ...settings.manual_charge,
+      action: "start_reviewed" as const,
+      expected_bound_path: "dcin" as const,
+      confirm_loop: false,
+    };
+    await setDeviceManualChargePrefs(baseUrl, { ...settings.manual_charge, timer_h: 2 });
+    await expect(setDeviceManualChargeControl(baseUrl, reviewed)).rejects.toMatchObject({
+      envelope: { code: "manual_charge_preview_changed" },
     });
+    expect((await getStatus(baseUrl)).charge_control?.manual_active).toBe(false);
+
+    await setDeviceManualChargePrefs(baseUrl, settings.manual_charge);
+    await expect(
+      setDeviceManualChargeControl(baseUrl, { ...reviewed, expected_bound_path: "usbc" }),
+    ).rejects.toMatchObject({ envelope: { code: "manual_charge_preview_changed" } });
+    const response = await setDeviceManualChargeControl(baseUrl, reviewed);
 
     expect(response.summary.manual_active).toBe(true);
     expect(response.readiness.planned_path.bound).toBe("dcin");
@@ -497,6 +571,7 @@ describe("mock advanced power reset", () => {
     const status = await getStatus(baseUrl);
     expect(status.charge_control?.manual_active).toBe(true);
     expect(status.charge_control?.bound_power_path).toBe("dcin");
+    await setDeviceManualChargeControl(baseUrl, { action: "stop" });
   });
 
   test("surfaces loop confirmation on mock USB-C manual start", async () => {
@@ -513,9 +588,7 @@ describe("mock advanced power reset", () => {
       status.charge_control.output_power_w10 = 24;
     }
 
-    await expect(
-      setDeviceManualChargeControl(baseUrl, { action: "start" }),
-    ).rejects.toMatchObject({
+    await expect(setDeviceManualChargeControl(baseUrl, { action: "start" })).rejects.toMatchObject({
       envelope: {
         code: "loop_confirmation_required",
         details: {
@@ -533,10 +606,7 @@ describe("mock advanced power reset", () => {
 
 describe("TPS enable interlock release", () => {
   test("provides the MCU runtime latch through the devd mock", async () => {
-    const snapshot = await getDevdDeviceDiagSnapshot(
-      "mock:devd",
-      "mains-aegis-devd-service",
-    );
+    const snapshot = await getDevdDeviceDiagSnapshot("mock:devd", "mains-aegis-devd-service");
 
     expect(snapshot.packages["mcu.runtime"]?.payload?.tps_enable_interlock).toEqual({
       therm_kill_n_low: false,
@@ -576,11 +646,7 @@ describe("TPS enable interlock release", () => {
           errors: {},
         });
       },
-      async () =>
-        getDevdDeviceDiagSnapshot(
-          "http://127.0.0.1:30080",
-          "mains-aegis-198840",
-        ),
+      async () => getDevdDeviceDiagSnapshot("http://127.0.0.1:30080", "mains-aegis-198840"),
     );
 
     expect(requestUrl).toBe(

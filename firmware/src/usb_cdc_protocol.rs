@@ -27,7 +27,10 @@ const WIFI_CONFIG_VERSION: u8 = 1;
 const WIFI_CONFIG_CRC_INDEX: usize = WIFI_CONFIG_RECORD_LEN - 1;
 const WIFI_CONFIG_SSID_OFFSET: usize = 8;
 const WIFI_CONFIG_PSK_OFFSET: usize = WIFI_CONFIG_SSID_OFFSET + WIFI_SSID_MAX_LEN;
-const WIFI_ACK_RESULT_CAPACITY: usize = 160;
+const WIFI_ACK_RESULT_CAPACITY: usize = 192;
+
+#[cfg(test)]
+const WIFI_SSID_ESCAPE_MAX_LEN: usize = WIFI_SSID_MAX_LEN * 2 + 9;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UsbCdcFrame {
@@ -167,6 +170,10 @@ pub enum ManualChargePowerPath {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ManualChargeControlAction {
     Start,
+    StartReviewed {
+        prefs: ManualChargePrefsCommand,
+        bound_power_path: ManualChargePowerPath,
+    },
     Stop,
 }
 
@@ -507,6 +514,7 @@ pub fn render_wifi_config_ack_json<const N: usize>(
     request_id: &str,
     configured: bool,
     ssid: Option<&str>,
+    config_generation: Option<u32>,
 ) {
     // A valid 32-byte SSID can double in size when quotes/backslashes are escaped.
     let mut result = String::<WIFI_ACK_RESULT_CAPACITY>::new();
@@ -515,6 +523,9 @@ pub fn render_wifi_config_ack_json<const N: usize>(
     let _ = result.push_str(r#","psk_present":"#);
     let _ = result.push_str(if configured { "true" } else { "false" });
     let _ = result.push_str(r#","psk_echoed":false"#);
+    if let Some(generation) = config_generation {
+        let _ = write!(result, r#","config_generation":{generation}"#);
+    }
     if let Some(ssid) = ssid {
         let _ = result.push_str(r#","ssid":""#);
         write_json_string_escaped(&mut result, ssid);
@@ -875,6 +886,17 @@ fn parse_manual_charge_control(
         .as_str()
     {
         "start" => ManualChargeControlAction::Start,
+        "start_reviewed" => ManualChargeControlAction::StartReviewed {
+            prefs: parse_manual_charge_prefs(line)?,
+            bound_power_path: match json_string_field::<16>(line, "expected_bound_path")?
+                .ok_or(UsbCdcProtocolError::MissingField)?
+                .as_str()
+            {
+                "dcin" => ManualChargePowerPath::DcIn,
+                "usbc" => ManualChargePowerPath::UsbC,
+                _ => return Err(UsbCdcProtocolError::InvalidManualChargeControl),
+            },
+        },
         "stop" => ManualChargeControlAction::Stop,
         _ => return Err(UsbCdcProtocolError::InvalidManualChargeControl),
     };
@@ -1265,9 +1287,15 @@ mod tests {
             ssid.push('"').unwrap();
         }
         let mut frame = String::<512>::new();
-        render_wifi_config_ack_json(&mut frame, "req-escape", true, Some(ssid.as_str()));
+        render_wifi_config_ack_json(
+            &mut frame,
+            "req-escape",
+            true,
+            Some(ssid.as_str()),
+            Some(u32::MAX),
+        );
 
-        let mut expected_ssid = String::<96>::new();
+        let mut expected_ssid = String::<WIFI_SSID_ESCAPE_MAX_LEN>::new();
         expected_ssid.push_str(r#""ssid":""#).unwrap();
         for _ in 0..WIFI_SSID_MAX_LEN {
             expected_ssid.push_str(r#"\""#).unwrap();
@@ -1275,6 +1303,7 @@ mod tests {
         expected_ssid.push('"').unwrap();
 
         assert!(frame.as_str().contains(expected_ssid.as_str()));
+        assert!(frame.as_str().contains(r#""config_generation":4294967295"#));
         assert!(frame.as_str().ends_with("}}"));
     }
 
@@ -2108,6 +2137,34 @@ mod tests {
                     power_path: ManualChargePowerPath::Auto,
                 })
             }
+        );
+    }
+
+    #[test]
+    fn reviewed_start_binds_explicit_preferences_and_a_physical_path() {
+        let command = parse_http_manual_charge_control_request(
+            r#"{"action":"start_reviewed","target":"rsoc_80","speed":"ma_100","timer_h":2,"power_path":"auto","expected_bound_path":"dcin","confirm_loop":false}"#,
+        ).unwrap();
+        assert_eq!(
+            command.action,
+            ManualChargeControlAction::StartReviewed {
+                prefs: ManualChargePrefsCommand {
+                    target: ManualChargeTarget::Rsoc80,
+                    speed: ManualChargeSpeed::Ma100,
+                    timer_limit: ManualChargeTimerLimit::H2,
+                    power_path: ManualChargePowerPath::Auto,
+                },
+                bound_power_path: ManualChargePowerPath::DcIn,
+            }
+        );
+        assert_eq!(
+            parse_http_manual_charge_control_request(r#"{"action":"start_reviewed"}"#),
+            Err(UsbCdcProtocolError::MissingField),
+        );
+        let invalid = r#"{"action":"start_reviewed","target":"rsoc_80","speed":"ma_100","timer_h":2,"power_path":"auto","expected_bound_path":"auto"}"#;
+        assert_eq!(
+            parse_http_manual_charge_control_request(invalid),
+            Err(UsbCdcProtocolError::InvalidManualChargeControl),
         );
     }
 

@@ -275,13 +275,14 @@ Host: mains-aegis-a1b2c3.local
 
 ### 响应（Response）
 
-- Success: `202 Accepted`
+- Success: `200 OK`（设备已保存本次配置）
 
 ```json
-{"accepted":true}
+{"config_generation":8}
 ```
 
-- 语义：请求被设备 HTTP worker 接收后进入主循环串行执行队列；真实写入沿用 USB CDC WiFi config 的 EEPROM 与运行时 WiFi 更新路径。
+- EEPROM 写入由 USB CDC 和 LAN HTTP 共用。回执的 `config_generation` 只证明配置已保存。只有 `status.network` 的同代次状态为 `connected` 且有 IPv4，才证明本次配置联网；`disabled` 证明相应清除已生效。代次只在本次开机有效。
+- 旧固件可能返回 `202 Accepted`（`{"accepted":true}`），这只证明请求已排队，不可报告已联网。
 - PSK 不得出现在响应、日志或 trace payload 中。
 
 ### 错误（Errors）
@@ -289,6 +290,7 @@ Host: mains-aegis-a1b2c3.local
 - `400/invalid_wifi_ssid`: SSID 非法（retryable: no）
 - `400/invalid_wifi_psk`: PSK 非法（retryable: no）
 - `409/busy`: 已有未消费 LAN management command（retryable: yes）
+- `503/wifi_config_write_failed`: EEPROM 写入失败（retryable: yes）
 
 ## Log Level（POST `/api/v1/settings/log-level`）
 
@@ -411,11 +413,11 @@ normalized to `ma_500` when loaded.
 ### 请求（Request）
 
 ```json
-{"action":"start","confirm_loop":false}
+{"action":"start_reviewed","target":"full_100","speed":"ma_500","timer_h":2,"power_path":"auto","expected_bound_path":"dcin","confirm_loop":false}
 ```
 
-- `action`: `start | stop`
-- `confirm_loop`: 仅用于 USB-C loop confirmation 场景
+- `action`: `start_reviewed | start | stop`。Web 必须使用 `start_reviewed`；只有旧 CLI 使用兼容 `start`。
+- 固件在执行点核对已审阅偏好、实际绑定路径和是否需要环路确认。变化时返回 `manual_charge_preview_changed`；旧固件不识别 `start_reviewed` 时不得改发 `start`。
 
 ### 响应（Response）
 

@@ -3342,18 +3342,39 @@ pub(super) fn bq40_cell_max_mv(snapshot: &Bq40z50Snapshot) -> u16 {
 }
 
 pub(super) fn detail_da_status2_temp_c(temp_k_x10: u16) -> Option<i16> {
-    let temp_c_x10 = bq40z50::temp_c_x10_from_k_x10(temp_k_x10);
-    (-400..=1250)
-        .contains(&temp_c_x10)
-        .then_some((temp_c_x10 / 10) as i16)
+    detail_da_status2_temp_c_x10(temp_k_x10).map(|temp_c_x10| (temp_c_x10 / 10) as i16)
 }
 
-pub(super) fn detail_bms_cell_sensor_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>; 4] {
-    snapshot
-        .da_status2
-        .map_or([None, None, None, None], |da_status2| {
-            da_status2.ts_temp_k_x10.map(detail_da_status2_temp_c)
-        })
+/// Validated temperature in tenths of a degree Celsius.
+fn detail_da_status2_temp_c_x10(temp_k_x10: u16) -> Option<i32> {
+    let temp_c_x10 = bq40z50::temp_c_x10_from_k_x10(temp_k_x10);
+    (-400..=1250).contains(&temp_c_x10).then_some(temp_c_x10)
+}
+
+pub(super) fn detail_bms_cell_temps(snapshot: &Bq40z50Snapshot) -> [Option<i16>; 4] {
+    let Some(da_status2) = snapshot.da_status2 else {
+        return [None, None, None, None];
+    };
+    // TS1 is the board sensor next to the BQ40; TS2..TS4 sit between the cells.
+    // End cells take the adjacent sensor, middle cells average the two sensors.
+    // Average in tenths so a pair straddling a threshold keeps its meaning.
+    let ts2 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[1]);
+    let ts3 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[2]);
+    let ts4 = detail_da_status2_temp_c_x10(da_status2.ts_temp_k_x10[3]);
+    // Floor after averaging so sub-zero cell readings never round toward safety.
+    let whole = |value: i32| value.div_euclid(10) as i16;
+    let cell = |a: Option<i32>, b: Option<i32>| match (a, b) {
+        (Some(a), Some(b)) => Some((a + b).div_euclid(20) as i16),
+        (Some(a), None) => Some(whole(a)),
+        (None, Some(b)) => Some(whole(b)),
+        (None, None) => None,
+    };
+    [
+        ts2.map(whole),
+        cell(ts2, ts3),
+        cell(ts3, ts4),
+        ts4.map(whole),
+    ]
 }
 
 pub(super) fn detail_bms_board_temp_c(snapshot: &Bq40z50Snapshot) -> Option<i16> {
@@ -7506,8 +7527,8 @@ mod tests {
     }
 
     #[test]
-    fn detail_bms_temps_use_da_status2_sensor_mapping() {
-        let snapshot = Bq40z50Snapshot {
+    fn detail_bms_cell_temps_derive_from_inter_cell_sensors() {
+        let mut snapshot = Bq40z50Snapshot {
             battery_mode: 0,
             temp_k_x10: 3331,
             vpack_mv: 15_200,
@@ -7531,11 +7552,46 @@ mod tests {
         };
 
         assert_eq!(
-            detail_bms_cell_sensor_temps(&snapshot),
-            [Some(35), Some(36), Some(37), Some(38)]
+            detail_bms_cell_temps(&snapshot),
+            [Some(36), Some(36), Some(37), Some(38)]
         );
         assert_eq!(detail_bms_board_temp_c(&snapshot), Some(35));
         assert_eq!(detail_battery_temp_c(&snapshot), Some(39));
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 3180, 3182, 0]; // 44.9 °C, 45.1 °C, missing.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(44), Some(45), Some(45), None]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2722, 2720, 0]; // -0.9 °C, -1.1 °C, missing.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(-1), Some(-1), Some(-2), None]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2731, 2730, 2732]; // 0 °C, -0.1 °C, 0.1 °C.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(0), Some(-1), Some(0), Some(0)]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2331, 3981, 3982]; // Valid endpoints (-40 °C, 125 °C), then invalid.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(-40), Some(42), Some(125), None]
+        );
+
+        let sensors = &mut snapshot.da_status2.as_mut().unwrap().ts_temp_k_x10;
+        *sensors = [0, 2331, 3981, 3982]; // Valid endpoints (-40 °C, 125 °C), then invalid.
+        assert_eq!(
+            detail_bms_cell_temps(&snapshot),
+            [Some(-40), Some(42), Some(125), None]
+        );
     }
 
     #[test]

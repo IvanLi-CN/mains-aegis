@@ -6,9 +6,15 @@ type ProgressProps = HTMLAttributes<HTMLDivElement> & {
 };
 
 export function Progress({ className, value = 0, ...props }: ProgressProps) {
+  const percent = Math.min(100, Math.max(0, value));
   return (
-    <div className={cn("ui-progress", className)} {...props}>
-      <div className="ui-progress-indicator" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+    <div
+      className={cn("ui-progress", className)}
+      role="progressbar"
+      aria-valuenow={percent}
+      {...props}
+    >
+      <div className="ui-progress-indicator" style={{ width: `${percent}%` }} />
     </div>
   );
 }

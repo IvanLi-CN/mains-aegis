@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { type ReactNode, useEffect } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { useEffect, type ReactNode } from "react";
 import { PwaInstallPrompt } from "./PwaInstallPrompt";
 
 const meta = {
@@ -109,9 +109,7 @@ export const Dismissed: Story = {
   name: "Dismiss recommendation",
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Dismiss install recommendation" }),
-    );
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss install recommendation" }));
     await expect(args.onDismiss).toHaveBeenCalled();
   },
 };

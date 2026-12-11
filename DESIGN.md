@@ -4,29 +4,33 @@ name: Cohere
 description: Cohere's 2026 web system is a controlled enterprise AI interface built from stark white editorial space, deep green-black product bands, soft mineral surfaces, rounded media cards, and a distinctive type split between monospaced-feeling display headlines and precise Unica77 UI text.
 
 colors:
-  primary: "#17171c"
-  cohere-black: "#000000"
-  ink: "#212121"
-  deep-green: "#003c33"
-  dark-navy: "#071829"
-  canvas: "#ffffff"
-  soft-stone: "#eeece7"
-  pale-green: "#edfce9"
-  pale-blue: "#f1f5ff"
-  hairline: "#d9d9dd"
-  border-light: "#e5e7eb"
-  card-border: "#f2f2f2"
-  muted: "#93939f"
-  slate: "#75758a"
-  body-muted: "#616161"
-  action-blue: "#1863dc"
-  focus-blue: "#4c6ee6"
-  coral: "#ff7759"
-  coral-soft: "#ffad9b"
-  form-focus: "#9b60aa"
-  on-primary: "#ffffff"
-  on-dark: "#ffffff"
-  error: "#b30000"
+  # Instrument-console palette. Values live in web/src/styles/tokens.css as
+  # oklch per theme; the hexes here are the light-theme reference swatches.
+  canvas: "#f9fbfc"
+  surface: "#f1f4f6"
+  panel: "#ffffff"
+  ink: "#15191d"
+  muted: "#525960"
+  hairline: "#d8dbdf"
+  primary: "#033d43"
+  primary-strong: "#002a2e"
+  on-primary: "#f7fbfb"
+  focus: "#005bb5"
+  ok: "#0e5f36"
+  warning: "#7d4b00"
+  critical: "#a50e15"
+  blue: "#0053a5"
+  offline: "#50565d"
+  band-surface: "#131d1e"
+  band-ink: "#eff5f5"
+  severity-ok-surface: "#dcf2e3"
+  severity-warning-surface: "#feecd1"
+  severity-critical-surface: "#ffe5e0"
+  severity-info-surface: "#e0ecfc"
+  severity-offline-surface: "#e7eaed"
+  coral: "#9d2602"
+  code-surface: "#14191e"
+  code-text: "#e1eaeb"
 
 typography:
   hero-display:
@@ -101,15 +105,42 @@ typography:
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: 0
+  ui-value:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 20px
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: 0
+  ui-body:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 1.45
+    letterSpacing: 0
+  ui-small:
+    fontFamily: Unica77 Cohere Web
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.4
+    letterSpacing: 0
+  ui-mono:
+    fontFamily: CohereMono
+    fontSize: 11px
+    fontWeight: 400
+    lineHeight: 1.3
+    letterSpacing: 0.03em
+  ui-micro:
+    fontFamily: CohereMono
+    fontSize: 10px
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: 0.04em
 
 rounded:
-  xs: 4px
-  sm: 8px
-  md: 16px
-  lg: 22px
-  xl: 30px
-  pill: 32px
-  full: 9999px
+  control: 10px
+  card: 8px
+  pill: 999px
+  popover: 16px
 
 spacing:
   xxs: 2px
@@ -132,26 +163,26 @@ components:
     backgroundColor: transparent
     textColor: "{colors.ink}"
     typography: "{typography.body}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.control}"
     padding: 8px 0
   button-pill-outline:
     backgroundColor: transparent
     textColor: "{colors.primary}"
     typography: "{typography.button}"
-    rounded: "{rounded.xl}"
+    rounded: "{rounded.pill}"
     padding: 6px 12px
   announcement-bar:
-    backgroundColor: "{colors.cohere-black}"
-    textColor: "{colors.on-dark}"
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-primary}"
     typography: "{typography.micro}"
     height: 36px
   hero-photo-card:
     backgroundColor: "{colors.canvas}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.card}"
   agent-console-card:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.on-dark}"
-    rounded: "{rounded.sm}"
+    backgroundColor: "{colors.band-surface}"
+    textColor: "{colors.band-ink}"
+    rounded: "{rounded.card}"
     padding: 24px
   trust-logo-strip:
     backgroundColor: "{colors.canvas}"
@@ -161,23 +192,23 @@ components:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.card}"
     padding: 24px
   dark-feature-band:
-    backgroundColor: "{colors.deep-green}"
-    textColor: "{colors.on-dark}"
-    rounded: "{rounded.lg}"
+    backgroundColor: "{colors.band-surface}"
+    textColor: "{colors.band-ink}"
+    rounded: "{rounded.card}"
     padding: 80px
   product-card:
-    backgroundColor: "{colors.soft-stone}"
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.card}"
     padding: 32px
   blog-filter-chip:
     backgroundColor: transparent
     textColor: "{colors.coral}"
     typography: "{typography.card-heading}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.control}"
     padding: 8px 14px
   research-table:
     backgroundColor: "{colors.canvas}"
@@ -189,8 +220,8 @@ components:
     rounded: "{rounded.lg}"
     padding: 32px
   footer-newsletter:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.on-dark}"
+    backgroundColor: "{colors.band-surface}"
+    textColor: "{colors.band-ink}"
     typography: "{typography.micro}"
 ---
 
@@ -213,35 +244,19 @@ What makes the system distinctive is the mix of austere black-and-white UI with 
 
 ### Brand & Accent
 
-- **Cohere Black** (`#000000`): Announcement bar, highest-contrast text, and the global brand anchor.
-- **Near-Black Primary** (`#17171c`): Primary CTA buttons, dark footer, and deep UI cards.
-- **Deep Enterprise Green** (`#003c33`): Product hero bands for North and Command-style dark sections.
-- **Dark Navy** (`#071829`): Financial-services and security-oriented solution bands.
-- **Action Blue** (`#1863dc`): Editorial links, pagination, and secondary action emphasis.
-- **Coral** (`#ff7759`): Blog category chips, taxonomy outlines, and warm product markers.
-- **Soft Coral** (`#ffad9b`): Pale chip borders and segmented article-label details.
+The product uses one instrument-console palette, defined in web/src/styles/tokens.css with light and dark theme values. The role tokens below are the source of truth for surfaces, text, borders, focus, and semantic states; component recipes must reference these names rather than introduce a second brand palette.
 
 ### Surface & Background
 
-- **Canvas White** (`#ffffff`): Dominant page background and form/card surface.
-- **Soft Stone** (`#eeece7`): Product cards, testimonial placeholders, and warm neutral surface blocks.
-- **Pale Green Wash** (`#edfce9`): North page section backdrop behind stacked dark capability panels.
-- **Pale Blue Wash** (`#f1f5ff`): Blog CTA surface behind abstract 3D imagery.
-- **Card Border** (`#f2f2f2`): Softest card containment line.
+Use canvas, surface, and panel for page and card hierarchy. Use band-surface/band-ink only for deliberately dark information bands; don't use a status color as a generic surface.
 
 ### Text & Rules
 
-- **Ink** (`#212121`): Default body text and most link text on light backgrounds.
-- **Muted Slate** (`#93939f`): Footer links, dates, metadata, and de-emphasized labels.
-- **Slate** (`#75758a`): Research separators and tertiary text.
-- **Hairline** (`#d9d9dd`): Standard list rules and section dividers.
-- **Border Light** (`#e5e7eb`): Secondary divider and utility rule.
+Use ink, muted, and hairline for text hierarchy and separation. Keep text and meaningful controls contrast-compliant in both themes.
 
 ### Semantic
 
-- **Focus Blue** (`#4c6ee6`): Keyboard focus and ring color.
-- **Form Focus Violet** (`#9b60aa`): Focus border for text inputs.
-- **Error Red** (`#b30000`): Extracted ring/shadow color associated with validation-like states.
+Use ok, warning, critical, blue, and offline for their named meanings. Use severity-*-surface tokens only with their paired foreground treatment. Focus is reserved for visible keyboard focus.
 
 ### Gradient System
 
@@ -317,15 +332,23 @@ Cohere is mostly flat. Depth comes from surface alternation, media contrast, rou
 
 ### Radius Scale
 
+The shipped scale is role-based, not size-based. These four tokens in `web/src/styles/tokens.css` are the whole vocabulary:
+
 | Token | Value | Role |
 |---|---:|---|
-| `xs` | 4px | Small images, search fields, article thumbnails, utility elements |
-| `sm` | 8px | Blog chips, cards, small media, dialogs |
-| `md` | 16px | Medium product cards and grouped blocks |
-| `lg` | 22px | Signature media-card and soft placeholder radius |
-| `xl` | 30px | Research/topic filter pills |
-| `pill` | 32px | Primary CTA buttons |
-| `full` | 9999px | Round status elements and fully pill-shaped controls |
+| `--radius-pill` | 999px | Interactive controls and status marks: buttons, nav links, segmented/filter controls, badges, the select trigger |
+| `--radius-card` | 8px | Surfaces that sit *in* the page flow: cards, tiles, inline panels, chips, inline notes |
+| `--radius-control` | 10px | Boxed fields and compact blocks that are not pills: text inputs, code blocks |
+| `--radius-popover` | 16px | Surfaces that *float over* the page: dropdown panels, menus, floating control panels, dialogs |
+
+Rules:
+
+- **The pill is the identity.** Anything the user presses takes `--radius-pill`: buttons, nav links, segmented controls, badges, and a select trigger. Never shrink a control's radius to a surface value so it matches a panel — that removes the system's signature.
+- **A control and what it opens are one design.** Any menu, dropdown panel or floating control panel is a *popover*: the same `--radius-popover` container, the same `--color-panel` surface, the same `--color-hairline` border, the same `--shadow-popover`, 6px inner padding and a 2px gap between rows. Its rows are the control's own rows, so they take `--radius-pill` like the trigger they belong to, with the same text size and text inset, and they never wrap. One recipe for every popover — never a per-component variant.
+- Inline panels (content that sits in the page flow) are not popovers: they keep `--radius-card`.
+- Do not model one control's panel on a different component's menu. Sharing a component family, not looking like the nearest neighbour, is what keeps a pair coherent.
+- Write the role token, never a literal radius.
+- The Cohere-era size list (4 / 8 / 16 / 22 / 30 / 32px) is the historical source of these roles, not a menu to pick from; stray literal radii are replaced by the role tokens page by page.
 
 ### Image Treatment
 
@@ -368,6 +391,26 @@ Content block with thin-line geometric illustration, 24px heading, body copy, an
 ### **`dark-feature-band`**
 
 Deep green or navy full-width section used for product capabilities, security claims, and feature breakdowns. Text turns white; cards use darker translucent surfaces, pale borders, and abstract line illustrations.
+
+### **`instrument-bar`**
+
+Retired. It was a five-cell metric strip (hero-metric template) and is not part of this system any more; the device overview leads with a verdict line and a power path instead. `--color-band-*` stays only for surfaces that genuinely need a deep slab, and a slab is one flat surface with full-width rules, never per-cell one-sided borders.
+
+### **`device-verdict`**
+
+One unframed line that answers the operator's question in a word from a fixed vocabulary (`Load protected`, `On battery`, `Output blocked`, `No backup`, `Offline`, `Waiting for data`), followed by the severity chip and a terse fact tail (data state, source and voltage, load state, charge, the top active alert's name, freshness). No box, no big number, no supporting-stats cluster: the verdict word is the only large type on the line, at 22px in the display face.
+
+### **`power-path`**
+
+The device's own idea, drawn as an open row: `Mains input → Charger → Load outputs → Battery`, separated by chevrons in `--color-hairline` and closed by full-width rules above and below. Each node is a link to its detail page and carries a label, a value, a measured detail line, and a state word (`present`, `charging`, `supplying`, `low`) tinted by that node's status hue. A node whose flow is broken turns its chevron and state to the warning hue. At ≤960px the nodes stack into a column; the chevrons are dropped and rules separate the rows. Never wrap the nodes in cards.
+
+### **`overview-rows`**
+
+Unframed label/value rows under a linked group heading (`Battery`, `Alerts`, `Thermal`), separated by hairlines, in a two-column grid that collapses to one column at ≤1180px. Labels are `--color-muted` at 12px; values are ink at 14px/600 with `font-variant-numeric: tabular-nums`; a value in trouble takes its status text hue. This is the pattern for device readouts — do not re-wrap it in cards.
+
+### **Palette rule**
+
+One hue per status, tuned per theme so the same token can be used as text: light status hues sit at L 43-46% (≥4.5:1 on canvas, panel and their own pale fills), dark ones at L 70-82% (≥4.5:1 on the graphite panel and their own deep fills). `--color-severity-*-surface` are tints of those hues; borders and separators are mixed from them rather than authored separately. Band tokens (`--color-band-*`) are theme-invariant. Never bind a surface to `--color-primary`/`--color-primary-strong`/`--color-on-primary`: those are foreground accent tokens that invert with the theme.
 
 ### **`product-card`**
 

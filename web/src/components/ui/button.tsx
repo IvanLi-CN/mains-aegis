@@ -28,5 +28,11 @@ export const Button = forwardRef(function Button(
   { className, variant = "default", size = "default", ...props }: ButtonProps,
   ref: ForwardedRef<HTMLButtonElement>,
 ) {
-  return <button ref={ref} className={cn("ui-button", variantClasses[variant], sizeClasses[size], className)} {...props} />;
+  return (
+    <button
+      ref={ref}
+      className={cn("ui-button", variantClasses[variant], sizeClasses[size], className)}
+      {...props}
+    />
+  );
 });
