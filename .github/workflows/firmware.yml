@@ -73,6 +73,12 @@ jobs:
           cd firmware
           cargo build
 
+      - name: cargo clippy (firmware, panel-async)
+        if: steps.changes.outputs.firmware == 'true'
+        run: |
+          cd firmware
+          cargo clippy --features panel-async
+
       - name: cargo check (bq40 comm-tool charge profile)
         if: steps.changes.outputs.firmware == 'true'
         run: |
