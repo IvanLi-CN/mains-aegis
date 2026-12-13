@@ -1,4 +1,4 @@
-//! Single-owner I2C device wrapper for the async front-panel build.
+//! Shared I2C device wrapper for the async front-panel build.
 //!
 //! `embedded-hal-bus` 0.3 ships [`RefCellDevice`](embedded_hal_bus::i2c::RefCellDevice)
 //! for the blocking [`embedded_hal::i2c::I2c`] trait only. The front panel shares
@@ -8,14 +8,16 @@
 //!
 //! # Invariant
 //!
-//! The returned device borrows the bus for its whole lifetime and hands it out
-//! one transaction at a time, so every I2C transaction is issued atomically with
-//! respect to other holders of the same `RefCell`. A borrow is taken immediately
-//! before the single awaited call on the inner bus and released immediately
-//! after it, so no borrow is ever held across an await point that another future
-//! on the same executor could run inside. Holders must not call back into this
-//! device (or the same bus) from within one of its own operations; that would
-//! re-enter the `RefCell` borrow and panic exactly as `RefCellDevice` does.
+//! The returned device borrows the bus for its whole lifetime. Each method takes
+//! the `RefMut` and holds it for the whole transaction, including every await
+//! point inside the inner transfer, because the future borrows from the guard.
+//!
+//! Overlapping use therefore panics instead of waiting. While one holder is
+//! inside a transaction, any other holder of the same `RefCell` that starts one
+//! panics in `RefCell::borrow_mut`. Holders must stay in one task and must not
+//! call back into this device, or into the same bus, from inside one of its own
+//! operations. Use an async mutex instead if the bus ever has to be shared
+//! between tasks.
 
 use core::cell::RefCell;
 

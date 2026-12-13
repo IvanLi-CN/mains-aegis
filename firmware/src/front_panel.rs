@@ -1013,6 +1013,7 @@ where
         result
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn maybe_trigger_center_long_press(&mut self, snapshot: InputSnapshot) -> bool {
         let now = Instant::now();
         if !snapshot.center {
@@ -1028,6 +1029,33 @@ where
             {
                 self.center_long_press_fired = true;
                 self.run_center_long_press_diag(snapshot);
+                true
+            }
+            Some(_) => false,
+            None => {
+                self.center_press_started_at = Some(now);
+                self.center_long_press_fired = false;
+                false
+            }
+        }
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn maybe_trigger_center_long_press(&mut self, snapshot: InputSnapshot) -> bool {
+        let now = Instant::now();
+        if !snapshot.center {
+            self.center_press_started_at = None;
+            self.center_long_press_fired = false;
+            return false;
+        }
+
+        match self.center_press_started_at {
+            Some(started_at)
+                if !self.center_long_press_fired
+                    && now >= started_at + CENTER_LONG_PRESS_THRESHOLD =>
+            {
+                self.center_long_press_fired = true;
+                self.run_center_long_press_diag(snapshot).await;
                 true
             }
             Some(_) => false,
@@ -1064,7 +1092,7 @@ where
 
     #[cfg(feature = "panel-async")]
     async fn run_center_long_press_diag(&mut self, snapshot: InputSnapshot) {
-        self.log_display_diag(snapshot);
+        self.log_display_diag(snapshot).await;
         if self
             .reinitialize_display_path("center_long_press")
             .await
@@ -1082,7 +1110,7 @@ where
                 "ui: display_reinit trigger=center_long_press stage=redraw_restore result=err err={=?}",
                 e
             );
-            self.enter_display_fail_safe();
+            self.enter_display_fail_safe().await;
             self.needs_redraw = true;
             return;
         }
@@ -2354,7 +2382,7 @@ where
                         ui_action = self.process_dashboard_touch_action(snapshot);
                     }
                 }
-                if self.maybe_trigger_center_long_press(snapshot) {
+                if self.maybe_trigger_center_long_press(snapshot).await {
                     self.last_inputs = Some(snapshot);
                     return ui_action;
                 }
@@ -5325,7 +5353,8 @@ async fn delay_for(duration: Duration) {
     {
         embassy_time::Timer::after(embassy_time::Duration::from_micros(
             duration.as_micros() as u64
-        ));
+        ))
+        .await;
     }
     #[cfg(not(feature = "panel-async"))]
     {
