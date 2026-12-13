@@ -135,11 +135,11 @@ firmware-check:
 
 # Build the front-panel display/touch test firmware. Extend the profile with TEST_FW_FEATURES.
 test-fw:
-    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ test_fw_features }}
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ test_fw_features }} --bin test-fw
 
 # Build the TPS55288 power test firmware. Pick the output/profile with TPS_TEST_FEATURES.
 tps-test-fw:
-    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ tps_test_features }}
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ tps_test_features }} --bin tps-test-fw
 
 # Build ESP firmware release ELF for the default Web/devd feature set.
 firmware-build:
