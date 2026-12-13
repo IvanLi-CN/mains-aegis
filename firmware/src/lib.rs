@@ -52,5 +52,9 @@ pub mod net_logic;
 pub mod net_types;
 pub mod usb_cdc_protocol;
 
+/// Shared-bus I2C device for the async front-panel chain (`panel-async` only).
+#[cfg(feature = "panel-async")]
+pub mod panel_i2c;
+
 pub mod active_alerts;
 pub mod audio;

@@ -12,6 +12,11 @@ use fusb302::{CcPolarity, Fusb302, IrqSnapshot};
 use pd::{ControlMessageType, DataMessageType, Message, MessageHeader, SpecRevision};
 use sink_policy::{ContractPlan, LocalCapabilities, SourceOffer};
 
+#[cfg(not(feature = "panel-async"))]
+use embedded_hal::i2c::I2c as SyncI2c;
+#[cfg(feature = "panel-async")]
+use embedded_hal_async::i2c::I2c as SyncI2c;
+
 const PHY_POLL_INTERVAL_MS: u32 = 250;
 const PHY_NEGOTIATION_POLL_INTERVAL_MS: u32 = 50;
 const ERROR_RETRY_INTERVAL_MS: u32 = 1_000;
@@ -345,7 +350,7 @@ const fn negotiated_spec_revision(spec_revision: SpecRevision) -> SpecRevision {
 
 impl<I2C> UsbPdSinkManager<I2C>
 where
-    I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
+    I2C: SyncI2c<Error = esp_hal::i2c::master::Error>,
 {
     pub fn new(i2c: I2C) -> Self {
         let local_capabilities = LocalCapabilities::from_features();
@@ -383,6 +388,7 @@ where
         }
     }
 
+    #[cfg(not(feature = "panel-async"))]
     pub fn init_best_effort(&mut self) -> UsbPdPortState {
         if !self.state.enabled {
             return self.state;
@@ -411,22 +417,53 @@ where
         self.state
     }
 
+    /// `panel-async` twin of `init_best_effort`, awaiting the FUSB302 bring-up.
+    #[cfg(feature = "panel-async")]
+    pub async fn init_best_effort(&mut self) -> UsbPdPortState {
+        if !self.state.enabled {
+            return self.state;
+        }
+        match self.phy.init_sink(self.tx_spec_revision).await {
+            Ok(device_id) => {
+                self.initialized = true;
+                self.state.controller_ready = true;
+                let switches1 = self.phy.read_switches1().await.ok();
+                info!(
+                    "usb_pd: fusb302 init ok device_id=0x{=u8:x} switches1={=?} spec_rev_bits={=u8}",
+                    device_id,
+                    switches1,
+                    self.tx_spec_revision.bits()
+                );
+            }
+            Err(err) => {
+                self.initialized = false;
+                self.state.controller_ready = false;
+                warn!(
+                    "usb_pd: fusb302 init failed err={}",
+                    fusb302_error_kind(&err)
+                );
+            }
+        }
+        self.state
+    }
     pub fn state(&self) -> UsbPdPortState {
         self.state
     }
 
-    pub fn tick(
-        &mut self,
-        demand: UsbPdPowerDemand,
-        irq_asserted: bool,
-        now_ms: u32,
-    ) -> UsbPdPortState {
+    /// Shared prelude of [`Self::tick`] / [`Self::tick_async`]: skip while
+    /// disabled, retry the controller init at most once per retry interval, and
+    /// report whether the periodic PHY poll is due this tick.
+    ///
+    /// `None` ends the tick before any PHY read, running
+    /// `finish_early_tick` exactly like a failed poll.
+    #[cfg(not(feature = "panel-async"))]
+    fn begin_tick(&mut self, now_ms: u32) -> Option<TickPoll> {
         if !self.state.enabled {
-            return self.state;
+            return None;
         }
         if !self.initialized {
             if now_ms < self.next_retry_at_ms {
-                return self.state;
+                return None;
             }
             if self.phy.init_sink(self.tx_spec_revision).is_ok() {
                 self.initialized = true;
@@ -435,51 +472,99 @@ where
             } else {
                 self.state.controller_ready = false;
                 self.next_retry_at_ms = now_ms.wrapping_add(ERROR_RETRY_INTERVAL_MS);
-                return self.state;
+                return None;
             }
         }
 
-        if sink_policy::is_input_voltage_unsafe(demand.measured_input_voltage_mv) {
-            if !self.state.unsafe_source_latched {
-                warn!(
-                    "usb_pd: unsafe input latched vin_mv={=?}",
-                    demand.measured_input_voltage_mv
-                );
+        Some(TickPoll {
+            due: now_ms.wrapping_sub(self.last_phy_poll_at_ms) >= self.phy_poll_interval_ms(),
+        })
+    }
+
+    /// Async twin of `begin_tick`, awaiting the controller init.
+    #[cfg(feature = "panel-async")]
+    async fn begin_tick_async(&mut self, now_ms: u32) -> Option<TickPoll> {
+        if !self.state.enabled {
+            return None;
+        }
+        if !self.initialized {
+            if now_ms < self.next_retry_at_ms {
+                return None;
             }
-            self.state.unsafe_source_latched = true;
-            self.clear_contract_tracking();
-            self.source_capabilities = None;
-            if self.state.attached && !self.unsafe_hard_reset_sent {
-                if self.phy.send_hard_reset().is_ok() {
-                    self.note_recovery_event(UsbPdRecoveryEvent::HardResetSent);
-                }
-                self.unsafe_hard_reset_sent = true;
+            if self.phy.init_sink(self.tx_spec_revision).await.is_ok() {
+                self.initialized = true;
+                self.state.controller_ready = true;
+                self.next_retry_at_ms = 0;
+            } else {
+                self.state.controller_ready = false;
+                self.next_retry_at_ms = now_ms.wrapping_add(ERROR_RETRY_INTERVAL_MS);
+                return None;
             }
         }
 
-        let poll_due = irq_asserted
-            || now_ms.wrapping_sub(self.last_phy_poll_at_ms) >= self.phy_poll_interval_ms();
-        if poll_due {
-            self.last_phy_poll_at_ms = now_ms;
-            match self.phy.poll_status() {
-                Ok(snapshot) => {
-                    self.state.controller_ready = true;
-                    self.handle_irq_snapshot(snapshot, demand, now_ms);
-                }
-                Err(err) => {
-                    warn!(
-                        "usb_pd: fusb302 poll failed err={}",
-                        fusb302_error_kind(&err)
-                    );
-                    self.teardown_controller_state_on_phy_error();
-                    self.state.controller_ready = false;
-                    self.initialized = false;
-                    self.next_retry_at_ms = now_ms.wrapping_add(ERROR_RETRY_INTERVAL_MS);
-                    return self.state;
-                }
-            }
-        }
+        Some(TickPoll {
+            due: now_ms.wrapping_sub(self.last_phy_poll_at_ms) >= self.phy_poll_interval_ms(),
+        })
+    }
 
+    /// Latch an unsafe VBUS reading and drop the contract and cached source
+    /// capabilities; the caller tears the source down with one hard reset.
+    fn latch_unsafe_source(&mut self, demand: UsbPdPowerDemand) {
+        if !self.state.unsafe_source_latched {
+            warn!(
+                "usb_pd: unsafe input latched vin_mv={=?}",
+                demand.measured_input_voltage_mv
+            );
+        }
+        self.state.unsafe_source_latched = true;
+        self.clear_contract_tracking();
+        self.source_capabilities = None;
+    }
+
+    /// Record a failed PHY read and schedule the controller retry.
+    fn fail_tick(&mut self, now_ms: u32, err: fusb302::Error) {
+        self.last_phy_poll_at_ms = now_ms;
+        warn!(
+            "usb_pd: fusb302 poll failed err={}",
+            fusb302_error_kind(&err)
+        );
+        self.teardown_controller_state_on_phy_error();
+        self.state.controller_ready = false;
+        self.initialized = false;
+        self.next_retry_at_ms = now_ms.wrapping_add(ERROR_RETRY_INTERVAL_MS);
+    }
+
+    /// Recovery and charge-ready tail shared by every tick exit path.
+    #[cfg(not(feature = "panel-async"))]
+    fn finish_early_tick(&mut self, demand: UsbPdPowerDemand, now_ms: u32) -> UsbPdPortState {
+        self.maybe_recover_missing_source_caps(demand, now_ms);
+        self.maybe_recover_stalled_no_contract_with_cached_caps(now_ms);
+        self.maybe_arm_default_5v_charge_ready(now_ms);
+        self.update_charge_ready_state(now_ms);
+
+        self.state
+    }
+
+    /// `panel-async` twin of `finish_early_tick`, awaiting the recovery IO.
+    #[cfg(feature = "panel-async")]
+    async fn finish_early_tick_async(
+        &mut self,
+        demand: UsbPdPowerDemand,
+        now_ms: u32,
+    ) -> UsbPdPortState {
+        self.maybe_recover_missing_source_caps_async(demand, now_ms)
+            .await;
+        self.maybe_recover_stalled_no_contract_with_cached_caps_async(now_ms)
+            .await;
+        self.maybe_arm_default_5v_charge_ready(now_ms);
+        self.update_charge_ready_state(now_ms);
+
+        self.state
+    }
+
+    /// Contract maintenance after the PHY poll.
+    #[cfg(not(feature = "panel-async"))]
+    fn service_contract(&mut self, demand: UsbPdPowerDemand, now_ms: u32) {
         self.maybe_recover_stalled_contract_request(now_ms);
 
         if let Some(source_caps) = self.source_capabilities {
@@ -491,32 +576,7 @@ where
                     && !self.contract_tracker.request_in_flight()
                     && self.source_caps_requery_due(now_ms)
                 {
-                    let retrying = self.last_source_caps_requery_at_ms.is_some();
-                    if retrying {
-                        esp_println::println!(
-                            "usb_pd: retrying source caps probe after fixed fallback retry_after_ms={} tx_spec_rev_bits={} peer_spec_rev_bits={}",
-                            now_ms.wrapping_sub(self.last_source_caps_requery_at_ms.unwrap_or(now_ms)),
-                            self.tx_spec_revision.bits(),
-                            self.peer_spec_revision.bits()
-                        );
-                        info!(
-                            "usb_pd: retrying source caps probe after fixed fallback retry_after_ms={=u32} tx_spec_rev_bits={=u8} peer_spec_rev_bits={=u8}",
-                            now_ms.wrapping_sub(self.last_source_caps_requery_at_ms.unwrap_or(now_ms)),
-                            self.tx_spec_revision.bits(),
-                            self.peer_spec_revision.bits()
-                        );
-                    } else {
-                        esp_println::println!(
-                            "usb_pd: probing source caps after fixed contract tx_spec_rev_bits={} peer_spec_rev_bits={}",
-                            self.tx_spec_revision.bits(),
-                            self.peer_spec_revision.bits()
-                        );
-                        info!(
-                            "usb_pd: probing source caps after fixed contract tx_spec_rev_bits={=u8} peer_spec_rev_bits={=u8}",
-                            self.tx_spec_revision.bits(),
-                            self.peer_spec_revision.bits()
-                        );
-                    }
+                    self.report_source_caps_requery(now_ms);
                     match self.send_control_message(
                         ControlMessageType::GetSourceCap,
                         self.tx_spec_revision,
@@ -563,14 +623,191 @@ where
                 self.maybe_request_contract_from_cached_source_caps(filtered, demand, now_ms);
             }
         }
-
-        self.maybe_recover_missing_source_caps(demand, now_ms);
-        self.maybe_recover_stalled_no_contract_with_cached_caps(now_ms);
-        self.maybe_arm_default_5v_charge_ready(now_ms);
-        self.update_charge_ready_state(now_ms);
-
-        self.state
     }
+
+    /// Async twin of [`Self::service_contract`].
+    #[cfg(feature = "panel-async")]
+    async fn service_contract_async(&mut self, demand: UsbPdPowerDemand, now_ms: u32) {
+        self.maybe_recover_stalled_contract_request_async(now_ms)
+            .await;
+
+        if let Some(source_caps) = self.source_capabilities {
+            let filtered = sink_policy::filter_source_capabilities(&source_caps);
+
+            if let Some(active_contract) = self.contract_tracker.active_contract() {
+                if active_contract.kind == ContractKind::Fixed
+                    && !filtered_source_has_pps(&filtered)
+                    && !self.contract_tracker.request_in_flight()
+                    && self.source_caps_requery_due(now_ms)
+                {
+                    self.report_source_caps_requery(now_ms);
+                    match self
+                        .send_control_message_async(
+                            ControlMessageType::GetSourceCap,
+                            self.tx_spec_revision,
+                        )
+                        .await
+                    {
+                        Ok(()) => {
+                            self.last_source_caps_requery_at_ms = Some(now_ms);
+                        }
+                        Err(err) => {
+                            warn!(
+                                "usb_pd: get_source_cap probe failed err={}",
+                                fusb302_error_kind(&err)
+                            );
+                        }
+                    }
+                }
+
+                if active_contract.kind == ContractKind::Pps
+                    && !self.state.unsafe_source_latched
+                    && !self.contract_tracker.request_in_flight()
+                {
+                    if let Some(plan) = sink_policy::select_contract_from_filtered(
+                        &self.local_capabilities,
+                        &filtered,
+                        demand,
+                    ) {
+                        if sink_policy::should_refresh_pps_contract(
+                            active_contract,
+                            plan.contract,
+                            now_ms,
+                            self.last_request_at_ms,
+                        ) {
+                            if let Err(err) = self
+                                .send_contract_request_async(plan, self.tx_spec_revision, now_ms)
+                                .await
+                            {
+                                warn!(
+                                    "usb_pd: pps refresh request failed err={}",
+                                    fusb302_error_kind(&err)
+                                );
+                            }
+                        }
+                    }
+                }
+            } else {
+                self.maybe_request_contract_from_cached_source_caps_async(filtered, demand, now_ms)
+                    .await;
+            }
+        }
+    }
+
+    /// Log the source-caps requery attempt for the fixed-contract fallback.
+    fn report_source_caps_requery(&self, now_ms: u32) {
+        if let Some(requery_at_ms) = self.last_source_caps_requery_at_ms {
+            esp_println::println!(
+                "usb_pd: retrying source caps probe after fixed fallback retry_after_ms={} tx_spec_rev_bits={} peer_spec_rev_bits={}",
+                now_ms.wrapping_sub(requery_at_ms),
+                self.tx_spec_revision.bits(),
+                self.peer_spec_revision.bits()
+            );
+            info!(
+                "usb_pd: retrying source caps probe after fixed fallback retry_after_ms={=u32} tx_spec_rev_bits={=u8} peer_spec_rev_bits={=u8}",
+                now_ms.wrapping_sub(requery_at_ms),
+                self.tx_spec_revision.bits(),
+                self.peer_spec_revision.bits()
+            );
+        } else {
+            esp_println::println!(
+                "usb_pd: probing source caps after fixed contract tx_spec_rev_bits={} peer_spec_rev_bits={}",
+                self.tx_spec_revision.bits(),
+                self.peer_spec_revision.bits()
+            );
+            info!(
+                "usb_pd: probing source caps after fixed contract tx_spec_rev_bits={=u8} peer_spec_rev_bits={=u8}",
+                self.tx_spec_revision.bits(),
+                self.peer_spec_revision.bits()
+            );
+        }
+    }
+
+    #[cfg(not(feature = "panel-async"))]
+    pub fn tick(
+        &mut self,
+        demand: UsbPdPowerDemand,
+        irq_asserted: bool,
+        now_ms: u32,
+    ) -> UsbPdPortState {
+        let Some(poll) = self.begin_tick(now_ms) else {
+            return self.finish_early_tick(demand, now_ms);
+        };
+
+        if sink_policy::is_input_voltage_unsafe(demand.measured_input_voltage_mv) {
+            self.latch_unsafe_source(demand);
+            if self.state.attached && !self.unsafe_hard_reset_sent {
+                if self.phy.send_hard_reset().is_ok() {
+                    self.note_recovery_event(UsbPdRecoveryEvent::HardResetSent);
+                }
+                self.unsafe_hard_reset_sent = true;
+            }
+        }
+
+        if irq_asserted || poll.due {
+            match self.phy.poll_status() {
+                Ok(snapshot) => {
+                    self.state.controller_ready = true;
+                    self.handle_irq_snapshot(snapshot, demand, now_ms);
+                }
+                Err(err) => {
+                    self.fail_tick(now_ms, err);
+                    return self.finish_early_tick(demand, now_ms);
+                }
+            }
+        }
+
+        self.service_contract(demand, now_ms);
+        self.finish_early_tick(demand, now_ms)
+    }
+
+    /// `panel-async` twin of [`Self::tick`]: the same logic, logging, and early
+    /// returns, with every FUSB302 I2C transaction awaited.
+    #[cfg(feature = "panel-async")]
+    pub async fn tick(
+        &mut self,
+        demand: UsbPdPowerDemand,
+        irq_asserted: bool,
+        now_ms: u32,
+    ) -> UsbPdPortState {
+        let Some(poll) = self.begin_tick_async(now_ms).await else {
+            return self.finish_early_tick_async(demand, now_ms).await;
+        };
+
+        if sink_policy::is_input_voltage_unsafe(demand.measured_input_voltage_mv) {
+            self.latch_unsafe_source(demand);
+            if self.state.attached && !self.unsafe_hard_reset_sent {
+                if self.phy.send_hard_reset().await.is_ok() {
+                    self.note_recovery_event(UsbPdRecoveryEvent::HardResetSent);
+                }
+                self.unsafe_hard_reset_sent = true;
+            }
+        }
+
+        if irq_asserted || poll.due {
+            match self.phy.poll_status().await {
+                Ok(snapshot) => {
+                    self.state.controller_ready = true;
+                    self.handle_irq_snapshot_async(snapshot, demand, now_ms)
+                        .await;
+                }
+                Err(err) => {
+                    self.fail_tick(now_ms, err);
+                    return self.finish_early_tick_async(demand, now_ms).await;
+                }
+            }
+        }
+
+        self.service_contract_async(demand, now_ms).await;
+        self.finish_early_tick_async(demand, now_ms).await
+    }
+}
+
+/// PHY poll decision for one tick, computed by the tick prelude.
+#[derive(Clone, Copy, Debug)]
+struct TickPoll {
+    /// The periodic poll interval has elapsed.
+    due: bool,
 }
 
 const fn deadline_elapsed(now_ms: u32, deadline_ms: u32) -> bool {

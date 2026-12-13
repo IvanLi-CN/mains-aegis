@@ -39,6 +39,10 @@ pub mod ina3221 {
     pub use ina3221_async::*;
 }
 
+pub mod cst816d {
+    pub use cst816d::*;
+}
+
 #[path = "../../src/bq25792.rs"]
 pub mod bq25792;
 

@@ -3263,6 +3263,7 @@ impl AssistTargetRamp {
     }
 }
 
+#[cfg(not(feature = "panel-async"))]
 pub fn log_i2c2_presence<I2C>(i2c: &mut I2C) -> PanelProbeResult
 where
     I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
@@ -3274,6 +3275,53 @@ where
     for (addr, name) in [(0x21u8, "tca6408a"), (0x22u8, "fusb302b")] {
         let mut buf = [0u8; 1];
         match i2c.write_read(addr, &[0x00], &mut buf) {
+            Ok(()) => {
+                if addr == 0x21 {
+                    tca6408_present = true;
+                }
+                if addr == 0x22 {
+                    fusb302_present = true;
+                }
+                defmt::info!(
+                    "self_test: i2c2 ok addr=0x{=u8:x} dev={} reg0=0x{=u8:x}",
+                    addr,
+                    name,
+                    buf[0]
+                );
+            }
+            Err(e) => defmt::warn!(
+                "self_test: i2c2 miss addr=0x{=u8:x} dev={} err={}",
+                addr,
+                name,
+                i2c_error_kind(e)
+            ),
+        }
+    }
+
+    defmt::info!(
+        "self_test: i2c2 summary panel_io={=bool} fusb302={=bool}",
+        tca6408_present,
+        fusb302_present
+    );
+
+    PanelProbeResult {
+        tca6408_present,
+        fusb302_present,
+    }
+}
+
+#[cfg(feature = "panel-async")]
+pub async fn log_i2c2_presence_async<I2C>(i2c: &mut I2C) -> PanelProbeResult
+where
+    I2C: embedded_hal_async::i2c::I2c<Error = esp_hal::i2c::master::Error>,
+{
+    let mut tca6408_present = false;
+    let mut fusb302_present = false;
+
+    defmt::info!("self_test: i2c2 scan begin");
+    for (addr, name) in [(0x21u8, "tca6408a"), (0x22u8, "fusb302b")] {
+        let mut buf = [0u8; 1];
+        match i2c.write_read(addr, &[0x00], &mut buf).await {
             Ok(()) => {
                 if addr == 0x21 {
                     tca6408_present = true;

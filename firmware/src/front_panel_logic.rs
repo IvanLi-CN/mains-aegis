@@ -65,19 +65,7 @@ pub fn dashboard_allowed(snapshot: &SelfCheckUiSnapshot) -> bool {
     front_panel_scene::self_check_can_enter_dashboard(snapshot)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum VerticalGestureDirection {
-    Up,
-    Down,
-}
-
-pub const fn cst816d_vertical_gesture_direction(raw: u8) -> Option<VerticalGestureDirection> {
-    match raw {
-        0x01 => Some(VerticalGestureDirection::Up),
-        0x02 => Some(VerticalGestureDirection::Down),
-        _ => None,
-    }
-}
+pub use cst816d::VerticalGestureDirection;
 
 pub const fn dashboard_page_for_vertical_menu_gesture(
     page: DashboardPrimaryPage,
@@ -92,21 +80,6 @@ pub const fn dashboard_page_for_vertical_menu_gesture(
         }
         _ => None,
     }
-}
-
-pub const fn map_cst816d_touch_to_landscape_swapped(x_raw: u16, y_raw: u16) -> Option<(u16, u16)> {
-    let ui_w = front_panel_scene::UI_W;
-    let ui_h = front_panel_scene::UI_H;
-
-    if x_raw < ui_h && y_raw < ui_w {
-        return Some((ui_w - 1 - y_raw, x_raw));
-    }
-
-    // Retain the legacy landscape ordering for older touch-controller setup.
-    if x_raw < ui_w && y_raw < ui_h {
-        return Some((x_raw, y_raw));
-    }
-    None
 }
 
 pub fn dashboard_header_entry_target(
@@ -258,18 +231,15 @@ mod tests {
     }
 
     #[test]
-    fn cst816d_vertical_gestures_have_direction() {
+    fn touch_gesture_direction_is_re_exported_from_the_driver_crate() {
         assert_eq!(
-            cst816d_vertical_gesture_direction(0x01),
+            cst816d::logic::vertical_gesture_direction(0x01),
             Some(VerticalGestureDirection::Up)
         );
         assert_eq!(
-            cst816d_vertical_gesture_direction(0x02),
+            cst816d::logic::vertical_gesture_direction(0x02),
             Some(VerticalGestureDirection::Down)
         );
-        assert_eq!(cst816d_vertical_gesture_direction(0x00), None);
-        assert_eq!(cst816d_vertical_gesture_direction(0x03), None);
-        assert_eq!(cst816d_vertical_gesture_direction(0x04), None);
     }
 
     #[test]
@@ -307,27 +277,6 @@ mod tests {
                 DashboardPrimaryPage::BeeperSettings,
                 VerticalGestureDirection::Up
             ),
-            None
-        );
-    }
-
-    #[test]
-    fn landscape_swapped_touch_mapping_has_explicit_raw_boundaries() {
-        assert_eq!(map_cst816d_touch_to_landscape_swapped(0, 0), Some((319, 0)));
-        assert_eq!(
-            map_cst816d_touch_to_landscape_swapped(171, 319),
-            Some((0, 171))
-        );
-
-        // Legacy landscape ordering remains accepted, but is bounded to 320x172.
-        assert_eq!(
-            map_cst816d_touch_to_landscape_swapped(319, 171),
-            Some((319, 171))
-        );
-        assert_eq!(map_cst816d_touch_to_landscape_swapped(320, 171), None);
-        assert_eq!(map_cst816d_touch_to_landscape_swapped(319, 172), None);
-        assert_eq!(
-            map_cst816d_touch_to_landscape_swapped(u16::MAX, u16::MAX),
             None
         );
     }

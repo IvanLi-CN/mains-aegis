@@ -278,6 +278,7 @@ pub struct Fusb302<I2C> {
     switches1_base: u8,
 }
 
+#[cfg(not(feature = "panel-async"))]
 impl<I2C> Fusb302<I2C>
 where
     I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
@@ -575,6 +576,318 @@ where
         buf[0] = reg::FIFOS;
         buf[1..1 + bytes.len()].copy_from_slice(bytes);
         self.i2c.write(I2C_ADDRESS, &buf[..1 + bytes.len()])?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "panel-async")]
+impl<I2C> Fusb302<I2C>
+where
+    I2C: embedded_hal_async::i2c::I2c<Error = esp_hal::i2c::master::Error>,
+{
+    pub const fn new(i2c: I2C) -> Self {
+        Self {
+            i2c,
+            switches1_base: 0,
+        }
+    }
+
+    pub async fn init_sink(&mut self, spec_revision: SpecRevision) -> Result<u8, Error> {
+        self.write_reg(reg::RESET, reset::SW_RESET).await?;
+        self.write_reg(reg::RESET, reset::PD_RESET).await?;
+        self.write_reg(reg::POWER, POWER_ALL).await?;
+        self.write_reg(reg::CONTROL0, HOST_CUR_DEFAULT).await?;
+        self.write_reg(reg::CONTROL1, control1::RX_FLUSH).await?;
+        self.write_reg(reg::CONTROL3, CONTROL3_BASE).await?;
+        self.write_reg(
+            reg::MASK,
+            mask::ACTIVITY
+                | mask::COMP_CHNG
+                | mask::CRC_CHK
+                | mask::ALERT
+                | mask::WAKE
+                | mask::COLLISION
+                | mask::BC_LVL,
+        )
+        .await?;
+        self.write_reg(reg::MASKA, 0xFF).await?;
+        self.write_reg(reg::MASKB, 0xFF).await?;
+        self.switches1_base = (spec_revision.bits() << switches1::SPECREV_SHIFT) & 0x60;
+        self.write_reg(reg::SWITCHES1, self.switches1_base).await?;
+        self.write_reg(reg::SWITCHES0, SWITCHES0_PDWN_BOTH).await?;
+        self.write_reg(reg::MEASURE, 0x00).await?;
+        let _ = self.poll_status().await?;
+        self.start_sink_toggle().await?;
+        self.read_reg(reg::DEVICE_ID).await.map_err(Error::from)
+    }
+
+    pub async fn start_sink_toggle(&mut self) -> Result<(), Error> {
+        self.write_reg(reg::SWITCHES0, SWITCHES0_PDWN_BOTH).await?;
+        self.write_reg(reg::SWITCHES1, self.switches1_base).await?;
+        self.write_reg(
+            reg::MASK,
+            mask::ACTIVITY
+                | mask::COMP_CHNG
+                | mask::CRC_CHK
+                | mask::ALERT
+                | mask::WAKE
+                | mask::COLLISION
+                | mask::BC_LVL,
+        )
+        .await?;
+        self.write_reg(
+            reg::MASKA,
+            maska::OCP_TEMP
+                | maska::SOFT_FAIL
+                | maska::RETRY_FAIL
+                | maska::HARD_SENT
+                | maska::TX_SENT
+                | maska::SOFT_RESET
+                | maska::HARD_RESET,
+        )
+        .await?;
+        self.write_reg(reg::MASKB, 0xFF).await?;
+        self.write_reg(reg::CONTROL2, control2::MODE_UFP | control2::TOGGLE)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn configure_sink_polarity(
+        &mut self,
+        polarity: CcPolarity,
+        spec_revision: SpecRevision,
+    ) -> Result<(), Error> {
+        self.write_reg(reg::CONTROL2, control2::MODE_UFP).await?;
+        let switches0 = match polarity {
+            CcPolarity::Cc1 => SWITCHES0_PDWN_BOTH | switches0::MEAS_CC1,
+            CcPolarity::Cc2 => SWITCHES0_PDWN_BOTH | switches0::MEAS_CC2,
+        };
+        let tx_cc = match polarity {
+            CcPolarity::Cc1 => switches1::TXCC1,
+            CcPolarity::Cc2 => switches1::TXCC2,
+        };
+        self.switches1_base = (spec_revision.bits() << switches1::SPECREV_SHIFT) & 0x60;
+        self.write_reg(reg::SWITCHES0, switches0).await?;
+        self.write_reg(reg::SWITCHES1, self.switches1_base | tx_cc)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn enable_pd_receive(
+        &mut self,
+        polarity: CcPolarity,
+        spec_revision: SpecRevision,
+    ) -> Result<(), Error> {
+        self.flush_rx().await?;
+        self.flush_tx().await?;
+        self.configure_sink_polarity(polarity, spec_revision)
+            .await?;
+        let tx_cc = match polarity {
+            CcPolarity::Cc1 => switches1::TXCC1,
+            CcPolarity::Cc2 => switches1::TXCC2,
+        };
+        self.write_reg(
+            reg::SWITCHES1,
+            self.switches1_base | tx_cc | switches1::AUTO_GCRC,
+        )
+        .await?;
+        self.write_reg(
+            reg::MASK,
+            mask::ACTIVITY
+                | mask::COMP_CHNG
+                | mask::CRC_CHK
+                | mask::ALERT
+                | mask::WAKE
+                | mask::BC_LVL,
+        )
+        .await?;
+        self.write_reg(
+            reg::MASKA,
+            maska::OCP_TEMP | maska::TOG_DONE | maska::SOFT_FAIL,
+        )
+        .await?;
+        self.write_reg(reg::MASKB, 0x00).await?;
+        Ok(())
+    }
+
+    pub async fn read_switches1(&mut self) -> Result<u8, Error> {
+        self.read_reg(reg::SWITCHES1).await.map_err(Error::from)
+    }
+
+    pub async fn flush_rx(&mut self) -> Result<(), Error> {
+        self.write_reg(reg::CONTROL1, control1::RX_FLUSH).await?;
+        Ok(())
+    }
+
+    pub async fn flush_tx(&mut self) -> Result<(), Error> {
+        let cur = self.read_reg(reg::CONTROL0).await?;
+        self.write_reg(reg::CONTROL0, cur | control0::TX_FLUSH)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn reset_pd_logic(&mut self) -> Result<(), Error> {
+        self.write_reg(reg::RESET, reset::PD_RESET).await?;
+        self.flush_rx().await?;
+        self.flush_tx().await?;
+        Ok(())
+    }
+
+    pub async fn poll_status(&mut self) -> Result<IrqSnapshot, Error> {
+        let mut buf = [0u8; 7];
+        self.read_block(reg::STATUS0A, &mut buf).await?;
+        Ok(IrqSnapshot {
+            status0a: buf[0],
+            status1a: buf[1],
+            interrupta: buf[2],
+            interruptb: buf[3],
+            status0: buf[4],
+            status1: buf[5],
+            interrupt: buf[6],
+        })
+    }
+
+    pub async fn read_message(&mut self) -> Result<Option<Message>, Error> {
+        if !self.rx_message_ready().await? {
+            return Ok(None);
+        }
+
+        self.read_message_unchecked().await
+    }
+
+    pub async fn read_message_unchecked(&mut self) -> Result<Option<Message>, Error> {
+        self.read_message_inner().await.map(Some)
+    }
+
+    async fn read_message_inner(&mut self) -> Result<Message, Error> {
+        let sop_token = self.read_fifo_byte().await?;
+        if (sop_token & SOP_TOKEN_MASK) != SOP_TOKEN_SOP {
+            return Err(Error::Protocol("unsupported_sop_token"));
+        }
+
+        let mut header_buf = [0u8; 2];
+        self.read_fifo_bytes(&mut header_buf).await?;
+        let header = MessageHeader::new(u16::from_le_bytes(header_buf));
+        if header.object_count() > MAX_DATA_OBJECTS {
+            return Err(Error::Protocol("pdo_count_overflow"));
+        }
+
+        let mut payload = [0u32; MAX_DATA_OBJECTS];
+        let payload_len = header.object_count() * 4;
+        if payload_len != 0 {
+            let mut raw_payload = [0u8; MAX_DATA_OBJECTS * 4];
+            self.read_fifo_bytes(&mut raw_payload[..payload_len])
+                .await?;
+            for (idx, chunk) in raw_payload[..payload_len].chunks_exact(4).enumerate() {
+                payload[idx] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            }
+        }
+
+        let mut crc = [0u8; 4];
+        self.read_fifo_bytes(&mut crc).await?;
+
+        Ok(Message::new(header, payload))
+    }
+
+    pub async fn rx_fifo_non_empty(&mut self) -> Result<bool, Error> {
+        Ok((self.read_reg(reg::STATUS1).await? & status1::RX_EMPTY) == 0)
+    }
+
+    pub async fn rx_message_ready(&mut self) -> Result<bool, Error> {
+        let status1 = self.read_reg(reg::STATUS1).await?;
+        if (status1 & status1::RX_EMPTY) != 0 {
+            return Ok(false);
+        }
+
+        let status0 = self.read_reg(reg::STATUS0).await?;
+        let status1a = self.read_reg(reg::STATUS1A).await?;
+        Ok((status0 & status0::CRC_CHK) != 0 && (status1a & status1a::RXSOP) != 0)
+    }
+
+    pub async fn send_message(&mut self, message: &Message) -> Result<(), Error> {
+        let payload_len = message.object_count() * 4;
+        let packed_len = 2 + payload_len;
+        if packed_len > 30 {
+            return Err(Error::Protocol("tx_payload_too_large"));
+        }
+
+        let mut frame = [0u8; FIFO_TX_FRAME_MAX];
+        let mut len = 0usize;
+        frame[len] = TOKEN_SOP1;
+        len += 1;
+        frame[len] = TOKEN_SOP1;
+        len += 1;
+        frame[len] = TOKEN_SOP1;
+        len += 1;
+        frame[len] = TOKEN_SOP2;
+        len += 1;
+        frame[len] = TOKEN_PACKSYM | (packed_len as u8);
+        len += 1;
+
+        let header_bytes = message.header.raw().to_le_bytes();
+        frame[len..len + 2].copy_from_slice(&header_bytes);
+        len += 2;
+
+        for object in message.payload() {
+            let bytes = object.to_le_bytes();
+            frame[len..len + 4].copy_from_slice(&bytes);
+            len += 4;
+        }
+
+        frame[len] = TOKEN_JAM_CRC;
+        len += 1;
+        frame[len] = TOKEN_EOP;
+        len += 1;
+        frame[len] = TOKEN_TX_OFF;
+        len += 1;
+        frame[len] = TOKEN_TX_ON;
+        len += 1;
+
+        self.write_fifo_bytes(&frame[..len]).await
+    }
+
+    pub async fn send_hard_reset(&mut self) -> Result<(), Error> {
+        let frame = [
+            TOKEN_RESET1,
+            TOKEN_RESET1,
+            TOKEN_RESET1,
+            TOKEN_RESET2,
+            TOKEN_TX_ON,
+        ];
+        self.write_fifo_bytes(&frame).await
+    }
+    async fn read_reg(&mut self, reg: u8) -> Result<u8, esp_hal::i2c::master::Error> {
+        let mut buf = [0u8; 1];
+        self.i2c.write_read(I2C_ADDRESS, &[reg], &mut buf).await?;
+        Ok(buf[0])
+    }
+
+    async fn read_block(
+        &mut self,
+        reg: u8,
+        buf: &mut [u8],
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c.write_read(I2C_ADDRESS, &[reg], buf).await
+    }
+
+    async fn write_reg(&mut self, reg: u8, value: u8) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c.write(I2C_ADDRESS, &[reg, value]).await
+    }
+
+    async fn read_fifo_byte(&mut self) -> Result<u8, Error> {
+        Ok(self.read_reg(reg::FIFOS).await?)
+    }
+
+    async fn read_fifo_bytes(&mut self, buf: &mut [u8]) -> Result<(), Error> {
+        self.read_block(reg::FIFOS, buf).await?;
+        Ok(())
+    }
+
+    async fn write_fifo_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let mut buf = [0u8; FIFO_TX_FRAME_MAX + 1];
+        buf[0] = reg::FIFOS;
+        buf[1..1 + bytes.len()].copy_from_slice(bytes);
+        self.i2c.write(I2C_ADDRESS, &buf[..1 + bytes.len()]).await?;
         Ok(())
     }
 }

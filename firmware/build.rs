@@ -275,6 +275,7 @@ fn enabled_features() -> Vec<&'static str> {
 const FEATURE_ENV_CANDIDATES: &[(&str, &str)] = &[
     ("CARGO_FEATURE_NET_HTTP", "net_http"),
     ("CARGO_FEATURE_WEB_SERIAL", "web_serial"),
+    ("CARGO_FEATURE_PANEL_ASYNC", "panel-async"),
     ("CARGO_FEATURE_MAIN_VOUT_12V", "main-vout-12v"),
     ("CARGO_FEATURE_MAIN_VOUT_19V", "main-vout-19v"),
     ("CARGO_FEATURE_FORCE_MIN_CHARGE", "force-min-charge"),
