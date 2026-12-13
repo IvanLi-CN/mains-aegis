@@ -9,6 +9,11 @@ artifact_out := "firmware/target/mains-aegis-artifacts"
 artifact_out_panel_async := "firmware/target/mains-aegis-artifacts-panel-async"
 firmware_elf := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware"
 firmware_image := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware.bin"
+# Test firmware profiles. Both bins use a bare `#[main]` and never start esp-rtos,
+# so they must be built without the default `net_http` feature: it links esp-radio,
+# whose RTOS shims live in esp-rtos, and these bins never reference esp-rtos.
+test_fw_features := env("TEST_FW_FEATURES", "test-fw-screen-static")
+tps_test_features := env("TPS_TEST_FEATURES", "tps-test-out-a")
 
 # List available development commands.
 default:
@@ -127,6 +132,14 @@ spec-contract-check:
 # Check ESP firmware.
 firmware-check:
     cd firmware && cargo +esp check
+
+# Build the front-panel display/touch test firmware. Extend the profile with TEST_FW_FEATURES.
+test-fw:
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ test_fw_features }}
+
+# Build the TPS55288 power test firmware. Pick the output/profile with TPS_TEST_FEATURES.
+tps-test-fw:
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --no-default-features --features {{ tps_test_features }}
 
 # Build ESP firmware release ELF for the default Web/devd feature set.
 firmware-build:
