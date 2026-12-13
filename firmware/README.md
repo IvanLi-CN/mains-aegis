@@ -368,7 +368,7 @@ telemetry ch=out_b addr=0x75 vset_mv=12000 vbus_mv=12000 current_ma=0 ... tmp_ad
 - I2C2 变为 `I2c<'static, Async>`，经 `firmware/src/panel_i2c.rs` 的 `AsyncRefCellDevice` 在前面板与 PD 控制器之间共享；SPI 变为 `SpiDmaBus<'static, Async>`。
 - GC9307 初始化、`present`、TCA 与 CST816D 访问全部 `await`；等待改用 `embassy_time::Timer`，不再自旋。
 - `test-fw` / `tps-test-fw` 保留阻塞 `#[main]`，与 `panel-async` 互斥，误开时编译期报错。
-- 两种构建共用同一套公开 API 与日志，仅异步签名不同；`cst816d` 的 `async` feature 随 `panel-async` 自动启用。
+- 主固件使用的公开 API 与日志在两种构建下一致，调用点仅差 `.await`。测试固件专用的 `render_test_*` 与 `render_tps_test_status` 只在阻塞构建提供；`log_i2c2_presence` 在异步构建下名为 `log_i2c2_presence_async`。`cst816d` 的 `async` feature 随 `panel-async` 自动启用。
 
 - Dashboard 模块设计：`firmware/ui/dashboard-design.md`
 - Self-check 模块设计：`firmware/ui/self-check-design.md`
