@@ -208,8 +208,8 @@ fn main() -> ! {
         .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(100)));
     let i2c: I2c<'static, Blocking> = I2c::new(peripherals.I2C1, i2c1_config)
         .unwrap()
-        .with_sda(i2c1_sda.into_peripheral_output())
-        .with_scl(i2c1_scl.into_peripheral_output());
+        .with_sda(i2c1_sda)
+        .with_scl(i2c1_scl);
 
     let i2c1_int_cfg = InputConfig::default().with_pull(Pull::Up);
     let mut i2c1_int = Input::new(peripherals.GPIO33, i2c1_int_cfg);

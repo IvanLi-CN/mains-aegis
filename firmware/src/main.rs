@@ -27,12 +27,12 @@ use embassy_time::Timer;
 use embedded_hal_bus::i2c::RefCellDevice;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
-use esp_hal::dma::DmaError;
+use esp_hal::dma::{DmaError, DmaTxBuf};
 use esp_hal::gpio::{
     AnyPin, DriveMode, Event, Flex, Input, InputConfig, Io, Level, Output, OutputConfig, Pull,
 };
 use esp_hal::i2c::master::{Config as I2cConfig, I2c, SoftwareTimeout};
-use esp_hal::i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s};
+use esp_hal::i2s::master::{Channels, DataFormat, I2s, I2sTx, I2sTxDmaTransfer, TdmConfig};
 use esp_hal::ledc::channel::{self, ChannelIFace};
 use esp_hal::ledc::timer::{self, TimerIFace};
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
@@ -46,7 +46,7 @@ use esp_hal::timer::{
     timg::{MwdtStage, TimerGroup},
 };
 #[cfg(feature = "web_serial")]
-use esp_hal::usb_serial_jtag::UsbSerialJtag;
+use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
 use esp_hal::Blocking;
 use esp_println as _;
 #[cfg(feature = "web_serial")]
@@ -608,11 +608,23 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_160MHz);
     let peripherals = esp_hal::init(config);
     #[cfg(feature = "web_serial")]
-    let mut web_serial = UsbSerialJtag::new(peripherals.USB_DEVICE);
+    let mut web_serial = UsbSerialJtag::new(
+        peripherals.USB_DEVICE,
+        peripherals.GPIO19,
+        peripherals.GPIO20,
+        Default::default(),
+    )
+    .expect("usb serial jtag init failed");
     #[cfg(feature = "web_serial")]
     let mut web_serial_lines = UsbCdcLineBuffer::<1024>::new();
     #[cfg(feature = "web_serial")]
-    let web_serial_identity = derive_device_identity(esp_hal::efuse::Efuse::mac_address());
+    let web_serial_identity = derive_device_identity({
+        let mac =
+            esp_hal::efuse::interface_mac_address(esp_hal::efuse::InterfaceMacAddress::Station);
+        let mut bytes = [0u8; 6];
+        bytes.copy_from_slice(mac.as_bytes());
+        bytes
+    });
 
     #[cfg(feature = "net_http")]
     {
@@ -861,8 +873,8 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(100)));
     let mut i2c: I2c<'static, Blocking> = I2c::new(peripherals.I2C1, i2c1_config)
         .unwrap()
-        .with_sda(i2c1_sda.into_peripheral_output())
-        .with_scl(i2c1_scl.into_peripheral_output());
+        .with_sda(i2c1_sda)
+        .with_scl(i2c1_scl);
     log_boot_stage("i2c1_ready");
 
     let i2c1_int_cfg = InputConfig::default().with_pull(Pull::Up);
@@ -1125,15 +1137,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         front_panel_scene::UpsMode::Standby,
     ));
 
-    let (_, _, tx_buffer, tx_descriptors) =
-        esp_hal::dma_circular_buffers!(0, AUDIO_DMA_BUFFER_BYTES);
     let mut audio_manager = AudioManager::new();
     let mut active_alerts = ActiveAlerts::new();
     let mut audio_disabled_reason: Option<&'static str> = None;
     let mut i2s_tx = match I2s::new(
         i2s0,
         dma_channel,
-        I2sConfig::new_tdm_philips()
+        TdmConfig::new_tdm_philips()
             .with_sample_rate(Rate::from_hz(PLAYBACK_SAMPLE_RATE_HZ))
             .with_data_format(DataFormat::Data16Channel16)
             .with_channels(Channels::STEREO),
@@ -1143,7 +1153,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 .with_bclk(audio_bclk)
                 .with_ws(audio_ws)
                 .with_dout(audio_dout)
-                .build(tx_descriptors),
+                .build(),
         ),
         Err(err) => {
             defmt::warn!(
@@ -1154,19 +1164,17 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             None
         }
     };
-    let mut audio_transfer = match i2s_tx.as_mut() {
-        Some(i2s_tx) => match i2s_tx.write_dma_circular(&tx_buffer) {
-            Ok(transfer) => Some(transfer),
-            Err(err) => {
-                defmt::warn!(
-                    "audio: disable runtime audio because dma init failed err={=?}",
-                    err
-                );
-                audio_disabled_reason = Some("dma_init_failed");
-                None
-            }
-        },
-        None => None,
+    let mut audio_transfer = match (
+        i2s_tx.take(),
+        esp_hal::dma_tx_buffer!(AUDIO_DMA_BUFFER_BYTES),
+    ) {
+        (Some(tx), Ok(buf)) => Some(AudioDma::new(tx, buf)),
+        (None, _) => None,
+        (Some(_), Err(_)) => {
+            defmt::warn!("audio: disable runtime audio because dma init failed");
+            audio_disabled_reason = Some("dma_init_failed");
+            None
+        }
     };
     let mut audio_enabled = audio_transfer.is_some();
     if audio_enabled {
@@ -1208,55 +1216,42 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
 
     macro_rules! reprime_runtime_audio_dma {
         ($push_failed_msg:literal, $available_failed_msg:literal, $restart_failed_msg:literal) => {{
-            audio_transfer = None;
-            let primed = audio_manager.fill(&mut tx_buffer[..]);
-            if primed < tx_buffer.len() {
-                tx_buffer[primed..].fill(0);
-            }
-            if let Some(i2s_tx) = i2s_tx.as_mut() {
-                match i2s_tx.write_dma_circular(&tx_buffer) {
-                    Ok(mut transfer) => match transfer.available() {
-                        Ok(available) if available >= 4 => {
-                            let budget =
-                                audio_refill_budget(available, AUDIO_RUNTIME_WATERMARK_BYTES);
-                            if budget >= 4
-                                && transfer
-                                    .push_with(|buf| {
-                                        let len = budget.min(buf.len()) & !0x3;
-                                        audio_manager.fill(&mut buf[..len])
-                                    })
-                                    .is_err()
-                            {
+            let _ = $restart_failed_msg;
+            let mut outcome = RuntimeAudioReprimeResult::Fatal;
+            if let Some(dma) = audio_transfer.as_mut() {
+                dma.stop();
+                match dma.available() {
+                    Ok(available) if available >= 4 => {
+                        let filled = dma.push_with(|buf| {
+                            let len = buf.len() & !0x3;
+                            let primed = audio_manager.fill(&mut buf[..len]);
+                            if primed < len {
+                                buf[primed..len].fill(0);
+                            }
+                            len
+                        });
+                        match filled {
+                            Ok(0) => {
                                 defmt::warn!($push_failed_msg);
-                                RuntimeAudioReprimeResult::Fatal
-                            } else {
-                                audio_transfer = Some(transfer);
-                                RuntimeAudioReprimeResult::Ready {
-                                    refill_budget: budget as u32,
-                                }
+                            }
+                            Ok(written) => {
+                                dma.start();
+                                outcome = RuntimeAudioReprimeResult::Ready {
+                                    refill_budget: written as u32,
+                                };
+                            }
+                            Err(err) => {
+                                defmt::warn!($available_failed_msg, err);
                             }
                         }
-                        Ok(_) => {
-                            audio_transfer = Some(transfer);
-                            RuntimeAudioReprimeResult::Late
-                        }
-                        Err(DmaError::Late) => {
-                            audio_transfer = Some(transfer);
-                            RuntimeAudioReprimeResult::Late
-                        }
-                        Err(err) => {
-                            defmt::warn!($available_failed_msg, err);
-                            RuntimeAudioReprimeResult::Fatal
-                        }
-                    },
+                    }
+                    Ok(_) => outcome = RuntimeAudioReprimeResult::Late,
                     Err(err) => {
-                        defmt::warn!($restart_failed_msg, err);
-                        RuntimeAudioReprimeResult::Fatal
+                        defmt::warn!($available_failed_msg, err);
                     }
                 }
-            } else {
-                RuntimeAudioReprimeResult::Fatal
             }
+            outcome
         }};
     }
 
@@ -1340,26 +1335,24 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
                     match audio_transfer.available() {
                         Ok(available) if available >= 4 => {
-                            let budget =
-                                audio_refill_budget(available, AUDIO_RUNTIME_WATERMARK_BYTES);
-                            if budget >= 4 {
-                                if audio_transfer
-                                    .push_with(|buf| {
-                                        let len = budget.min(buf.len()) & !0x3;
-                                        audio_manager.fill(&mut buf[..len])
-                                    })
-                                    .is_err()
-                                {
-                                    defmt::warn!("audio: dma push failed; disabling runtime audio");
-                                    audio_disabled_reason = Some("runtime_dma_push_failed");
-                                    disable_audio = true;
-                                } else {
-                                    log_runtime_audio_recovered!(budget);
-                                }
+                            let budget = audio_refill_budget(available, AUDIO_RUNTIME_WATERMARK_BYTES);
+                            if audio_transfer
+                                .push_with(|buf| {
+                                    let len = buf.len() & !0x3;
+                                    audio_manager.fill(&mut buf[..len])
+                                })
+                                .is_err()
+                            {
+                                defmt::warn!("audio: dma push failed; disabling runtime audio");
+                                audio_disabled_reason = Some("runtime_dma_push_failed");
+                                disable_audio = true;
+                            } else {
+                                audio_transfer.start();
+                                log_runtime_audio_recovered!(budget);
                             }
                         }
                         Ok(_) => {}
-                        Err(DmaError::Late) => {
+                        Err(DmaError::Overflow) => {
                             let status = audio_manager.status();
                             match audio_recovery.note_late(now) {
                                 RuntimeAudioRecoveryDecision::AttemptRecover {
@@ -1481,26 +1474,27 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         available,
                         budget
                     );
-                    if budget >= 4
-                        && audio_transfer
-                            .push_with(|buf| {
-                                let len = budget.min(buf.len()) & !0x3;
-                                audio_manager.fill(&mut buf[..len])
-                            })
-                            .is_err()
+                    if audio_transfer
+                        .push_with(|buf| {
+                            let len = buf.len() & !0x3;
+                            audio_manager.fill(&mut buf[..len])
+                        })
+                        .is_err()
                     {
                         defmt::warn!(
                             "audio: dma push failed during boot prefill; disabling runtime audio"
                         );
                         audio_disabled_reason = Some("boot_prefill_push_failed");
                         disable_audio = true;
+                    } else {
+                        audio_transfer.start();
                     }
                 }
                 Ok(available) => {
                     defmt::info!("audio: boot prefill skipped available={}", available);
                     esp_println::println!("audio: boot prefill skipped available={}", available);
                 }
-                Err(DmaError::Late) => {
+                Err(DmaError::Overflow) => {
                     match reprime_runtime_audio_dma!(
                         "audio: boot prefill recovery push failed; disabling runtime audio",
                         "audio: boot prefill recovery available failed err={=?}; disabling runtime audio",
@@ -1594,7 +1588,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             }
                         }
                         Ok(_) => {}
-                        Err(DmaError::Late) => {
+                        Err(DmaError::Overflow) => {
                             if !self_test_audio_late_logged {
                                 defmt::warn!(
                                     "audio: dma late during self-test; deferring runtime recovery"
@@ -2565,16 +2559,10 @@ fn service_web_serial<'d, I2C>(
     I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
 {
     let mut rx = [0u8; 128];
-    let mut count = 0;
-    while count < rx.len() {
-        match serial.read_byte() {
-            Ok(byte) => {
-                rx[count] = byte;
-                count += 1;
-            }
-            Err(_) => break,
-        }
-    }
+    let count = match serial.read_buffered(&mut rx) {
+        Ok(count) => count,
+        Err(_) => 0,
+    };
     for byte in rx.iter().take(count) {
         match lines.push_byte(*byte) {
             Ok(Some(line)) => {
@@ -3167,8 +3155,23 @@ fn diag_snapshot_response_complete(body: &str) -> bool {
 
 #[cfg(feature = "web_serial")]
 fn write_web_serial_line(serial: &mut UsbSerialJtag<'static, Blocking>, line: &str) {
-    let _ = serial.write(line.as_bytes());
-    let _ = serial.write(b"\n");
+    write_web_serial_all(serial, line.as_bytes());
+    write_web_serial_all(serial, b"\n");
+    let _ = serial.flush();
+}
+
+/// Writes the whole buffer. The TX FIFO accepts at most 64 bytes per call and
+/// only hands a packet to the host when it is full, so short frames need the
+/// flush in the caller.
+#[cfg(feature = "web_serial")]
+fn write_web_serial_all(serial: &mut UsbSerialJtag<'static, Blocking>, mut data: &[u8]) {
+    while !data.is_empty() {
+        match serial.write(data) {
+            Ok(0) => break,
+            Ok(written) => data = &data[written..],
+            Err(_) => break,
+        }
+    }
 }
 
 #[cfg(feature = "net_http")]
@@ -3614,4 +3617,95 @@ fn front_panel_attention_hold(
         || signals.io_over_voltage
         || signals.io_over_current
         || signals.shutdown_protection
+}
+
+/// Chunked I2S playback.
+///
+/// `esp-hal` 1.2 removed the circular (`write_dma_circular`) I2S transfer, so the
+/// driver now plays one buffer at a time: fill while idle, `start`, and refill
+/// once the transfer completes. `available` reports free space only while idle,
+/// which turns the caller's refill loop into a chunk-at-a-time player.
+struct AudioDma {
+    tx: Option<I2sTx<'static, Blocking>>,
+    buf: Option<DmaTxBuf>,
+    transfer: Option<I2sTxDmaTransfer<'static, Blocking, DmaTxBuf>>,
+}
+
+impl AudioDma {
+    fn new(tx: I2sTx<'static, Blocking>, buf: DmaTxBuf) -> Self {
+        Self {
+            tx: Some(tx),
+            buf: Some(buf),
+            transfer: None,
+        }
+    }
+
+    fn reclaim(&mut self) {
+        if !self
+            .transfer
+            .as_ref()
+            .is_some_and(|transfer| transfer.is_done())
+        {
+            return;
+        }
+        let Some(transfer) = self.transfer.take() else {
+            return;
+        };
+        let (_result, tx, buf) = transfer.wait();
+        self.tx = Some(tx);
+        self.buf = Some(buf);
+    }
+
+    fn available(&mut self) -> Result<usize, DmaError> {
+        self.reclaim();
+        if self.transfer.is_some() {
+            return Ok(0);
+        }
+        Ok(self.buf.as_ref().map_or(0, |buf| buf.len()))
+    }
+
+    fn push_with(&mut self, f: impl FnOnce(&mut [u8]) -> usize) -> Result<usize, DmaError> {
+        self.reclaim();
+        if self.transfer.is_some() {
+            return Ok(0);
+        }
+        let Some(buf) = self.buf.take() else {
+            return Ok(0);
+        };
+        let (descriptors, mut memory) = buf.split();
+        let written = f(&mut memory[..]);
+        self.buf = DmaTxBuf::new(descriptors, memory).ok();
+        Ok(written)
+    }
+
+    fn start(&mut self) {
+        self.reclaim();
+        if self.transfer.is_some() {
+            return;
+        }
+        let (Some(tx), Some(buf)) = (self.tx.take(), self.buf.take()) else {
+            return;
+        };
+        match tx.write(buf) {
+            Ok(transfer) => self.transfer = Some(transfer),
+            Err((_err, tx, buf)) => {
+                self.tx = Some(tx);
+                self.buf = Some(buf);
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(transfer) = self.transfer.take() {
+            let (tx, buf) = transfer.stop();
+            self.tx = Some(tx);
+            self.buf = Some(buf);
+        }
+    }
+}
+
+impl Drop for AudioDma {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }

@@ -23,15 +23,14 @@ use embedded_hal::spi::{Operation, SpiBus, SpiDevice};
 use embedded_hal_async::spi::{
     Operation as AsyncOperation, SpiBus as AsyncSpiBus, SpiDevice as AsyncSpiDevice,
 };
-use esp_hal::dma::{DmaChannelFor, DmaRxBuf, DmaTxBuf};
 use esp_hal::gpio::{DriveMode, Flex, Input, OutputConfig, Pull};
 use esp_hal::peripherals::PSRAM;
-use esp_hal::psram;
 use esp_hal::spi::{
-    master::{AnySpi, Spi as HalSpi, SpiDmaBus},
+    master::{AnySpi, Spi as HalSpi, SpiDma, SpiMasterDmaChannel},
     Mode,
 };
 use esp_hal::time::{Duration, Instant, Rate};
+#[cfg(feature = "panel-async")]
 use esp_hal::Async;
 use esp_hal::Blocking;
 use gc9307_async::{Config as GcConfig, Orientation, Timer as GcTimer, GC9307C};
@@ -484,7 +483,7 @@ where
     pub fn new(
         i2c: I2C,
         spi: HalSpi<'static, Blocking>,
-        dma_channel: impl DmaChannelFor<AnySpi<'static>>,
+        dma_channel: impl SpiMasterDmaChannel<'static, AnySpi<'static>>,
         psram: PSRAM<'static>,
         btn_center: Input<'static>,
         ctp_irq: Input<'static>,
@@ -493,7 +492,8 @@ where
         backlight: impl Into<BacklightControl>,
     ) -> Self {
         let display_buffers = unsafe {
-            let (psram_ptr, psram_bytes) = psram::psram_raw_parts(&psram);
+            let psram = esp_hal::psram::Psram::new(psram, Default::default());
+            let (psram_ptr, psram_bytes) = psram.raw_parts();
             DisplayBuffers::from_psram_raw_parts(psram_ptr, psram_bytes).unwrap_or_else(|err| {
                 match err {
                     DisplayBufferError::MisalignedPsram => {
@@ -506,12 +506,9 @@ where
             })
         };
 
-        let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
-            esp_hal::dma_buffers!(4, DMA_STAGING_BYTES);
-        let dma_rx_buf =
-            DmaRxBuf::new(rx_descriptors, rx_buffer).expect("display dma rx buffer init failed");
+        let dma_rx_buf = esp_hal::dma_rx_buffer!(4).expect("display dma rx buffer init failed");
         let dma_tx_buf =
-            DmaTxBuf::new(tx_descriptors, tx_buffer).expect("display dma tx buffer init failed");
+            esp_hal::dma_tx_buffer!(DMA_STAGING_BYTES).expect("display dma tx buffer init failed");
         #[cfg(not(feature = "panel-async"))]
         let panel_io = PanelIo {
             spi: spi
@@ -4999,7 +4996,7 @@ type PanelSpiMode = Blocking;
 type PanelSpiMode = Async;
 
 struct PanelIo {
-    spi: SpiDmaBus<'static, PanelSpiMode>,
+    spi: SpiDma<'static, PanelSpiMode>,
     dc: Flex<'static>,
 }
 
