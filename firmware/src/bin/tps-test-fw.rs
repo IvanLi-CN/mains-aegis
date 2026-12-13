@@ -1,6 +1,9 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "panel-async")]
+compile_error!("the test firmware keeps the blocking panel path; build it without `panel-async`");
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
 use core::cell::RefCell;

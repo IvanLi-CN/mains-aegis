@@ -1,11 +1,10 @@
 use core::convert::Infallible;
 
 use crate::front_panel_logic::{
-    any_alert_button_edge, cst816d_vertical_gesture_direction, dashboard_allowed,
-    dashboard_enter_requires_variant_switch, dashboard_header_entry_target,
-    dashboard_page_for_vertical_menu_gesture, dashboard_uses_frame_animation,
-    front_panel_input_is_new_activity, map_cst816d_touch_to_landscape_swapped,
-    FrontPanelInputSample, VerticalGestureDirection, DASHBOARD_VARIANT, SELF_CHECK_VARIANT,
+    any_alert_button_edge, dashboard_allowed, dashboard_enter_requires_variant_switch,
+    dashboard_header_entry_target, dashboard_page_for_vertical_menu_gesture,
+    dashboard_uses_frame_animation, front_panel_input_is_new_activity, FrontPanelInputSample,
+    VerticalGestureDirection, DASHBOARD_VARIANT, SELF_CHECK_VARIANT,
 };
 use crate::front_panel_scene::{
     self, AlertDetailTouchTarget, AlertPreviewItem, AlertPreviewKind, AlertPreviewSeverity,
@@ -17,8 +16,13 @@ use crate::front_panel_scene::{
     SelfCheckHardwareTarget, SelfCheckOverlay, SelfCheckTouchTarget, SelfCheckUiSnapshot,
     TestFunctionUi, TpsTestUiSnapshot, UiFocus, UiModel, UiPainter, UiVariant, UpsMode,
 };
+use cst816d::logic::{map_touch, vertical_gesture_direction};
 use embedded_hal::digital::OutputPin;
 use embedded_hal::spi::{Operation, SpiBus, SpiDevice};
+#[cfg(feature = "panel-async")]
+use embedded_hal_async::spi::{
+    Operation as AsyncOperation, SpiBus as AsyncSpiBus, SpiDevice as AsyncSpiDevice,
+};
 use esp_hal::dma::{DmaChannelFor, DmaRxBuf, DmaTxBuf};
 use esp_hal::gpio::{DriveMode, Flex, Input, OutputConfig, Pull};
 use esp_hal::peripherals::PSRAM;
@@ -28,6 +32,7 @@ use esp_hal::spi::{
     Mode,
 };
 use esp_hal::time::{Duration, Instant, Rate};
+use esp_hal::Async;
 use esp_hal::Blocking;
 use gc9307_async::{Config as GcConfig, Orientation, Timer as GcTimer, GC9307C};
 use mains_aegis_firmware::active_alerts::{
@@ -43,6 +48,16 @@ use mains_aegis_firmware::net_types::{
     FrontPanelInputDiagnosticSnapshot, FrontPanelRuntimeSnapshot,
 };
 
+/// Map the display driver's panel orientation to the touch driver's coordinate space.
+fn panel_orientation() -> cst816d::Orientation {
+    match PANEL_ORIENTATION {
+        Orientation::Portrait => cst816d::Orientation::Portrait,
+        Orientation::Landscape => cst816d::Orientation::Landscape,
+        Orientation::LandscapeSwapped => cst816d::Orientation::LandscapeSwapped,
+        Orientation::PortraitSwapped => cst816d::Orientation::PortraitSwapped,
+    }
+}
+
 // Front panel: GC9307 over SPI + slow control lines via TCA6408A (I2C2).
 // This module uses gc9307-async (crates.io) for controller init.
 
@@ -54,9 +69,9 @@ const TCA_REG_OUTPUT: u8 = 0x01;
 const TCA_REG_POLARITY: u8 = 0x02;
 const TCA_REG_CONFIG: u8 = 0x03;
 
-const CST816D_ADDR: u8 = 0x15;
-const CST816D_REG_GESTURE: u8 = 0x01;
-const CST816D_TOUCH_REG_LEN: usize = 6;
+const CST816D_ADDR: u8 = cst816d::ADDRESS;
+const CST816D_REG_GESTURE: u8 = cst816d::regs::TOUCH_HEADER_START;
+const CST816D_TOUCH_REG_LEN: usize = cst816d::regs::TOUCH_HEADER_LEN;
 
 // TCA bit assignments.
 const TCA_BIT_CS: u8 = 5; // P5, active-low
@@ -222,7 +237,7 @@ impl FrontPanelInputSample {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct TouchSample {
     gesture_raw: u8,
     finger_count: u8,
@@ -246,6 +261,18 @@ struct Cst816dDiagSnapshot {
     raw_x: u16,
     raw_y: u16,
     mapped_point: Option<(u16, u16)>,
+}
+
+impl Cst816dDiagSnapshot {
+    fn from_sample(sample: TouchSample) -> Self {
+        Self {
+            gesture: sample.gesture_raw,
+            finger_count: sample.finger_count,
+            raw_x: sample.raw_x,
+            raw_y: sample.raw_y,
+            mapped_point: sample.point,
+        }
+    }
 }
 
 struct DashboardMenuAnimation {
@@ -361,9 +388,21 @@ fn set_backlight_pwm_channel3_pct(brightness_pct: u8) {
         .modify(|_, w| w.para_up().set_bit());
 }
 
+/// I2C flavour of the front-panel bus: blocking by default, `embedded-hal-async`
+/// under `panel-async`.
+#[cfg(not(feature = "panel-async"))]
+pub trait PanelI2c: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error> {}
+#[cfg(not(feature = "panel-async"))]
+impl<T: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>> PanelI2c for T {}
+
+#[cfg(feature = "panel-async")]
+pub trait PanelI2c: embedded_hal_async::i2c::I2c<Error = esp_hal::i2c::master::Error> {}
+#[cfg(feature = "panel-async")]
+impl<T: embedded_hal_async::i2c::I2c<Error = esp_hal::i2c::master::Error>> PanelI2c for T {}
+
 pub struct FrontPanel<I2C>
 where
-    I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
+    I2C: PanelI2c,
 {
     i2c: I2C,
     panel_io: PanelIo,
@@ -395,6 +434,7 @@ where
     dashboard_menu_offset_y: i16,
     dashboard_menu_animation: Option<DashboardMenuAnimation>,
     dashboard_status_dirty: bool,
+    last_render_reason: &'static str,
     alert_screen: AlertScreen,
     alert_items: [AlertPreviewItem; ALERT_COUNT],
     alert_count: usize,
@@ -418,7 +458,7 @@ where
 
 impl<I2C> FrontPanel<I2C>
 where
-    I2C: embedded_hal::i2c::I2c<Error = esp_hal::i2c::master::Error>,
+    I2C: PanelI2c,
 {
     fn runtime_snapshot(&self) -> FrontPanelRuntimeSnapshot {
         FrontPanelRuntimeSnapshot {
@@ -472,10 +512,21 @@ where
             DmaRxBuf::new(rx_descriptors, rx_buffer).expect("display dma rx buffer init failed");
         let dma_tx_buf =
             DmaTxBuf::new(tx_descriptors, tx_buffer).expect("display dma tx buffer init failed");
+        #[cfg(not(feature = "panel-async"))]
         let panel_io = PanelIo {
             spi: spi
                 .with_dma(dma_channel)
                 .with_buffers(dma_rx_buf, dma_tx_buf),
+            dc,
+        };
+        // `with_dma` only exists on the blocking driver; switch to interrupt
+        // driven transfers after the DMA descriptors are attached.
+        #[cfg(feature = "panel-async")]
+        let panel_io = PanelIo {
+            spi: spi
+                .with_dma(dma_channel)
+                .with_buffers(dma_rx_buf, dma_tx_buf)
+                .into_async(),
             dc,
         };
 
@@ -508,6 +559,7 @@ where
             dashboard_menu_offset_y: 0,
             dashboard_menu_animation: None,
             dashboard_status_dirty: false,
+            last_render_reason: "",
             alert_screen: AlertScreen::Closed,
             alert_items: [AlertPreviewItem::cleared(AlertPreviewKind::MainsAbsentDc); ALERT_COUNT],
             alert_count: 0,
@@ -530,6 +582,7 @@ where
         }
     }
 
+    #[cfg(not(feature = "panel-async"))]
     pub fn init_best_effort(&mut self) {
         if self.reinitialize_display_path("boot_init").is_err() {
             return;
@@ -576,11 +629,63 @@ where
         esp_println::println!("ui: boot splash -> self-check");
     }
 
+    #[cfg(feature = "panel-async")]
+    pub async fn init_best_effort(&mut self) {
+        if self.reinitialize_display_path("boot_init").await.is_err() {
+            return;
+        }
+
+        self.render_boot_confirmation_splash().await;
+        delay_for(BOOT_SPLASH_HOLD).await;
+
+        let snapshot = match self.read_inputs().await {
+            Ok(snapshot) => {
+                self.last_inputs = Some(snapshot);
+                snapshot
+            }
+            Err(e) => {
+                defmt::error!("ui: read input state failed err={}", i2c_error_kind(e));
+                let idle = InputSnapshot::idle();
+                self.last_inputs = Some(idle);
+                idle
+            }
+        };
+
+        if let Err(e) = self
+            .render_with_log(snapshot, UiLifecycleEvent::BootInit)
+            .await
+        {
+            defmt::error!("ui: render input state failed err={=?}", e);
+        }
+
+        defmt::info!(
+            "ui: front panel ready (driver=gc9307-async mode=industrial-demo variant={} res={}x{} offset=({},{}))",
+            variant_name(self.ui_variant),
+            LCD_W,
+            LCD_H,
+            OFFSET_X,
+            OFFSET_Y
+        );
+        defmt::info!(
+            "ui: marker={} orientation_madctl=0x{=u8:02x}",
+            UI_ORIENTATION_MARKER,
+            PANEL_ORIENTATION as u8
+        );
+        esp_println::println!(
+            "ui: marker={} orientation_madctl=0x{:02x}",
+            UI_ORIENTATION_MARKER,
+            PANEL_ORIENTATION as u8
+        );
+        esp_println::println!("ui: boot splash -> self-check");
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     pub fn enter_firmware_safe_mode(&mut self, reset_cause: &'static str, abnormal_boots: u8) {
         self.firmware_safe_mode = Some((reset_cause, abnormal_boots));
         self.attention_hold = true;
         self.dashboard_page = DashboardPrimaryPage::DashboardHome;
         self.needs_redraw = true;
+        self.last_render_reason = "firmware_safe_mode";
         let variant = self.ui_variant;
         let _ = self.render_scene(|painter| {
             front_panel_scene::render_firmware_safe_mode(
@@ -592,6 +697,31 @@ where
         });
     }
 
+    #[cfg(feature = "panel-async")]
+    pub async fn enter_firmware_safe_mode(
+        &mut self,
+        reset_cause: &'static str,
+        abnormal_boots: u8,
+    ) {
+        self.firmware_safe_mode = Some((reset_cause, abnormal_boots));
+        self.attention_hold = true;
+        self.dashboard_page = DashboardPrimaryPage::DashboardHome;
+        self.needs_redraw = true;
+        self.last_render_reason = "firmware_safe_mode";
+        let variant = self.ui_variant;
+        let _ = self
+            .render_scene(|painter| {
+                front_panel_scene::render_firmware_safe_mode(
+                    painter,
+                    variant,
+                    reset_cause,
+                    abnormal_boots,
+                )
+            })
+            .await;
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn reinitialize_display_path(&mut self, trigger: &'static str) -> Result<(), ()> {
         self.panel_io.configure_dc();
         self.configure_backlight();
@@ -660,8 +790,109 @@ where
         Ok(())
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn reinitialize_display_path(&mut self, trigger: &'static str) -> Result<(), ()> {
+        self.panel_io.configure_dc();
+        self.configure_backlight();
+        self.configure_tca_reset();
+
+        defmt::info!("ui: display_reinit trigger={} stage=tca_reset", trigger);
+        self.pulse_tca_reset(Duration::from_millis(10)).await;
+
+        defmt::info!("ui: display_reinit trigger={} stage=tca_init", trigger);
+        if let Err(e) = self.tca_init().await {
+            self.fail_display_reinit(trigger, "tca_init", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        if let Err(e) = self.tca_set_res_released(false).await {
+            self.fail_display_reinit(trigger, "safe_lines_res", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        if let Err(e) = self.tca_set_tp_reset_released(false).await {
+            self.fail_display_reinit(trigger, "safe_lines_tp_reset", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        if let Err(e) = self.tca_set_cs_enabled(false).await {
+            self.fail_display_reinit(trigger, "safe_lines_cs", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        delay_for(Duration::from_millis(10)).await;
+
+        defmt::info!("ui: display_reinit trigger={} stage=release_lines", trigger);
+        if let Err(e) = self.tca_set_res_released(true).await {
+            self.fail_display_reinit(trigger, "release_lines_res", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        if let Err(e) = self.tca_set_tp_reset_released(true).await {
+            self.fail_display_reinit(trigger, "release_lines_tp_reset", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        delay_for(Duration::from_millis(120)).await;
+        if let Err(e) = self.tca_set_cs_enabled(true).await {
+            self.fail_display_reinit(trigger, "release_lines_cs", i2c_error_kind(e))
+                .await;
+            return Err(());
+        }
+        delay_for(Duration::from_millis(5)).await;
+
+        defmt::info!("ui: display_reinit trigger={} stage=gc9307_init", trigger);
+        if self.gc9307_driver_init().await.is_err() {
+            self.fail_display_reinit(trigger, "gc9307_init", "gc9307_init_failed")
+                .await;
+            return Err(());
+        }
+
+        if self
+            .set_display_brightness(
+                DISPLAY_BRIGHTNESS_FULL,
+                DISPLAY_CTRL_BRIGHTNESS_ON_BACKLIGHT_ON,
+            )
+            .await
+            .is_err()
+        {
+            self.fail_display_reinit(trigger, "brightness_full", "spi_write_failed")
+                .await;
+            return Err(());
+        }
+        self.set_backlight(true);
+        self.state = InitState::Ready;
+        self.next_reinit_retry_at = Instant::now() + DISPLAY_REINIT_RETRY_INTERVAL;
+        self.display_power.reset(self.display_power_now_ms());
+        self.next_frame_deadline = Instant::now();
+        self.publish_runtime_snapshot();
+        Ok(())
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn fail_display_reinit(
         &mut self,
+        trigger: &'static str,
+        stage: &'static str,
+        err: &'static str,
+    ) {
+        self.log_display_reinit_failure(trigger, stage, err);
+        self.enter_display_fail_safe();
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn fail_display_reinit(
+        &mut self,
+        trigger: &'static str,
+        stage: &'static str,
+        err: &'static str,
+    ) {
+        self.log_display_reinit_failure(trigger, stage, err);
+        self.enter_display_fail_safe().await;
+    }
+
+    fn log_display_reinit_failure(
+        &self,
         trigger: &'static str,
         stage: &'static str,
         err: &'static str,
@@ -672,9 +903,9 @@ where
             stage,
             err
         );
-        self.enter_display_fail_safe();
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn enter_display_fail_safe(&mut self) {
         let _ = self.tca_set_cs_enabled(false);
         let _ = self.tca_set_res_released(false);
@@ -686,27 +917,41 @@ where
         self.log_ui_state("fail_safe_enter");
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn enter_display_fail_safe(&mut self) {
+        let _ = self.tca_set_cs_enabled(false).await;
+        let _ = self.tca_set_res_released(false).await;
+        let _ = self.tca_set_tp_reset_released(false).await;
+        self.set_backlight(false);
+        self.state = InitState::Disabled;
+        self.next_reinit_retry_at = Instant::now() + DISPLAY_REINIT_RETRY_INTERVAL;
+        self.publish_runtime_snapshot();
+        self.log_ui_state("fail_safe_enter");
+    }
+
     fn log_ui_state(&self, reason: &'static str) {
         self.publish_runtime_snapshot();
         defmt::info!(
-            "ui: loop_state reason={} state={} frame_no={=u32} variant={} display_power={} needs_redraw={=bool} attention_hold={=bool}",
+            "ui: loop_state reason={} state={} frame_no={=u32} variant={} display_power={} needs_redraw={=bool} attention_hold={=bool} last_render={}",
             reason,
             init_state_name(self.state),
             self.frame_no,
             variant_name(self.ui_variant),
             display_power_mode_name(self.display_power.mode()),
             self.needs_redraw,
-            self.attention_hold
+            self.attention_hold,
+            self.last_render_reason
         );
         esp_println::println!(
-            "ui: loop_state reason={} state={} frame_no={} variant={} display_power={} needs_redraw={} attention_hold={}",
+            "ui: loop_state reason={} state={} frame_no={} variant={} display_power={} needs_redraw={} attention_hold={} last_render={}",
             reason,
             init_state_name(self.state),
             self.frame_no,
             variant_name(self.ui_variant),
             display_power_mode_name(self.display_power.mode()),
             self.needs_redraw,
-            self.attention_hold
+            self.attention_hold,
+            self.last_render_reason
         );
     }
 
@@ -718,11 +963,15 @@ where
         self.log_ui_state(reason);
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn render_with_log(
         &mut self,
         snapshot: InputSnapshot,
         event: UiLifecycleEvent,
     ) -> Result<(), esp_hal::spi::Error> {
+        if !matches!(event, UiLifecycleEvent::RuntimeTick) {
+            self.last_render_reason = event.label();
+        }
         let result = self.render_inputs(snapshot);
         match &result {
             Ok(()) => {
@@ -755,6 +1004,48 @@ where
         result
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn render_with_log(
+        &mut self,
+        snapshot: InputSnapshot,
+        event: UiLifecycleEvent,
+    ) -> Result<(), esp_hal::spi::Error> {
+        if !matches!(event, UiLifecycleEvent::RuntimeTick) {
+            self.last_render_reason = event.label();
+        }
+        let result = self.render_inputs(snapshot).await;
+        match &result {
+            Ok(()) => {
+                defmt::info!(
+                    "ui: render result=ok event={} frame_no={=u32}",
+                    event.label(),
+                    self.frame_no
+                );
+                esp_println::println!(
+                    "ui: render result=ok event={} frame_no={}",
+                    event.label(),
+                    self.frame_no
+                );
+            }
+            Err(e) => {
+                defmt::error!(
+                    "ui: render result=err event={} frame_no={=u32} err={=?}",
+                    event.label(),
+                    self.frame_no,
+                    e
+                );
+                esp_println::println!(
+                    "ui: render result=err event={} frame_no={} err={:?}",
+                    event.label(),
+                    self.frame_no,
+                    e
+                );
+            }
+        }
+        result
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn maybe_trigger_center_long_press(&mut self, snapshot: InputSnapshot) -> bool {
         let now = Instant::now();
         if !snapshot.center {
@@ -781,6 +1072,34 @@ where
         }
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn maybe_trigger_center_long_press(&mut self, snapshot: InputSnapshot) -> bool {
+        let now = Instant::now();
+        if !snapshot.center {
+            self.center_press_started_at = None;
+            self.center_long_press_fired = false;
+            return false;
+        }
+
+        match self.center_press_started_at {
+            Some(started_at)
+                if !self.center_long_press_fired
+                    && now >= started_at + CENTER_LONG_PRESS_THRESHOLD =>
+            {
+                self.center_long_press_fired = true;
+                self.run_center_long_press_diag(snapshot).await;
+                true
+            }
+            Some(_) => false,
+            None => {
+                self.center_press_started_at = Some(now);
+                self.center_long_press_fired = false;
+                false
+            }
+        }
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn run_center_long_press_diag(&mut self, snapshot: InputSnapshot) {
         self.log_display_diag(snapshot);
         if self.reinitialize_display_path("center_long_press").is_err() {
@@ -803,6 +1122,37 @@ where
         defmt::info!("ui: display_reinit trigger=center_long_press stage=ok");
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn run_center_long_press_diag(&mut self, snapshot: InputSnapshot) {
+        self.log_display_diag(snapshot).await;
+        if self
+            .reinitialize_display_path("center_long_press")
+            .await
+            .is_err()
+        {
+            return;
+        }
+
+        defmt::info!("ui: display_reinit trigger=center_long_press stage=redraw_restore");
+        if let Err(e) = self
+            .render_with_log(snapshot, UiLifecycleEvent::CenterLongPressRestore)
+            .await
+        {
+            defmt::error!(
+                "ui: display_reinit trigger=center_long_press stage=redraw_restore result=err err={=?}",
+                e
+            );
+            self.enter_display_fail_safe().await;
+            self.needs_redraw = true;
+            return;
+        }
+
+        self.needs_redraw = false;
+        defmt::info!("ui: display_reinit trigger=center_long_press stage=redraw_restore result=ok");
+        defmt::info!("ui: display_reinit trigger=center_long_press stage=ok");
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn log_display_diag(&mut self, snapshot: InputSnapshot) {
         defmt::info!(
             "ui: display_diag trigger=center_long_press page={} route={} overlay={} bms_state={} center={=bool} touch={=bool}",
@@ -939,6 +1289,144 @@ where
         }
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn log_display_diag(&mut self, snapshot: InputSnapshot) {
+        defmt::info!(
+            "ui: display_diag trigger=center_long_press page={} route={} overlay={} bms_state={} center={=bool} touch={=bool}",
+            variant_name(self.ui_variant),
+            dashboard_route_name(self.dashboard_route),
+            overlay_name(self.self_check_overlay),
+            bms_activation_state_name(self.bms_activation_state),
+            snapshot.center,
+            snapshot.touch
+        );
+        esp_println::println!(
+            "ui: display_diag trigger=center_long_press page={} route={} overlay={} bms_state={} center={} touch={}",
+            variant_name(self.ui_variant),
+            dashboard_route_name(self.dashboard_route),
+            overlay_name(self.self_check_overlay),
+            bms_activation_state_name(self.bms_activation_state),
+            snapshot.center,
+            snapshot.touch
+        );
+
+        match self.read_tca_diag_snapshot().await {
+            Ok(diag) => {
+                let actual = diag.input;
+                defmt::info!(
+                    "ui: display_diag tca_raw input=0x{=u8:02x} output=0x{=u8:02x} polarity=0x{=u8:02x} config=0x{=u8:02x}",
+                    diag.input,
+                    diag.output,
+                    diag.polarity,
+                    diag.config
+                );
+                defmt::info!(
+                    "ui: display_diag tca_state up={=bool} down={=bool} left={=bool} right={=bool} usb2_pg={=bool} cs_enabled={=bool} res_released={=bool} tp_reset_released={=bool}",
+                    (actual & (1 << 3)) == 0,
+                    (actual & (1 << 0)) == 0,
+                    (actual & (1 << 1)) == 0,
+                    (actual & (1 << 2)) == 0,
+                    (actual & (1 << 4)) != 0,
+                    (diag.output & (1 << TCA_BIT_CS)) == 0,
+                    (diag.output & (1 << TCA_BIT_RES)) != 0,
+                    (diag.output & (1 << TCA_BIT_TP_RESET)) != 0
+                );
+                esp_println::println!(
+                    "ui: display_diag tca_raw input=0x{:02x} output=0x{:02x} polarity=0x{:02x} config=0x{:02x}",
+                    diag.input,
+                    diag.output,
+                    diag.polarity,
+                    diag.config
+                );
+                esp_println::println!(
+                    "ui: display_diag tca_state up={} down={} left={} right={} usb2_pg={} cs_enabled={} res_released={} tp_reset_released={}",
+                    (actual & (1 << 3)) == 0,
+                    (actual & (1 << 0)) == 0,
+                    (actual & (1 << 1)) == 0,
+                    (actual & (1 << 2)) == 0,
+                    (actual & (1 << 4)) != 0,
+                    (diag.output & (1 << TCA_BIT_CS)) == 0,
+                    (diag.output & (1 << TCA_BIT_RES)) != 0,
+                    (diag.output & (1 << TCA_BIT_TP_RESET)) != 0
+                );
+            }
+            Err(e) => {
+                defmt::error!("ui: display_diag tca_read err={}", i2c_error_kind(e));
+                esp_println::println!("ui: display_diag tca_read err={}", i2c_error_kind(e));
+            }
+        }
+
+        let tca_reset_high = self.tca_reset_n.is_high();
+        let dc_high = self.panel_io.dc.is_high();
+        let bl_high = self.backlight.raw_level_high();
+        let bl_pwm_pct = self.backlight.brightness_pct();
+        let center_low = self.btn_center.is_low();
+        let ctp_irq_low = self.ctp_irq.is_low();
+        defmt::info!(
+            "ui: display_diag gpio gpio1_tca_reset_high={=bool} gpio10_dc_high={=bool} gpio13_blk_high={=?} gpio13_blk_pwm_pct={=u8} gpio0_center_low={=bool} gpio14_ctp_irq_low={=bool} backlight_on={=bool}",
+            tca_reset_high,
+            dc_high,
+            bl_high,
+            bl_pwm_pct,
+            center_low,
+            ctp_irq_low,
+            self.backlight.is_on()
+        );
+        esp_println::println!(
+            "ui: display_diag gpio gpio1_tca_reset_high={} gpio10_dc_high={} gpio13_blk_high={:?} gpio13_blk_pwm_pct={} gpio0_center_low={} gpio14_ctp_irq_low={} backlight_on={}",
+            tca_reset_high,
+            dc_high,
+            bl_high,
+            bl_pwm_pct,
+            center_low,
+            ctp_irq_low,
+            self.backlight.is_on()
+        );
+
+        match self.read_touch_diag_snapshot().await {
+            Ok(diag) => {
+                let (mapped_x, mapped_y) = match diag.mapped_point {
+                    Some((x, y)) => (Some(x), Some(y)),
+                    None => (None, None),
+                };
+                defmt::info!(
+                    "ui: display_diag cst816d probe=ok gesture=0x{=u8:02x} fingers={=u8} raw_x={=u16} raw_y={=u16} mapped_x={=?} mapped_y={=?}",
+                    diag.gesture,
+                    diag.finger_count,
+                    diag.raw_x,
+                    diag.raw_y,
+                    mapped_x,
+                    mapped_y
+                );
+                let (mapped_present, mapped_x, mapped_y) = match diag.mapped_point {
+                    Some((x, y)) => (true, x, y),
+                    None => (false, 0, 0),
+                };
+                esp_println::println!(
+                    "ui: display_diag cst816d probe=ok gesture=0x{:02x} fingers={} raw_x={} raw_y={} mapped_present={} mapped_x={} mapped_y={}",
+                    diag.gesture,
+                    diag.finger_count,
+                    diag.raw_x,
+                    diag.raw_y,
+                    mapped_present,
+                    mapped_x,
+                    mapped_y
+                );
+            }
+            Err(e) => {
+                defmt::error!(
+                    "ui: display_diag cst816d probe=err err={}",
+                    i2c_error_kind(e)
+                );
+                esp_println::println!(
+                    "ui: display_diag cst816d probe=err err={}",
+                    i2c_error_kind(e)
+                );
+            }
+        }
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn read_tca_diag_snapshot(&mut self) -> Result<TcaDiagSnapshot, esp_hal::i2c::master::Error> {
         Ok(TcaDiagSnapshot {
             input: self.read_tca_reg(TCA_REG_INPUT)?,
@@ -948,27 +1436,106 @@ where
         })
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn read_tca_diag_snapshot(
+        &mut self,
+    ) -> Result<TcaDiagSnapshot, esp_hal::i2c::master::Error> {
+        Ok(TcaDiagSnapshot {
+            input: self.read_tca_reg(TCA_REG_INPUT).await?,
+            output: self.read_tca_reg(TCA_REG_OUTPUT).await?,
+            polarity: self.read_tca_reg(TCA_REG_POLARITY).await?,
+            config: self.read_tca_reg(TCA_REG_CONFIG).await?,
+        })
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn read_tca_reg(&mut self, reg: u8) -> Result<u8, esp_hal::i2c::master::Error> {
         let mut buf = [0u8; 1];
         self.i2c.write_read(TCA6408A_ADDR, &[reg], &mut buf)?;
         Ok(buf[0])
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn read_tca_reg(&mut self, reg: u8) -> Result<u8, esp_hal::i2c::master::Error> {
+        let mut buf = [0u8; 1];
+        self.i2c.write_read(TCA6408A_ADDR, &[reg], &mut buf).await?;
+        Ok(buf[0])
+    }
+
+    /// Write one TCA6408A register.
+    ///
+    /// Every TCA access goes through this pair so the rest of the module never
+    /// names the I2C flavour directly.
+    #[cfg(not(feature = "panel-async"))]
+    fn write_tca_reg(&mut self, reg: u8, value: u8) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c.write(TCA6408A_ADDR, &[reg, value])
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn write_tca_reg(
+        &mut self,
+        reg: u8,
+        value: u8,
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c.write(TCA6408A_ADDR, &[reg, value]).await
+    }
+
+    /// Read the CST816D touch header.
+    #[cfg(not(feature = "panel-async"))]
+    fn read_touch_header(
+        &mut self,
+        header: &mut [u8; CST816D_TOUCH_REG_LEN],
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c
+            .write_read(CST816D_ADDR, &[CST816D_REG_GESTURE], header)
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn read_touch_header(
+        &mut self,
+        header: &mut [u8; CST816D_TOUCH_REG_LEN],
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c
+            .write_read(CST816D_ADDR, &[CST816D_REG_GESTURE], header)
+            .await
+    }
+
+    /// Read the TCA6408A input port.
+    #[cfg(not(feature = "panel-async"))]
+    fn read_tca_input(&mut self, input: &mut [u8; 1]) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c.write_read(TCA6408A_ADDR, &[TCA_REG_INPUT], input)
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn read_tca_input(
+        &mut self,
+        input: &mut [u8; 1],
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        self.i2c
+            .write_read(TCA6408A_ADDR, &[TCA_REG_INPUT], input)
+            .await
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn read_touch_diag_snapshot(
         &mut self,
     ) -> Result<Cst816dDiagSnapshot, esp_hal::i2c::master::Error> {
-        let mut buf = [0u8; CST816D_TOUCH_REG_LEN];
-        self.i2c
-            .write_read(CST816D_ADDR, &[CST816D_REG_GESTURE], &mut buf)?;
-        let raw_x = (((buf[2] & 0x0f) as u16) << 8) | buf[3] as u16;
-        let raw_y = (((buf[4] & 0x0f) as u16) << 8) | buf[5] as u16;
-        Ok(Cst816dDiagSnapshot {
-            gesture: buf[0],
-            finger_count: buf[1] & 0x0f,
-            raw_x,
-            raw_y,
-            mapped_point: Self::map_touch_to_ui(raw_x, raw_y),
-        })
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        self.read_touch_header(&mut header)?;
+        Ok(Cst816dDiagSnapshot::from_sample(
+            Self::touch_sample_from_header(header),
+        ))
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn read_touch_diag_snapshot(
+        &mut self,
+    ) -> Result<Cst816dDiagSnapshot, esp_hal::i2c::master::Error> {
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        self.read_touch_header(&mut header).await?;
+        Ok(Cst816dDiagSnapshot::from_sample(
+            Self::touch_sample_from_header(header),
+        ))
     }
 
     pub fn set_attention_hold(&mut self, hold: bool) {
@@ -995,6 +1562,7 @@ where
             )
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn apply_display_power_command(
         &mut self,
         previous_mode: DisplayPowerMode,
@@ -1042,11 +1610,76 @@ where
         Ok(())
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn apply_display_power_command(
+        &mut self,
+        previous_mode: DisplayPowerMode,
+        command: DisplayPowerCommand,
+    ) -> Result<(), esp_hal::spi::Error> {
+        match command {
+            DisplayPowerCommand::None => {}
+            DisplayPowerCommand::FullBrightness => {
+                if previous_mode == DisplayPowerMode::Sleeping {
+                    self.panel_io.wake_display().await?;
+                }
+                self.set_display_brightness(
+                    DISPLAY_BRIGHTNESS_FULL,
+                    DISPLAY_CTRL_BRIGHTNESS_ON_BACKLIGHT_ON,
+                )
+                .await?;
+                self.set_backlight_pct(BACKLIGHT_PWM_FULL_PCT);
+                self.needs_redraw = true;
+                defmt::info!("ui: display_power mode=awake");
+            }
+            DisplayPowerCommand::Dim => {
+                self.set_display_brightness(
+                    DISPLAY_BRIGHTNESS_DIM,
+                    DISPLAY_CTRL_BRIGHTNESS_DIM_BACKLIGHT_ON,
+                )
+                .await?;
+                self.set_backlight_pct(BACKLIGHT_PWM_DIM_PCT);
+                defmt::info!(
+                    "ui: display_power mode=dimmed brightness={=u8} ctrl=0x{=u8:x} backlight_pwm_pct={=u8}",
+                    DISPLAY_BRIGHTNESS_DIM,
+                    DISPLAY_CTRL_BRIGHTNESS_DIM_BACKLIGHT_ON,
+                    BACKLIGHT_PWM_DIM_PCT
+                );
+            }
+            DisplayPowerCommand::BacklightOff => {
+                self.set_backlight_pct(0);
+                self.needs_redraw = true;
+                defmt::info!("ui: display_power mode=backlight_off");
+            }
+            DisplayPowerCommand::Sleep => {
+                self.set_backlight_pct(0);
+                self.panel_io.sleep_display().await?;
+                self.needs_redraw = true;
+                defmt::info!("ui: display_power mode=sleeping");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn set_display_brightness(&mut self, value: u8, ctrl: u8) -> Result<(), esp_hal::spi::Error> {
         self.panel_io.write_cmd(CMD_WRITE_CTRL_DISPLAY)?;
         self.panel_io.write_data(&[ctrl])?;
         self.panel_io.write_cmd(CMD_WRITE_DISPLAY_BRIGHTNESS)?;
         self.panel_io.write_data(&[value])
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn set_display_brightness(
+        &mut self,
+        value: u8,
+        ctrl: u8,
+    ) -> Result<(), esp_hal::spi::Error> {
+        self.panel_io.write_cmd(CMD_WRITE_CTRL_DISPLAY).await?;
+        self.panel_io.write_data(&[ctrl]).await?;
+        self.panel_io
+            .write_cmd(CMD_WRITE_DISPLAY_BRIGHTNESS)
+            .await?;
+        self.panel_io.write_data(&[value]).await
     }
 
     pub fn update_self_check_snapshot(&mut self, snapshot: SelfCheckUiSnapshot) {
@@ -1100,17 +1733,9 @@ where
             self.dashboard_status_dirty = true;
             return;
         }
+        // Rendering is deferred to `tick`: this setter is also called from
+        // synchronous probe callbacks that cannot await the panel bus.
         self.needs_redraw = true;
-        if !self.display_accepts_scene_updates() {
-            return;
-        }
-        let current_inputs = self.last_inputs.unwrap_or_else(InputSnapshot::idle);
-        if let Err(e) = self.render_with_log(current_inputs, UiLifecycleEvent::SelfCheckSnapshot) {
-            defmt::error!("ui: render self-check snapshot failed err={=?}", e);
-        } else {
-            self.last_inputs = Some(current_inputs);
-            self.needs_redraw = false;
-        }
     }
 
     pub fn update_bms_activation_state(&mut self, state: BmsActivationState) {
@@ -1324,6 +1949,7 @@ where
         );
     }
 
+    #[cfg(not(feature = "panel-async"))]
     pub fn enter_dashboard(&mut self) {
         if self.firmware_safe_mode.is_some() {
             return;
@@ -1384,6 +2010,70 @@ where
         }
     }
 
+    #[cfg(feature = "panel-async")]
+    pub async fn enter_dashboard(&mut self) {
+        if self.firmware_safe_mode.is_some() {
+            return;
+        }
+        if !dashboard_allowed(&self.self_check_snapshot) {
+            defmt::warn!(
+                "ui: enter_dashboard denied reason=dashboard_not_allowed mode={}",
+                ups_mode_name(self.self_check_snapshot.mode)
+            );
+            esp_println::println!(
+                "ui: enter_dashboard denied reason=dashboard_not_allowed mode={}",
+                ups_mode_name(self.self_check_snapshot.mode)
+            );
+            return;
+        }
+
+        if !dashboard_enter_requires_variant_switch(self.ui_variant) {
+            return;
+        }
+
+        let previous_variant = self.ui_variant;
+        self.ui_variant = DASHBOARD_VARIANT;
+        self.dashboard_page = DashboardPrimaryPage::DashboardHome;
+        self.dashboard_route = DashboardRoute::Home;
+        self.dashboard_home_focus = DashboardHomeFocus::Output;
+        self.dashboard_menu_selected = MenuItem::Dashboard;
+        self.dashboard_menu_offset_y = 0;
+        self.dashboard_menu_animation = None;
+        self.dashboard_status_dirty = false;
+        self.next_dashboard_status_redraw_deadline =
+            Instant::now() + DASHBOARD_STATUS_REDRAW_INTERVAL;
+        self.next_dashboard_ambient_frame_deadline =
+            Instant::now() + DASHBOARD_AMBIENT_ANIMATION_FRAME_INTERVAL;
+        self.self_check_overlay = SelfCheckOverlay::None;
+        self.needs_redraw = true;
+        defmt::info!(
+            "ui: page switch old={} new={}",
+            variant_name(previous_variant),
+            variant_name(self.ui_variant)
+        );
+        esp_println::println!(
+            "ui: page switch old={} new={}",
+            variant_name(previous_variant),
+            variant_name(self.ui_variant)
+        );
+
+        if !self.display_accepts_scene_updates() {
+            return;
+        }
+
+        let current_inputs = self.last_inputs.unwrap_or_else(InputSnapshot::idle);
+        if let Err(e) = self
+            .render_with_log(current_inputs, UiLifecycleEvent::EnterDashboard)
+            .await
+        {
+            defmt::error!("ui: render dashboard failed err={=?}", e);
+            self.needs_redraw = true;
+        } else {
+            self.last_inputs = Some(current_inputs);
+            self.needs_redraw = false;
+        }
+    }
+
     pub fn set_beeper_prefs(&mut self, prefs: BeeperPrefs) {
         if self.beeper_prefs == prefs {
             return;
@@ -1424,6 +2114,7 @@ where
         true
     }
 
+    #[cfg(not(feature = "panel-async"))]
     pub fn tick(&mut self) -> Option<UiAction> {
         let now = Instant::now();
         self.maybe_log_ui_liveness(now, "tick_entry");
@@ -1568,7 +2259,218 @@ where
                     || audible_alert_frame_due
                     || (self.ui_variant == SELF_CHECK_VARIANT && inputs_changed);
                 if should_render {
+                    self.last_render_reason = if self.needs_redraw {
+                        "needs_redraw"
+                    } else if menu_animation_active {
+                        "menu_animation"
+                    } else if dashboard_status_redraw_due {
+                        "dashboard_status"
+                    } else if dashboard_ambient_frame_due {
+                        "dashboard_ambient"
+                    } else if audible_alert_frame_due {
+                        "alert_ambient"
+                    } else {
+                        "inputs_changed"
+                    };
                     if let Err(e) = self.render_with_log(snapshot, UiLifecycleEvent::RuntimeTick) {
+                        defmt::error!("ui: update input state failed err={=?}", e);
+                        self.needs_redraw = true;
+                    } else {
+                        self.needs_redraw = false;
+                        self.publish_runtime_snapshot();
+                        if self.ui_variant == DASHBOARD_VARIANT && self.dashboard_status_dirty {
+                            self.dashboard_status_dirty = false;
+                            self.next_dashboard_status_redraw_deadline =
+                                now + DASHBOARD_STATUS_REDRAW_INTERVAL;
+                        }
+                        if dashboard_ambient_frame_due || audible_alert_frame_due {
+                            self.next_dashboard_ambient_frame_deadline =
+                                now + DASHBOARD_AMBIENT_ANIMATION_FRAME_INTERVAL;
+                        }
+                    }
+                }
+                self.last_inputs = Some(snapshot);
+            }
+            Err(e) => {
+                defmt::error!("ui: poll input state failed err={}", i2c_error_kind(e));
+            }
+        }
+
+        ui_action
+    }
+
+    #[cfg(feature = "panel-async")]
+    pub async fn tick(&mut self) -> Option<UiAction> {
+        let now = Instant::now();
+        self.maybe_log_ui_liveness(now, "tick_entry");
+        if self.state != InitState::Ready {
+            if now >= self.next_reinit_retry_at {
+                defmt::warn!("ui: display_reinit auto_retry");
+                self.next_reinit_retry_at = now + DISPLAY_REINIT_RETRY_INTERVAL;
+                if self.reinitialize_display_path("auto_retry").await.is_ok() {
+                    let snapshot = match self.read_inputs().await {
+                        Ok(snapshot) => {
+                            self.last_inputs = Some(snapshot);
+                            snapshot
+                        }
+                        Err(e) => {
+                            defmt::error!(
+                                "ui: read input state failed after auto_retry err={}",
+                                i2c_error_kind(e)
+                            );
+                            let idle = InputSnapshot::idle();
+                            self.last_inputs = Some(idle);
+                            idle
+                        }
+                    };
+                    if let Err(e) = self
+                        .render_with_log(snapshot, UiLifecycleEvent::AutoRetry)
+                        .await
+                    {
+                        defmt::error!("ui: render after auto_retry failed err={=?}", e);
+                        self.needs_redraw = true;
+                    } else {
+                        self.needs_redraw = false;
+                    }
+                }
+            }
+            return None;
+        }
+
+        if now < self.next_frame_deadline {
+            return None;
+        }
+        let frame_interval = if self.dashboard_menu_animation.is_some() {
+            DASHBOARD_MENU_ANIMATION_FRAME_INTERVAL
+        } else {
+            FRAME_INTERVAL
+        };
+        self.next_frame_deadline = now + frame_interval;
+        if let Some((reset_cause, abnormal_boots)) = self.firmware_safe_mode {
+            let variant = self.ui_variant;
+            if let Err(err) = self
+                .render_scene(|painter| {
+                    front_panel_scene::render_firmware_safe_mode(
+                        painter,
+                        variant,
+                        reset_cause,
+                        abnormal_boots,
+                    )
+                })
+                .await
+            {
+                defmt::error!("ui: safe-mode render failed err={=?}", err);
+            }
+            return None;
+        }
+
+        let mut ui_action = None;
+        match self.read_inputs().await {
+            Ok(snapshot) => {
+                let previous_inputs = self.last_inputs.unwrap_or_else(InputSnapshot::idle);
+                let previous_power_mode = self.display_power.mode();
+                let power_command = self.display_power.step(
+                    self.display_power_now_ms(),
+                    front_panel_input_is_new_activity(previous_inputs, snapshot),
+                    self.attention_hold,
+                );
+                self.publish_runtime_snapshot();
+                if let Err(e) = self
+                    .apply_display_power_command(previous_power_mode, power_command)
+                    .await
+                {
+                    defmt::error!("ui: display_power apply failed err={=?}", e);
+                    self.needs_redraw = true;
+                }
+
+                if power_command == DisplayPowerCommand::FullBrightness
+                    && previous_power_mode != DisplayPowerMode::Awake
+                {
+                    if self.display_accepts_scene_updates() {
+                        if let Err(e) = self
+                            .render_with_log(snapshot, UiLifecycleEvent::WakeRedraw)
+                            .await
+                        {
+                            defmt::error!("ui: wake redraw failed err={=?}", e);
+                            self.needs_redraw = true;
+                        } else {
+                            self.needs_redraw = false;
+                        }
+                    }
+                    self.last_inputs = Some(snapshot);
+                    return None;
+                }
+
+                if !self.display_accepts_scene_updates() {
+                    self.last_inputs = Some(snapshot);
+                    return None;
+                }
+
+                if self.ui_variant == SELF_CHECK_VARIANT {
+                    ui_action = self.process_bms_activation_button_action(snapshot);
+                    if ui_action.is_none() {
+                        ui_action = self.process_touch_action(snapshot);
+                    }
+                } else {
+                    ui_action = self.process_dashboard_button_action(snapshot);
+                    if ui_action.is_none() {
+                        ui_action = self.process_dashboard_gesture_action(snapshot);
+                    }
+                    if ui_action.is_none() {
+                        ui_action = self.process_dashboard_touch_action(snapshot);
+                    }
+                }
+                if self.maybe_trigger_center_long_press(snapshot).await {
+                    self.last_inputs = Some(snapshot);
+                    return ui_action;
+                }
+                let inputs_changed = self.last_inputs != Some(snapshot);
+                if self.dashboard_menu_animation.is_some() {
+                    self.next_frame_deadline = now + DASHBOARD_MENU_ANIMATION_FRAME_INTERVAL;
+                }
+                let menu_animation_active = self.update_dashboard_menu_animation();
+                let dashboard_status_redraw_due = self.ui_variant == DASHBOARD_VARIANT
+                    && self.dashboard_status_dirty
+                    && now >= self.next_dashboard_status_redraw_deadline;
+                let dashboard_ambient_frame_due = self.ui_variant == DASHBOARD_VARIANT
+                    && self.dashboard_page == DashboardPrimaryPage::DashboardHome
+                    && dashboard_uses_frame_animation(
+                        self.ui_variant,
+                        self.dashboard_route,
+                        &self.self_check_snapshot,
+                    )
+                    && now >= self.next_dashboard_ambient_frame_deadline;
+                let audible_alert_frame_due = self.ui_variant == DASHBOARD_VARIANT
+                    && self.dashboard_page == DashboardPrimaryPage::DashboardHome
+                    && self.dashboard_route == DashboardRoute::Home
+                    && self
+                        .alert_indicator()
+                        .is_some_and(|alert| alert.sound == AlertPreviewSoundState::Audible)
+                    && now >= self.next_dashboard_ambient_frame_deadline;
+                let should_render = self.needs_redraw
+                    || menu_animation_active
+                    || dashboard_status_redraw_due
+                    || dashboard_ambient_frame_due
+                    || audible_alert_frame_due
+                    || (self.ui_variant == SELF_CHECK_VARIANT && inputs_changed);
+                if should_render {
+                    self.last_render_reason = if self.needs_redraw {
+                        "needs_redraw"
+                    } else if menu_animation_active {
+                        "menu_animation"
+                    } else if dashboard_status_redraw_due {
+                        "dashboard_status"
+                    } else if dashboard_ambient_frame_due {
+                        "dashboard_ambient"
+                    } else if audible_alert_frame_due {
+                        "alert_ambient"
+                    } else {
+                        "inputs_changed"
+                    };
+                    if let Err(e) = self
+                        .render_with_log(snapshot, UiLifecycleEvent::RuntimeTick)
+                        .await
+                    {
                         defmt::error!("ui: update input state failed err={=?}", e);
                         self.needs_redraw = true;
                     } else {
@@ -1711,6 +2613,7 @@ where
         self.state == InitState::Ready
     }
 
+    #[cfg(not(feature = "panel-async"))]
     #[allow(dead_code)]
     pub fn render_display_diagnostic(&mut self, heartbeat_on: bool) {
         if self.state != InitState::Ready {
@@ -1725,6 +2628,7 @@ where
             },
             heartbeat_on,
         };
+        self.last_render_reason = "display_diagnostic";
         if let Err(e) = self
             .render_scene(|painter| front_panel_scene::render_display_diagnostic(painter, &meta))
         {
@@ -1732,6 +2636,31 @@ where
         }
     }
 
+    #[cfg(feature = "panel-async")]
+    #[allow(dead_code)]
+    pub async fn render_display_diagnostic(&mut self, heartbeat_on: bool) {
+        if self.state != InitState::Ready {
+            return;
+        }
+        let meta = front_panel_scene::DisplayDiagnosticMeta {
+            orientation_label: orientation_label(PANEL_ORIENTATION),
+            color_order_label: if PANEL_RGB_ORDER {
+                "COLOR ORDER: RGB565"
+            } else {
+                "COLOR ORDER: BGR565"
+            },
+            heartbeat_on,
+        };
+        self.last_render_reason = "display_diagnostic";
+        if let Err(e) = self
+            .render_scene(|painter| front_panel_scene::render_display_diagnostic(painter, &meta))
+            .await
+        {
+            defmt::error!("ui: render display diag failed err={=?}", e);
+        }
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn render_boot_confirmation_splash(&mut self) {
         let meta = front_panel_scene::DisplayDiagnosticMeta {
             orientation_label: "BOOT CHECK 320x172",
@@ -1747,7 +2676,25 @@ where
         }
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn render_boot_confirmation_splash(&mut self) {
+        let meta = front_panel_scene::DisplayDiagnosticMeta {
+            orientation_label: "BOOT CHECK 320x172",
+            color_order_label: "BACKLIGHT + SPI + TCA",
+            heartbeat_on: true,
+        };
+        if let Err(e) = self
+            .render_scene(|painter| front_panel_scene::render_display_diagnostic(painter, &meta))
+            .await
+        {
+            defmt::error!("ui: render boot splash failed err={=?}", e);
+        } else {
+            esp_println::println!("ui: boot splash rendered");
+        }
+    }
+
     #[allow(dead_code)]
+    #[cfg(not(feature = "panel-async"))]
     pub fn render_test_navigation(
         &mut self,
         selected: TestFunctionUi,
@@ -1764,6 +2711,7 @@ where
     }
 
     #[allow(dead_code)]
+    #[cfg(not(feature = "panel-async"))]
     pub fn render_test_screen_static(&mut self, back_enabled: bool) {
         if self.state != InitState::Ready {
             return;
@@ -1781,6 +2729,7 @@ where
     }
 
     #[allow(dead_code)]
+    #[cfg(not(feature = "panel-async"))]
     pub fn render_test_audio_playback(&mut self, back_enabled: bool, state: AudioTestUiState) {
         if self.state != InitState::Ready {
             return;
@@ -1793,6 +2742,7 @@ where
     }
 
     #[allow(dead_code)]
+    #[cfg(not(feature = "panel-async"))]
     pub fn render_tps_test_status(&mut self, snapshot: TpsTestUiSnapshot) {
         if self.state != InitState::Ready {
             return;
@@ -1812,12 +2762,70 @@ where
     }
 
     #[allow(dead_code)]
+    #[cfg(not(feature = "panel-async"))]
     pub fn poll_test_input_event(&mut self) -> Option<TestInputEvent> {
         if self.state != InitState::Ready {
             return None;
         }
 
         let snapshot = match self.read_inputs() {
+            Ok(v) => v,
+            Err(e) => {
+                defmt::error!("ui: test input read failed err={}", i2c_error_kind(e));
+                return None;
+            }
+        };
+        let prev = self.last_inputs.unwrap_or_else(InputSnapshot::idle);
+        let mut event = None;
+        let mut next_snapshot = snapshot;
+
+        if snapshot.center && !prev.center {
+            event = Some(TestInputEvent::Center);
+        } else if snapshot.up && !prev.up {
+            event = Some(TestInputEvent::Up);
+        } else if snapshot.down && !prev.down {
+            event = Some(TestInputEvent::Down);
+        } else if snapshot.left && !prev.left {
+            event = Some(TestInputEvent::Left);
+        } else if snapshot.right && !prev.right {
+            event = Some(TestInputEvent::Right);
+        } else if let Some((x, y)) = snapshot.touch_point {
+            let mut emitted = false;
+            if let Some((_, prev_y)) = self.last_test_touch_point {
+                let dy = y as i16 - prev_y as i16;
+                if dy != 0 {
+                    event = Some(TestInputEvent::TouchDrag { x, y, dy });
+                    emitted = true;
+                }
+            }
+            if !emitted && snapshot.touch && !prev.touch {
+                event = Some(TestInputEvent::Touch { x, y });
+            }
+            self.last_test_touch_point = Some((x, y));
+        } else {
+            if !snapshot.touch && prev.touch {
+                if let Some((x, y)) = self.last_test_touch_point.or(prev.touch_point) {
+                    event = Some(TestInputEvent::TouchRelease { x, y });
+                }
+            } else if snapshot.touch && !prev.touch {
+                // Keep touch edge pending until we have a usable coordinate sample.
+                next_snapshot.touch = false;
+                next_snapshot.touch_point = None;
+            }
+            self.last_test_touch_point = None;
+        }
+
+        self.last_inputs = Some(next_snapshot);
+        event
+    }
+
+    #[cfg(feature = "panel-async")]
+    pub async fn poll_test_input_event(&mut self) -> Option<TestInputEvent> {
+        if self.state != InitState::Ready {
+            return None;
+        }
+
+        let snapshot = match self.read_inputs().await {
             Ok(v) => v,
             Err(e) => {
                 defmt::error!("ui: test input read failed err={}", i2c_error_kind(e));
@@ -1884,11 +2892,20 @@ where
         self.tca_reset_n.set_output_enable(true);
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn pulse_tca_reset(&mut self, hold: Duration) {
         self.tca_reset_n.set_low();
         busy_wait(hold);
         self.tca_reset_n.set_high();
         busy_wait(Duration::from_millis(2));
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn pulse_tca_reset(&mut self, hold: Duration) {
+        self.tca_reset_n.set_low();
+        delay_for(hold).await;
+        self.tca_reset_n.set_high();
+        delay_for(Duration::from_millis(2)).await;
     }
 
     fn set_backlight(&mut self, on: bool) {
@@ -1899,52 +2916,51 @@ where
         self.backlight.set_brightness_pct(pct);
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn tca_init(&mut self) -> Result<(), esp_hal::i2c::master::Error> {
-        self.i2c.write(TCA6408A_ADDR, &[TCA_REG_POLARITY, 0x00])?;
+        self.write_tca_reg(TCA_REG_POLARITY, 0x00)?;
 
         self.tca_output = 0;
         self.tca_output |= 1 << TCA_BIT_CS;
         self.tca_output &= !(1 << TCA_BIT_RES);
         self.tca_output &= !(1 << TCA_BIT_TP_RESET);
-        self.i2c
-            .write(TCA6408A_ADDR, &[TCA_REG_OUTPUT, self.tca_output])?;
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output)?;
 
         // P0..P4 inputs; P5..P7 outputs.
-        self.i2c.write(TCA6408A_ADDR, &[TCA_REG_CONFIG, 0x1F])?;
+        self.write_tca_reg(TCA_REG_CONFIG, 0x1F)?;
 
         let mut inb = [0u8; 1];
-        let _ = self
-            .i2c
-            .write_read(TCA6408A_ADDR, &[TCA_REG_INPUT], &mut inb);
+        let _ = self.read_tca_input(&mut inb);
 
         self.log_tca_state("init");
         Ok(())
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn tca_set_cs_enabled(&mut self, enabled: bool) -> Result<(), esp_hal::i2c::master::Error> {
         if enabled {
             self.tca_output &= !(1 << TCA_BIT_CS);
         } else {
             self.tca_output |= 1 << TCA_BIT_CS;
         }
-        self.i2c
-            .write(TCA6408A_ADDR, &[TCA_REG_OUTPUT, self.tca_output])?;
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output)?;
         self.log_tca_state("set-cs");
         Ok(())
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn tca_set_res_released(&mut self, released: bool) -> Result<(), esp_hal::i2c::master::Error> {
         if released {
             self.tca_output |= 1 << TCA_BIT_RES;
         } else {
             self.tca_output &= !(1 << TCA_BIT_RES);
         }
-        self.i2c
-            .write(TCA6408A_ADDR, &[TCA_REG_OUTPUT, self.tca_output])?;
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output)?;
         self.log_tca_state("set-res");
         Ok(())
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn tca_set_tp_reset_released(
         &mut self,
         released: bool,
@@ -1954,8 +2970,72 @@ where
         } else {
             self.tca_output &= !(1 << TCA_BIT_TP_RESET);
         }
-        self.i2c
-            .write(TCA6408A_ADDR, &[TCA_REG_OUTPUT, self.tca_output])?;
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output)?;
+        self.log_tca_state("set-tp-reset");
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn tca_init(&mut self) -> Result<(), esp_hal::i2c::master::Error> {
+        self.write_tca_reg(TCA_REG_POLARITY, 0x00).await?;
+
+        self.tca_output = 0;
+        self.tca_output |= 1 << TCA_BIT_CS;
+        self.tca_output &= !(1 << TCA_BIT_RES);
+        self.tca_output &= !(1 << TCA_BIT_TP_RESET);
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output).await?;
+
+        // P0..P4 inputs; P5..P7 outputs.
+        self.write_tca_reg(TCA_REG_CONFIG, 0x1F).await?;
+
+        let mut inb = [0u8; 1];
+        let _ = self.read_tca_input(&mut inb).await;
+
+        self.log_tca_state("init");
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn tca_set_cs_enabled(
+        &mut self,
+        enabled: bool,
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        if enabled {
+            self.tca_output &= !(1 << TCA_BIT_CS);
+        } else {
+            self.tca_output |= 1 << TCA_BIT_CS;
+        }
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output).await?;
+        self.log_tca_state("set-cs");
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn tca_set_res_released(
+        &mut self,
+        released: bool,
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        if released {
+            self.tca_output |= 1 << TCA_BIT_RES;
+        } else {
+            self.tca_output &= !(1 << TCA_BIT_RES);
+        }
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output).await?;
+        self.log_tca_state("set-res");
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn tca_set_tp_reset_released(
+        &mut self,
+        released: bool,
+    ) -> Result<(), esp_hal::i2c::master::Error> {
+        if released {
+            self.tca_output |= 1 << TCA_BIT_TP_RESET;
+        } else {
+            self.tca_output &= !(1 << TCA_BIT_TP_RESET);
+        }
+        self.write_tca_reg(TCA_REG_OUTPUT, self.tca_output).await?;
         self.log_tca_state("set-tp-reset");
         Ok(())
     }
@@ -1974,6 +3054,7 @@ where
         );
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn gc9307_driver_init(&mut self) -> Result<(), gc9307_async::Error<esp_hal::spi::Error>> {
         let cfg = esp_hal::spi::master::Config::default()
             .with_frequency(Rate::from_mhz(PANEL_INIT_SPI_FREQ_MHZ))
@@ -2020,10 +3101,57 @@ where
         Ok(())
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn gc9307_driver_init(&mut self) -> Result<(), gc9307_async::Error<esp_hal::spi::Error>> {
+        let cfg = esp_hal::spi::master::Config::default()
+            .with_frequency(Rate::from_mhz(PANEL_INIT_SPI_FREQ_MHZ))
+            .with_mode(Mode::_0);
+        let _ = self.panel_io.spi.apply_config(&cfg);
+        defmt::info!(
+            "ui: gc9307 driver=gc9307-async source=crates.io init_freq_mhz={} mode=0",
+            PANEL_INIT_SPI_FREQ_MHZ
+        );
+
+        let mut display_buf = [0u8; 1536];
+
+        let panel_cfg = GcConfig {
+            orientation: PANEL_ORIENTATION,
+            width: LCD_W,
+            height: LCD_H,
+            dx: OFFSET_X,
+            dy: OFFSET_Y,
+            rgb: PANEL_RGB_ORDER,
+            ..GcConfig::default()
+        };
+
+        let spi_dev = NoCsSpiDevice {
+            bus: &mut self.panel_io.spi,
+        };
+        let dc_pin = DcPin {
+            pin: &mut self.panel_io.dc,
+        };
+        let rst_pin = NullRstPin;
+
+        let mut drv = GC9307C::<_, _, _, LocalDelayTimer>::new(
+            panel_cfg,
+            spi_dev,
+            dc_pin,
+            rst_pin,
+            &mut display_buf,
+        );
+        drv.init().await?;
+        // Keep orientation control on the driver API path.
+        drv.set_orientation(PANEL_ORIENTATION).await?;
+
+        self.panel_io.apply_runtime_config();
+
+        Ok(())
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn read_inputs(&mut self) -> Result<InputSnapshot, esp_hal::i2c::master::Error> {
         let mut input = [0u8; 1];
-        self.i2c
-            .write_read(TCA6408A_ADDR, &[TCA_REG_INPUT], &mut input)?;
+        self.read_tca_input(&mut input)?;
         let bits = input[0];
 
         // Front-panel buttons are externally pulled up and shorted to GND when pressed.
@@ -2088,69 +3216,115 @@ where
         Ok(snapshot)
     }
 
-    fn read_touch_sample(&mut self) -> TouchSample {
-        let mut buf = [0u8; CST816D_TOUCH_REG_LEN];
-        if self
-            .i2c
-            .write_read(CST816D_ADDR, &[CST816D_REG_GESTURE], &mut buf)
-            .is_err()
-        {
-            return TouchSample {
-                gesture_raw: 0,
-                finger_count: 0,
-                raw_x: 0,
-                raw_y: 0,
-                point: None,
-            };
+    #[cfg(feature = "panel-async")]
+    async fn read_inputs(&mut self) -> Result<InputSnapshot, esp_hal::i2c::master::Error> {
+        let mut input = [0u8; 1];
+        self.read_tca_input(&mut input).await?;
+        let bits = input[0];
+
+        // Front-panel buttons are externally pulled up and shorted to GND when pressed.
+        // Current board wiring swaps both vertical and horizontal pairs against silk-screen labels.
+        let up = (bits & (1 << 3)) == 0;
+        let left = (bits & (1 << 2)) == 0;
+        let right = (bits & (1 << 1)) == 0;
+        let down = (bits & (1 << 0)) == 0;
+
+        let center = self.btn_center.is_low();
+        let touch_irq_active = self.ctp_irq.is_low();
+        let touch_sample = self.read_touch_sample().await;
+        let touch_point = touch_sample.point;
+        let touch = touch_point.is_some();
+        let touch_contact = touch_sample.finger_count != 0;
+
+        if touch_irq_active && touch_point.is_none() && touch_sample.gesture_raw == 0 {
+            if !self.touch_irq_stuck_hint_logged {
+                defmt::warn!(
+                    "ui: ctp_irq active without coordinates; ignore irq-only touch to avoid stuck edge"
+                );
+                esp_println::println!(
+                    "ui: ctp_irq active_without_coordinates action=ignore_irq_only_touch"
+                );
+                self.touch_irq_stuck_hint_logged = true;
+            }
+        } else if !touch_irq_active {
+            self.touch_irq_stuck_hint_logged = false;
         }
 
-        let gesture_raw = buf[0];
-        let finger_count = buf[1] & 0x0f;
-        let x_raw = (((buf[2] & 0x0f) as u16) << 8) | buf[3] as u16;
-        let y_raw = (((buf[4] & 0x0f) as u16) << 8) | buf[5] as u16;
+        let snapshot = InputSnapshot {
+            up,
+            down,
+            left,
+            right,
+            center,
+            touch,
+            touch_contact,
+            touch_point,
+            touch_gesture_raw: touch_sample.gesture_raw,
+        };
+        self.latest_input_diag = Some(FrontPanelInputDiagnosticSnapshot {
+            tca_input_raw: bits,
+            up,
+            down,
+            left,
+            right,
+            center,
+            touch,
+            touch_contact,
+            ctp_irq_low: touch_irq_active,
+            cst816d_gesture_raw: touch_sample.gesture_raw,
+            cst816d_finger_count: touch_sample.finger_count,
+            cst816d_raw_x: touch_sample.raw_x,
+            cst816d_raw_y: touch_sample.raw_y,
+            mapped_point: touch_point,
+        });
+        if self.last_logged_input_snapshot != Some(snapshot) {
+            snapshot.log_summary("changed");
+            self.last_logged_input_snapshot = Some(snapshot);
+        }
+        Ok(snapshot)
+    }
+
+    #[cfg(not(feature = "panel-async"))]
+    fn read_touch_sample(&mut self) -> TouchSample {
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        if self.read_touch_header(&mut header).is_err() {
+            return TouchSample::default();
+        }
+        Self::touch_sample_from_header(header)
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn read_touch_sample(&mut self) -> TouchSample {
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        if self.read_touch_header(&mut header).await.is_err() {
+            return TouchSample::default();
+        }
+        Self::touch_sample_from_header(header)
+    }
+
+    /// Decode a touch header into a sample, mapping the point for the current panel.
+    fn touch_sample_from_header(header: [u8; CST816D_TOUCH_REG_LEN]) -> TouchSample {
+        let snapshot = cst816d::TouchSnapshot::from_header_bytes(header);
         TouchSample {
-            gesture_raw,
-            finger_count,
-            raw_x: x_raw,
-            raw_y: y_raw,
-            point: (finger_count != 0)
-                .then(|| Self::map_touch_to_ui(x_raw, y_raw))
+            gesture_raw: snapshot.gesture_raw,
+            finger_count: snapshot.finger_count,
+            raw_x: snapshot.raw_x,
+            raw_y: snapshot.raw_y,
+            point: snapshot
+                .has_contact()
+                .then(|| Self::map_touch_to_ui(snapshot.raw_x, snapshot.raw_y))
                 .flatten(),
         }
     }
 
     fn map_touch_to_ui(x_raw: u16, y_raw: u16) -> Option<(u16, u16)> {
-        if matches!(PANEL_ORIENTATION, Orientation::LandscapeSwapped) {
-            return map_cst816d_touch_to_landscape_swapped(x_raw, y_raw);
-        }
-        let ui_w = front_panel_scene::UI_W;
-        let ui_h = front_panel_scene::UI_H;
-
-        // CST816D on this board reports in a portrait-like space (x=0..UI_H, y=0..UI_W).
-        if x_raw < ui_h && y_raw < ui_w {
-            return match PANEL_ORIENTATION {
-                Orientation::Landscape => {
-                    Some((y_raw, ui_h.saturating_sub(1).saturating_sub(x_raw)))
-                }
-                Orientation::LandscapeSwapped => {
-                    Some((ui_w.saturating_sub(1).saturating_sub(y_raw), x_raw))
-                }
-                Orientation::Portrait => Some((x_raw, y_raw)),
-                Orientation::PortraitSwapped => Some((
-                    ui_w.saturating_sub(1).saturating_sub(x_raw),
-                    ui_h.saturating_sub(1).saturating_sub(y_raw),
-                )),
-            };
-        }
-
-        // Fallback path for legacy coordinate orderings.
-        if x_raw < ui_w && y_raw < ui_h {
-            return Some((x_raw, y_raw));
-        }
-        if y_raw < ui_w && x_raw < ui_h {
-            return Some((y_raw, x_raw));
-        }
-        None
+        map_touch(
+            x_raw,
+            y_raw,
+            panel_orientation(),
+            front_panel_scene::UI_W,
+            front_panel_scene::UI_H,
+        )
     }
 
     fn process_touch_action(&mut self, snapshot: InputSnapshot) -> Option<UiAction> {
@@ -2197,6 +3371,7 @@ where
                 self.self_check_overlay = SelfCheckOverlay::None;
                 self.note_interaction_feedback();
                 self.needs_redraw = true;
+                defmt::info!("ui: touch target=activate_cancel action=close_dialog");
                 esp_println::println!("ui: touch target=activate_cancel action=close_dialog");
                 None
             }
@@ -2222,6 +3397,10 @@ where
                 };
                 self.note_interaction_feedback();
                 self.needs_redraw = true;
+                defmt::info!(
+                    "ui: touch target=activate_confirm action={}",
+                    bms_recovery_ui_action_name(action)
+                );
                 esp_println::println!(
                     "ui: touch target=activate_confirm action={}",
                     bms_recovery_ui_action_name(action)
@@ -2229,6 +3408,10 @@ where
                 Some(UiAction::RequestBmsRecovery(action))
             }
             Some(SelfCheckTouchTarget::HardwareCard(target)) => {
+                defmt::info!(
+                    "ui: touch target=hardware_card card={}",
+                    self_check_hardware_target_name(target)
+                );
                 esp_println::println!(
                     "ui: touch target=hardware_card card={}",
                     self_check_hardware_target_name(target)
@@ -2655,7 +3838,7 @@ where
         let raw_gesture_direction = if snapshot.touch_gesture_raw != 0
             && snapshot.touch_gesture_raw != prev.touch_gesture_raw
         {
-            cst816d_vertical_gesture_direction(snapshot.touch_gesture_raw)
+            vertical_gesture_direction(snapshot.touch_gesture_raw)
         } else {
             None
         };
@@ -2813,6 +3996,12 @@ where
             }
         }
 
+        defmt::info!(
+            "ui: touch edge page=dashboard route={} x={=u16} y={=u16}",
+            dashboard_route_name(self.dashboard_route),
+            x,
+            y
+        );
         esp_println::println!(
             "ui: touch edge page=dashboard route={} x={} y={}",
             dashboard_route_name(self.dashboard_route),
@@ -2885,6 +4074,12 @@ where
                 return Some(UiAction::ManualCharge(action));
             }
         } else {
+            defmt::info!(
+                "ui: touch target=none page=dashboard route={} x={=u16} y={=u16}",
+                dashboard_route_name(self.dashboard_route),
+                x,
+                y
+            );
             esp_println::println!(
                 "ui: touch target=none page=dashboard route={} x={} y={}",
                 dashboard_route_name(self.dashboard_route),
@@ -2901,6 +4096,13 @@ where
         y: u16,
         touch_edge: bool,
     ) -> Option<UiAction> {
+        defmt::info!(
+            "ui: touch {} page=audio selected={} x={=u16} y={=u16}",
+            if touch_edge { "edge" } else { "drag" },
+            beeper_target_name(self.beeper_prefs.selected_target),
+            x,
+            y
+        );
         esp_println::println!(
             "ui: touch {} page=audio selected={} x={} y={}",
             if touch_edge { "edge" } else { "drag" },
@@ -2910,6 +4112,12 @@ where
         );
 
         let Some(target) = front_panel_scene::beeper_settings_hit_test(x, y) else {
+            defmt::info!(
+                "ui: touch target=none page=audio selected={} x={=u16} y={=u16}",
+                beeper_target_name(self.beeper_prefs.selected_target),
+                x,
+                y
+            );
             esp_println::println!(
                 "ui: touch target=none page=audio selected={} x={} y={}",
                 beeper_target_name(self.beeper_prefs.selected_target),
@@ -3012,6 +4220,12 @@ where
             return None;
         }
 
+        defmt::info!(
+            "ui: touch edge page=menu selected={} x={=u16} y={=u16}",
+            menu_item_name(self.dashboard_menu_selected),
+            x,
+            y
+        );
         esp_println::println!(
             "ui: touch edge page=menu selected={} x={} y={}",
             menu_item_name(self.dashboard_menu_selected),
@@ -3022,6 +4236,12 @@ where
         let Some(target) =
             front_panel_scene::dashboard_menu_hit_test(self.dashboard_menu_selected, x, y)
         else {
+            defmt::info!(
+                "ui: touch target=none page=menu selected={} x={=u16} y={=u16}",
+                menu_item_name(self.dashboard_menu_selected),
+                x,
+                y
+            );
             esp_println::println!(
                 "ui: touch target=none page=menu selected={} x={} y={}",
                 menu_item_name(self.dashboard_menu_selected),
@@ -3067,7 +4287,11 @@ where
         }
     }
 
-    fn render_scene<F>(&mut self, draw: F) -> Result<(), esp_hal::spi::Error>
+    /// Paint into the RAM frame buffer and present the dirty rows.
+    ///
+    /// The closure only touches RAM, so both builds share it; only the panel
+    /// transfer is awaited.
+    fn paint_scene<F>(&mut self, draw: F) -> Result<(), esp_hal::spi::Error>
     where
         F: FnOnce(&mut FrameBufferPainter<'_>) -> Result<(), esp_hal::spi::Error>,
     {
@@ -3082,12 +4306,35 @@ where
             self.display_buffers.displayed(),
             self.display_buffers.render(),
         );
+        Ok(())
+    }
+
+    #[cfg(not(feature = "panel-async"))]
+    fn render_scene<F>(&mut self, draw: F) -> Result<(), esp_hal::spi::Error>
+    where
+        F: FnOnce(&mut FrameBufferPainter<'_>) -> Result<(), esp_hal::spi::Error>,
+    {
+        self.paint_scene(draw)?;
         self.panel_io
             .present(&mut self.display_buffers, &mut self.dirty_rows)?;
         self.frame_no = self.frame_no.wrapping_add(1);
         Ok(())
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn render_scene<F>(&mut self, draw: F) -> Result<(), esp_hal::spi::Error>
+    where
+        F: FnOnce(&mut FrameBufferPainter<'_>) -> Result<(), esp_hal::spi::Error>,
+    {
+        self.paint_scene(draw)?;
+        self.panel_io
+            .present(&mut self.display_buffers, &mut self.dirty_rows)
+            .await?;
+        self.frame_no = self.frame_no.wrapping_add(1);
+        Ok(())
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn render_inputs(&mut self, snapshot: InputSnapshot) -> Result<(), esp_hal::spi::Error> {
         if let Some((reset_cause, abnormal_boots)) = self.firmware_safe_mode {
             let variant = self.ui_variant;
@@ -3177,6 +4424,101 @@ where
                 )
             }
         })
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn render_inputs(&mut self, snapshot: InputSnapshot) -> Result<(), esp_hal::spi::Error> {
+        if let Some((reset_cause, abnormal_boots)) = self.firmware_safe_mode {
+            let variant = self.ui_variant;
+            return self
+                .render_scene(|painter| {
+                    front_panel_scene::render_firmware_safe_mode(
+                        painter,
+                        variant,
+                        reset_cause,
+                        abnormal_boots,
+                    )
+                })
+                .await;
+        }
+        let model = self.snapshot_to_model(snapshot);
+        let variant = self.ui_variant;
+        let dashboard_shell = self.dashboard_shell_state();
+        let dashboard_route = self.dashboard_route;
+        let self_check_snapshot = self.self_check_snapshot;
+        let self_check_overlay = self.self_check_overlay;
+        let alert_screen = self.alert_screen;
+        let alert_items = self.alert_items;
+        let alert_count = self.alert_count;
+        let alert_selected = self.alert_selected;
+        let alert_detail = self.alert_detail;
+        let alert_indicator = self.alert_indicator();
+        let frame_no = self.frame_no;
+        self.render_scene(|painter| {
+            if variant == DASHBOARD_VARIANT && alert_screen == AlertScreen::List {
+                front_panel_scene::render_alert_list_preview(
+                    painter,
+                    variant,
+                    &alert_items[..alert_count],
+                    alert_selected,
+                    alert_list_top(alert_selected, alert_count),
+                    false,
+                )
+            } else if variant == DASHBOARD_VARIANT && matches!(alert_screen, AlertScreen::Detail(_))
+            {
+                front_panel_scene::render_alert_detail_preview(
+                    painter,
+                    variant,
+                    alert_detail.unwrap_or_else(|| {
+                        AlertPreviewItem::cleared(AlertPreviewKind::MainsAbsentDc)
+                    }),
+                    false,
+                )
+            } else if variant == DASHBOARD_VARIANT
+                && self_check_overlay == SelfCheckOverlay::ManualChargeLoopbackConfirm
+            {
+                front_panel_scene::render_frame_with_dashboard_route_overlay(
+                    painter,
+                    &model,
+                    variant,
+                    dashboard_route,
+                    Some(&self_check_snapshot),
+                    self_check_overlay,
+                )
+            } else if variant == DASHBOARD_VARIANT {
+                front_panel_scene::render_dashboard_shell(
+                    painter,
+                    &model,
+                    variant,
+                    dashboard_shell,
+                    Some(&self_check_snapshot),
+                )?;
+                if dashboard_shell.page == DashboardPrimaryPage::DashboardHome
+                    && dashboard_shell.dashboard_route == DashboardRoute::Home
+                {
+                    if let Some(alert) = alert_indicator {
+                        front_panel_scene::draw_dashboard_alert_preview_indicator(
+                            painter,
+                            variant,
+                            alert.severity,
+                            alert.sound,
+                            frame_no,
+                        )?;
+                    }
+                }
+                Ok(())
+            } else {
+                front_panel_scene::render_frame_with_dashboard_route_overlay(
+                    painter,
+                    &model,
+                    variant,
+                    dashboard_route,
+                    Some(&self_check_snapshot),
+                    self_check_overlay,
+                )
+            }
+        })
+        .await
     }
 }
 
@@ -3649,8 +4991,15 @@ fn orientation_label(orientation: Orientation) -> &'static str {
     }
 }
 
+/// SPI driver mode of the panel bus: blocking by default, DMA-interrupt driven
+/// under `panel-async`.
+#[cfg(not(feature = "panel-async"))]
+type PanelSpiMode = Blocking;
+#[cfg(feature = "panel-async")]
+type PanelSpiMode = Async;
+
 struct PanelIo {
-    spi: SpiDmaBus<'static, Blocking>,
+    spi: SpiDmaBus<'static, PanelSpiMode>,
     dc: Flex<'static>,
 }
 
@@ -3680,27 +5029,68 @@ impl PanelIo {
         );
     }
 
+    /// Push bytes over SPI. The only place that names the bus flavour.
+    #[cfg(not(feature = "panel-async"))]
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), esp_hal::spi::Error> {
+        self.spi.write(bytes)
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), esp_hal::spi::Error> {
+        self.spi.write_async(bytes).await
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn write_cmd(&mut self, cmd: u8) -> Result<(), esp_hal::spi::Error> {
         self.dc.set_low();
-        self.spi.write(&[cmd])
+        self.write_bytes(&[cmd])
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn write_data(&mut self, data: &[u8]) -> Result<(), esp_hal::spi::Error> {
         self.dc.set_high();
-        self.spi.write(data)
+        self.write_bytes(data)
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn write_cmd(&mut self, cmd: u8) -> Result<(), esp_hal::spi::Error> {
+        self.dc.set_low();
+        self.write_bytes(&[cmd]).await
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn write_data(&mut self, data: &[u8]) -> Result<(), esp_hal::spi::Error> {
+        self.dc.set_high();
+        self.write_bytes(data).await
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn sleep_display(&mut self) -> Result<(), esp_hal::spi::Error> {
         self.write_cmd(CMD_DISPLAY_OFF)?;
         self.write_cmd(CMD_SLEEP_IN)
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn wake_display(&mut self) -> Result<(), esp_hal::spi::Error> {
         self.write_cmd(CMD_SLEEP_OUT)?;
         busy_wait(Duration::from_millis(120));
         self.write_cmd(CMD_DISPLAY_ON)
     }
 
+    #[cfg(feature = "panel-async")]
+    async fn sleep_display(&mut self) -> Result<(), esp_hal::spi::Error> {
+        self.write_cmd(CMD_DISPLAY_OFF).await?;
+        self.write_cmd(CMD_SLEEP_IN).await
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn wake_display(&mut self) -> Result<(), esp_hal::spi::Error> {
+        self.write_cmd(CMD_SLEEP_OUT).await?;
+        delay_for(Duration::from_millis(120)).await;
+        self.write_cmd(CMD_DISPLAY_ON).await
+    }
+
+    #[cfg(not(feature = "panel-async"))]
     fn set_window(
         &mut self,
         x0: u16,
@@ -3720,6 +5110,7 @@ impl PanelIo {
         Ok(())
     }
 
+    #[cfg(not(feature = "panel-async"))]
     fn present(
         &mut self,
         display_buffers: &mut DisplayBuffers,
@@ -3745,6 +5136,61 @@ impl PanelIo {
                 )?;
                 self.write_cmd(CMD_RAMWR)?;
                 self.write_data(band_bytes)?;
+            }
+        }
+
+        display_buffers.commit_present();
+        dirty_rows.clear();
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn set_window(
+        &mut self,
+        x0: u16,
+        y0: u16,
+        x1: u16,
+        y1: u16,
+    ) -> Result<(), esp_hal::spi::Error> {
+        let sx = x0.saturating_add(OFFSET_X);
+        let sy = y0.saturating_add(OFFSET_Y);
+        let ex = x1.saturating_add(OFFSET_X);
+        let ey = y1.saturating_add(OFFSET_Y);
+
+        self.write_cmd(CMD_CASET).await?;
+        self.write_data(&u16_be_pair(sx, ex)).await?;
+        self.write_cmd(CMD_RASET).await?;
+        self.write_data(&u16_be_pair(sy, ey)).await?;
+        Ok(())
+    }
+
+    #[cfg(feature = "panel-async")]
+    async fn present(
+        &mut self,
+        display_buffers: &mut DisplayBuffers,
+        dirty_rows: &mut DirtyRows,
+    ) -> Result<(), esp_hal::spi::Error> {
+        if dirty_rows.any() {
+            let source = display_buffers.render();
+            for band in dirty_rows.bands() {
+                let start = band.start_row * FRAME_WIDTH;
+                let pixels = band.row_count * FRAME_WIDTH;
+                let byte_len = pixels * core::mem::size_of::<u16>();
+                let band_bytes = unsafe {
+                    core::slice::from_raw_parts(
+                        source[start..start + pixels].as_ptr().cast(),
+                        byte_len,
+                    )
+                };
+                self.set_window(
+                    0,
+                    band.start_row as u16,
+                    (FRAME_WIDTH - 1) as u16,
+                    (band.start_row + band.row_count - 1) as u16,
+                )
+                .await?;
+                self.write_cmd(CMD_RAMWR).await?;
+                self.write_data(band_bytes).await?;
             }
         }
 
@@ -3806,10 +5252,18 @@ impl UiPainter for FrameBufferPainter<'_> {
 
 struct LocalDelayTimer;
 
+#[cfg(not(feature = "panel-async"))]
 impl GcTimer for LocalDelayTimer {
     fn after_millis(milliseconds: u64) -> impl core::future::Future<Output = ()> {
         busy_wait(Duration::from_millis(milliseconds));
         core::future::ready(())
+    }
+}
+
+#[cfg(feature = "panel-async")]
+impl GcTimer for LocalDelayTimer {
+    fn after_millis(milliseconds: u64) -> impl core::future::Future<Output = ()> {
+        embassy_time::Timer::after(embassy_time::Duration::from_millis(milliseconds))
     }
 }
 
@@ -3853,6 +5307,7 @@ struct NoCsSpiDevice<'a, BUS> {
     bus: &'a mut BUS,
 }
 
+#[cfg(not(feature = "panel-async"))]
 impl<BUS> embedded_hal::spi::ErrorType for NoCsSpiDevice<'_, BUS>
 where
     BUS: SpiBus<Error = esp_hal::spi::Error>,
@@ -3860,6 +5315,7 @@ where
     type Error = esp_hal::spi::Error;
 }
 
+#[cfg(not(feature = "panel-async"))]
 impl<BUS> SpiDevice for NoCsSpiDevice<'_, BUS>
 where
     BUS: SpiBus<Error = esp_hal::spi::Error>,
@@ -3886,9 +5342,72 @@ where
     }
 }
 
+#[cfg(feature = "panel-async")]
+impl<BUS> embedded_hal_async::spi::ErrorType for NoCsSpiDevice<'_, BUS>
+where
+    BUS: AsyncSpiBus<Error = esp_hal::spi::Error>,
+{
+    type Error = esp_hal::spi::Error;
+}
+
+#[cfg(feature = "panel-async")]
+impl<BUS> AsyncSpiDevice for NoCsSpiDevice<'_, BUS>
+where
+    BUS: AsyncSpiBus<Error = esp_hal::spi::Error>,
+{
+    async fn transaction(
+        &mut self,
+        operations: &mut [AsyncOperation<'_, u8>],
+    ) -> Result<(), Self::Error> {
+        for op in operations {
+            match op {
+                AsyncOperation::Read(buf) => self.bus.read(buf).await?,
+                AsyncOperation::Write(buf) => self.bus.write(buf).await?,
+                AsyncOperation::Transfer(read, write) => {
+                    let count = core::cmp::min(read.len(), write.len());
+                    self.bus
+                        .transfer(&mut read[..count], &write[..count])
+                        .await?;
+                }
+                AsyncOperation::TransferInPlace(buf) => self.bus.transfer_in_place(buf).await?,
+                AsyncOperation::DelayNs(ns) => {
+                    let micros = (*ns as u64).saturating_add(999) / 1000;
+                    if micros > 0 {
+                        delay_for(Duration::from_micros(micros)).await;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Spin-wait for `duration` on the current core.
+///
+/// Only the blocking build may call this directly; the async build spins from
+/// short DCS delays inside `NoCsSpiDevice`, where yielding is impossible.
+#[cfg_attr(feature = "panel-async", allow(dead_code))]
 fn busy_wait(duration: Duration) {
     let start = Instant::now();
     while start.elapsed() < duration {}
+}
+
+/// Wait for `duration` without blocking the executor.
+///
+/// The async panel path yields instead of spinning: a spin would starve every
+/// other task while the panel powers up or wakes from sleep.
+async fn delay_for(duration: Duration) {
+    #[cfg(feature = "panel-async")]
+    {
+        embassy_time::Timer::after(embassy_time::Duration::from_micros(
+            duration.as_micros() as u64
+        ))
+        .await;
+    }
+    #[cfg(not(feature = "panel-async"))]
+    {
+        busy_wait(duration);
+    }
 }
 
 fn u16_be_pair(a: u16, b: u16) -> [u8; 4] {

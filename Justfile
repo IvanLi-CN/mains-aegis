@@ -4,6 +4,9 @@ set shell := ["bash", "-uc"]
 host_manifest := "tools/mains-aegis-host/Cargo.toml"
 devd_ipc := ".tmp/devd.sock"
 artifact_out := "firmware/target/mains-aegis-artifacts"
+# Kept apart from `artifact_out`: the catalog writer clears managed files in its
+# output directory, and the release catalog feeds the embedded Web firmware.
+artifact_out_panel_async := "firmware/target/mains-aegis-artifacts-panel-async"
 firmware_elf := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware"
 firmware_image := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware.bin"
 
@@ -150,6 +153,34 @@ firmware-build-boot-health-cleanup-hil:
 # Build the Web Serial flash image from the current release ELF.
 firmware-web-image: firmware-build
     python3 -m esptool --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 4MB --output {{ firmware_image }} {{ firmware_elf }}
+
+# Build the async front-panel variant (panel I2C/SPI and touch driver await).
+firmware-build-panel-async:
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --bin mains-aegis-firmware --features net_http,web_serial,panel-async
+
+# Build the Web Serial flash image for the async front-panel variant.
+firmware-web-image-panel-async: firmware-build-panel-async
+    python3 -m esptool --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 4MB --output {{ firmware_image }} {{ firmware_elf }}
+
+# Generate the devd artifact manifest for the async front-panel variant. Not embedded into Web assets.
+firmware-artifact-panel-async: firmware-web-image-panel-async
+    python3 tools/firmware-artifact/build-catalog-entry.py --elf {{ firmware_elf }} --image 0x10000:{{ firmware_image }} --out {{ artifact_out_panel_async }} --firmware-dir firmware --features net_http,web_serial,panel-async --profile release --output-stem mains-aegis-firmware-12v-panel-async
+
+# Select the async panel manifest for a bound devd device.
+artifact-select-panel-async device: host-tools-build
+    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} artifact select --manifest-path {{ artifact_out_panel_async }}/mains-aegis-firmware-12v-panel-async.manifest.json
+
+# Build, select, and dry-run flash the async panel variant on a bound device.
+flash-panel-async-dry-run device: firmware-artifact-panel-async (artifact-select-panel-async device)
+    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} flash --dry-run
+
+# Build, select, dry-run, and real-flash the async panel variant. Requires confirm=flash.
+flash-panel-async-real device confirm: host-tools-build
+    [[ "{{ confirm }}" == "flash" ]] || { echo "Refusing real flash: pass confirm=flash"; exit 2; }
+    just firmware-artifact-panel-async
+    just artifact-select-panel-async {{ device }}
+    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} flash --dry-run
+    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} flash --real
 
 # Build the Web Serial flash image for Power Path Validation telemetry.
 firmware-web-image-hil: firmware-build-hil

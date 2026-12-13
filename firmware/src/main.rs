@@ -51,6 +51,21 @@ use esp_hal::Blocking;
 use esp_println as _;
 #[cfg(feature = "web_serial")]
 use heapless::String as HeaplessString;
+/// Await a front-panel IO call in the `panel-async` build; call it directly
+/// otherwise. Keeps every call site readable in both builds.
+#[cfg(not(feature = "panel-async"))]
+macro_rules! panel_await {
+    ($e:expr) => {
+        $e
+    };
+}
+#[cfg(feature = "panel-async")]
+macro_rules! panel_await {
+    ($e:expr) => {
+        $e.await
+    };
+}
+
 use mains_aegis_firmware::active_alerts::{
     mains_absent_active, ActiveAlerts, AlertId, AlertSignals,
 };
@@ -954,10 +969,17 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     let i2c2_config = I2cConfig::default()
         .with_frequency(Rate::from_khz(400))
         .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(100)));
+    #[cfg(not(feature = "panel-async"))]
     let i2c2: I2c<'static, Blocking> = I2c::new(peripherals.I2C0, i2c2_config)
         .unwrap()
         .with_sda(peripherals.GPIO8)
         .with_scl(peripherals.GPIO9);
+    #[cfg(feature = "panel-async")]
+    let i2c2: I2c<'static, esp_hal::Async> = I2c::new(peripherals.I2C0, i2c2_config)
+        .unwrap()
+        .with_sda(peripherals.GPIO8)
+        .with_scl(peripherals.GPIO9)
+        .into_async();
 
     let spi_cfg = SpiConfig::default()
         .with_frequency(Rate::from_mhz(10))
@@ -1054,8 +1076,17 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     // Boot self-test: detect online devices and decide which modules are allowed to run.
     let i2c2_bus = RefCell::new(i2c2);
     let panel_probe = {
-        let mut i2c2_probe = RefCellDevice::new(&i2c2_bus);
-        output::log_i2c2_presence(&mut i2c2_probe)
+        #[cfg(not(feature = "panel-async"))]
+        {
+            let mut i2c2_probe = RefCellDevice::new(&i2c2_bus);
+            output::log_i2c2_presence(&mut i2c2_probe)
+        }
+        #[cfg(feature = "panel-async")]
+        {
+            let mut i2c2_probe =
+                mains_aegis_firmware::panel_i2c::AsyncRefCellDevice::new(&i2c2_bus);
+            output::log_i2c2_presence_async(&mut i2c2_probe).await
+        }
     };
     esp_println::println!(
         "self_test: panel screen_present={} typec_present={}",
@@ -1070,7 +1101,10 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
 
     log_boot_stage("front_panel_init_begin");
     let mut front_panel = front_panel::FrontPanel::new(
+        #[cfg(not(feature = "panel-async"))]
         RefCellDevice::new(&i2c2_bus),
+        #[cfg(feature = "panel-async")]
+        mains_aegis_firmware::panel_i2c::AsyncRefCellDevice::new(&i2c2_bus),
         spi,
         peripherals.DMA_CH1,
         peripherals.PSRAM,
@@ -1085,7 +1119,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             "ui: panel_io probe is missing; attempting display init anyway in case the initial scan was transient"
         );
     }
-    front_panel.init_best_effort();
+    panel_await!(front_panel.init_best_effort());
     log_boot_stage("front_panel_init_done");
     front_panel.update_self_check_snapshot(front_panel_scene::SelfCheckUiSnapshot::pending(
         front_panel_scene::UpsMode::Standby,
@@ -1152,9 +1186,14 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         esp_println::println!("audio: runtime disabled before boot cue");
     }
     let mut audio_recovery = RuntimeAudioRecoveryState::new();
+    #[cfg(not(feature = "panel-async"))]
     let mut usb_pd = UsbPdSinkManager::new(RefCellDevice::new(&i2c2_bus));
+    #[cfg(feature = "panel-async")]
+    let mut usb_pd = UsbPdSinkManager::new(
+        mains_aegis_firmware::panel_i2c::AsyncRefCellDevice::new(&i2c2_bus),
+    );
     log_boot_stage("usb_pd_init_begin");
-    let initial_pd_state = usb_pd.init_best_effort();
+    let initial_pd_state = panel_await!(usb_pd.init_best_effort());
     log_usb_pd_port_state("init_done", initial_pd_state);
 
     macro_rules! disable_runtime_audio {
@@ -1741,12 +1780,12 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     front_panel.update_self_check_snapshot(initial_snapshot);
     front_panel.update_bms_activation_state(power.bms_activation_state());
     if boot_record.safe_mode() {
-        front_panel
-            .enter_firmware_safe_mode(boot_record.last_reset.as_str(), boot_record.abnormal_boots);
+        panel_await!(front_panel
+            .enter_firmware_safe_mode(boot_record.last_reset.as_str(), boot_record.abnormal_boots));
     }
     let mut last_dashboard_block_reason = None;
     if front_panel_scene::self_check_can_enter_dashboard(&initial_snapshot) {
-        front_panel.enter_dashboard();
+        panel_await!(front_panel.enter_dashboard());
     } else {
         last_dashboard_block_reason =
             front_panel_scene::self_check_dashboard_block_reason(&initial_snapshot);
@@ -1889,11 +1928,11 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             }
             let mut irq_events = irq_tracker.take_delta();
             let usb_pd_now_ms = pd_started_at.elapsed().as_millis() as u32;
-            let mut pd_state = usb_pd.tick(
+            let mut pd_state = panel_await!(usb_pd.tick(
                 power.usb_pd_demand(),
                 irq_events.i2c2_int != 0,
                 usb_pd_now_ms,
-            );
+            ));
             power.update_usb_pd_state(pd_state);
             let mut usb_c_insert_feedback =
                 usb_c_insert_feedback_tracker.update(pd_state, usb_pd_now_ms);
@@ -1921,11 +1960,11 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         irq_events.therm_kill_n.wrapping_add(extra_irq.therm_kill_n);
 
                     let usb_pd_now_ms = pd_started_at.elapsed().as_millis() as u32;
-                    pd_state = usb_pd.tick(
+                    pd_state = panel_await!(usb_pd.tick(
                         power.usb_pd_demand(),
                         extra_irq.i2c2_int != 0,
                         usb_pd_now_ms,
-                    );
+                    ));
                     power.update_usb_pd_state(pd_state);
                     if usb_c_insert_feedback_tracker.update(pd_state, usb_pd_now_ms) {
                         usb_c_insert_feedback = true;
@@ -2315,7 +2354,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 power.audio_signals(),
                 self_check_blocked,
             ));
-            if let Some(action) = front_panel.tick() {
+            if let Some(action) = panel_await!(front_panel.tick()) {
                 let trigger_interaction_feedback =
                     front_panel::ui_action_triggers_interaction_feedback(&action);
                 match action {
@@ -2406,7 +2445,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                     power.clear_bms_activation_state();
                     front_panel.update_bms_activation_state(power.bms_activation_state());
                 }
-                front_panel.enter_dashboard();
+                panel_await!(front_panel.enter_dashboard());
             } else {
                 let reason = front_panel_scene::self_check_dashboard_block_reason(&ui_snapshot);
                 if reason != last_dashboard_block_reason {

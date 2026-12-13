@@ -8,6 +8,11 @@ license = "MIT OR Apache-2.0"
 default = ["net_http", "web_serial"]
 net_http = ["dep:critical-section", "dep:embassy-executor", "dep:embassy-net", "dep:embassy-time", "dep:embedded-io-async", "dep:esp-alloc", "dep:esp-radio", "dep:esp-rtos", "dep:smoltcp", "dep:static_cell"]
 web_serial = []
+# Panel-chain async: front panel I2C (TCA6408A + CST816D), the GC9307 display over
+# SPI/DMA, and the FUSB302B PD controller are driven with `embedded-hal-async`.
+# Enabling it requires `net_http`: the async timer and the executor come from the
+# dependencies that feature enables.
+panel-async = ["dep:embedded-hal-async", "gc9307-async/async", "cst816d/async"]
 # Main firmware output-voltage selectors. When neither is set, the main firmware falls back to
 # 12V. Enabling both is forbidden at compile time.
 main-vout-12v = []
@@ -29,6 +34,8 @@ hil-clear-boot-health = []
 fan-tach-1-ppr = []
 fan-tach-2-ppr = []
 # Test firmware gate (prevents default cargo build/check from forcing test-fw feature selection).
+# The test binaries keep the blocking `#[main]` entry, so they are mutually exclusive with the
+# async panel chain; the binaries assert this at compile time.
 test-fw = []
 tps-test-fw = []
 # `tps-test-fw` compile-time profile selectors. Each selector group is mutually exclusive; when a
@@ -77,6 +84,8 @@ required-features = ["tps-test-fw"]
 [dependencies]
 defmt = "1.0.1"
 critical-section = { version = "1.2.0", optional = true }
+cst816d = { version = "0.1", features = ["defmt"] }
+embedded-hal-async = { version = "1", optional = true }
 embassy-executor = { version = "0.9", features = ["defmt"], optional = true }
 embassy-futures = "0.1"
 embassy-net = { version = "0.7.1", default-features = false, features = ["defmt", "dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"], optional = true }
@@ -86,6 +95,7 @@ embedded-graphics-core = "0.4.1"
 embedded-hal = "1"
 embedded-hal-bus = "0.3.0"
 gc9307-async = { version = "0.1.1", default-features = false }
+
 esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32s3"] }
 esp-backtrace = { version = "0.18.1", features = ["esp32s3", "panic-handler", "defmt"] }
 esp-alloc = { version = "0.9.0", optional = true }
