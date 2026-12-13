@@ -679,11 +679,13 @@ where
         esp_println::println!("ui: boot splash -> self-check");
     }
 
+    #[cfg(not(feature = "panel-async"))]
     pub fn enter_firmware_safe_mode(&mut self, reset_cause: &'static str, abnormal_boots: u8) {
         self.firmware_safe_mode = Some((reset_cause, abnormal_boots));
         self.attention_hold = true;
         self.dashboard_page = DashboardPrimaryPage::DashboardHome;
         self.needs_redraw = true;
+        self.last_render_reason = "firmware_safe_mode";
         let variant = self.ui_variant;
         let _ = self.render_scene(|painter| {
             front_panel_scene::render_firmware_safe_mode(
@@ -693,6 +695,30 @@ where
                 abnormal_boots,
             )
         });
+    }
+
+    #[cfg(feature = "panel-async")]
+    pub async fn enter_firmware_safe_mode(
+        &mut self,
+        reset_cause: &'static str,
+        abnormal_boots: u8,
+    ) {
+        self.firmware_safe_mode = Some((reset_cause, abnormal_boots));
+        self.attention_hold = true;
+        self.dashboard_page = DashboardPrimaryPage::DashboardHome;
+        self.needs_redraw = true;
+        self.last_render_reason = "firmware_safe_mode";
+        let variant = self.ui_variant;
+        let _ = self
+            .render_scene(|painter| {
+                front_panel_scene::render_firmware_safe_mode(
+                    painter,
+                    variant,
+                    reset_cause,
+                    abnormal_boots,
+                )
+            })
+            .await;
     }
 
     #[cfg(not(feature = "panel-async"))]
@@ -943,6 +969,9 @@ where
         snapshot: InputSnapshot,
         event: UiLifecycleEvent,
     ) -> Result<(), esp_hal::spi::Error> {
+        if !matches!(event, UiLifecycleEvent::RuntimeTick) {
+            self.last_render_reason = event.label();
+        }
         let result = self.render_inputs(snapshot);
         match &result {
             Ok(()) => {
@@ -981,6 +1010,9 @@ where
         snapshot: InputSnapshot,
         event: UiLifecycleEvent,
     ) -> Result<(), esp_hal::spi::Error> {
+        if !matches!(event, UiLifecycleEvent::RuntimeTick) {
+            self.last_render_reason = event.label();
+        }
         let result = self.render_inputs(snapshot).await;
         match &result {
             Ok(()) => {
@@ -1488,16 +1520,22 @@ where
     fn read_touch_diag_snapshot(
         &mut self,
     ) -> Result<Cst816dDiagSnapshot, esp_hal::i2c::master::Error> {
-        let sample = self.read_touch_sample();
-        Ok(Cst816dDiagSnapshot::from_sample(sample))
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        self.read_touch_header(&mut header)?;
+        Ok(Cst816dDiagSnapshot::from_sample(
+            Self::touch_sample_from_header(header),
+        ))
     }
 
     #[cfg(feature = "panel-async")]
     async fn read_touch_diag_snapshot(
         &mut self,
     ) -> Result<Cst816dDiagSnapshot, esp_hal::i2c::master::Error> {
-        let sample = self.read_touch_sample().await;
-        Ok(Cst816dDiagSnapshot::from_sample(sample))
+        let mut header = [0u8; CST816D_TOUCH_REG_LEN];
+        self.read_touch_header(&mut header).await?;
+        Ok(Cst816dDiagSnapshot::from_sample(
+            Self::touch_sample_from_header(header),
+        ))
     }
 
     pub fn set_attention_hold(&mut self, hold: bool) {
@@ -2590,6 +2628,7 @@ where
             },
             heartbeat_on,
         };
+        self.last_render_reason = "display_diagnostic";
         if let Err(e) = self
             .render_scene(|painter| front_panel_scene::render_display_diagnostic(painter, &meta))
         {
@@ -2612,6 +2651,7 @@ where
             },
             heartbeat_on,
         };
+        self.last_render_reason = "display_diagnostic";
         if let Err(e) = self
             .render_scene(|painter| front_panel_scene::render_display_diagnostic(painter, &meta))
             .await
@@ -5212,10 +5252,18 @@ impl UiPainter for FrameBufferPainter<'_> {
 
 struct LocalDelayTimer;
 
+#[cfg(not(feature = "panel-async"))]
 impl GcTimer for LocalDelayTimer {
     fn after_millis(milliseconds: u64) -> impl core::future::Future<Output = ()> {
         busy_wait(Duration::from_millis(milliseconds));
         core::future::ready(())
+    }
+}
+
+#[cfg(feature = "panel-async")]
+impl GcTimer for LocalDelayTimer {
+    fn after_millis(milliseconds: u64) -> impl core::future::Future<Output = ()> {
+        embassy_time::Timer::after(embassy_time::Duration::from_millis(milliseconds))
     }
 }
 

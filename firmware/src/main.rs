@@ -1780,8 +1780,8 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     front_panel.update_self_check_snapshot(initial_snapshot);
     front_panel.update_bms_activation_state(power.bms_activation_state());
     if boot_record.safe_mode() {
-        front_panel
-            .enter_firmware_safe_mode(boot_record.last_reset.as_str(), boot_record.abnormal_boots);
+        panel_await!(front_panel
+            .enter_firmware_safe_mode(boot_record.last_reset.as_str(), boot_record.abnormal_boots));
     }
     let mut last_dashboard_block_reason = None;
     if front_panel_scene::self_check_can_enter_dashboard(&initial_snapshot) {
