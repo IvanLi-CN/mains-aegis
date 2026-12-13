@@ -129,6 +129,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cst816d"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7df7e59f62d5bebabb2ee7219481866ec15317b4d2de0ec2cbdfb969e71afdd"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1072,6 +1083,7 @@ checksum = "d24356d377f936fa70378f3d0c98a0e700633f13a5be8fc1e204aa80ac40c76b"
 dependencies = [
  "embedded-graphics-core",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "maybe-async-cfg",
 ]
 
@@ -1248,6 +1260,7 @@ name = "mains-aegis-firmware"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "cst816d",
  "defmt 1.0.1",
  "embassy-executor",
  "embassy-futures",
@@ -1255,6 +1268,7 @@ dependencies = [
  "embassy-time",
  "embedded-graphics-core",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "embedded-hal-bus",
  "embedded-io-async 0.7.0",
  "esp-alloc",
