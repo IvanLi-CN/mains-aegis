@@ -105,11 +105,13 @@ just tps-test-fw
 
 # 等价的原始命令
 cd firmware
-cargo build --release --no-default-features --features test-fw-screen-static
-cargo build --release --no-default-features --features tps-test-out-a
+cargo build --release --no-default-features --features test-fw-screen-static --bin test-fw
+cargo build --release --no-default-features --features tps-test-out-a --bin tps-test-fw
 ```
 
 这两个 bin 用裸 `#[main]`（阻塞入口）且不启动 esp-rtos，因此**必须关闭默认特性**。默认特性 `net_http` 会链入 esp-radio，而 esp-radio 引用 `esp_rtos_*` 垫片（`extern "Rust"`，由 esp-rtos 的 `esp-radio` feature 提供）；这些 bin 从不引用 esp-rtos，rustc 只链接被实际引用的 crate，于是链接期报 `undefined reference to esp_rtos_*`。`--no-default-features` 是正确用法，不是权宜之计：这两个 bin 本来就不需要网络栈。
+
+`--bin` 必须保留：不加时 cargo 会连同自动发现的 `mains-aegis-firmware` bin 一起构建，用同一组 `--no-default-features` 覆盖 `firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware`——那正是发布产物路径，会得到一个没有网络栈的镜像。
 
 profile 通过环境变量选择，例如 `TEST_FW_FEATURES=test-fw-screen-static,test-fw-audio-playback just test-fw`、`TPS_TEST_FEATURES=tps-test-out-b,tps-test-vout-19v just tps-test-fw`。
 
