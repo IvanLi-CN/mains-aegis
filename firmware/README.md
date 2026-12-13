@@ -363,6 +363,13 @@ telemetry ch=out_b addr=0x75 vset_mv=12000 vbus_mv=12000 current_ma=0 ... tmp_ad
 
 固件会在启动阶段尝试 bring-up 前面板 TFT 屏幕（`GC9307`，有效显示区 `320x172`，横屏，SPI）并渲染工业仪表风 UI：
 
+面板链路（`TCA6408A` 慢控制线、`CST816D` 触摸、`GC9307` 显示、`FUSB302B` PD）默认使用阻塞 I2C/SPI。启用 `panel-async` feature 后同一条链路切到 `embedded-hal-async`：
+
+- I2C2 变为 `I2c<'static, Async>`，经 `firmware/src/panel_i2c.rs` 的 `AsyncRefCellDevice` 在前面板与 PD 控制器之间共享；SPI 变为 `SpiDmaBus<'static, Async>`。
+- GC9307 初始化、`present`、TCA 与 CST816D 访问全部 `await`；等待改用 `embassy_time::Timer`，不再自旋。
+- `test-fw` / `tps-test-fw` 保留阻塞 `#[main]`，与 `panel-async` 互斥，误开时编译期报错。
+- 两种构建共用同一套公开 API 与日志，仅异步签名不同；`cst816d` 的 `async` feature 随 `panel-async` 自动启用。
+
 - Dashboard 模块设计：`firmware/ui/dashboard-design.md`
 - Self-check 模块设计：`firmware/ui/self-check-design.md`
 - 规格追溯：`docs/specs/mcu-self-check-live-panel/SPEC.md` 与 `docs/specs/front-panel-industrial-ui-preview/SPEC.md`
