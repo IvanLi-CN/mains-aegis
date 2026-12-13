@@ -32,7 +32,9 @@ use esp_hal::gpio::{
     AnyPin, DriveMode, Event, Flex, Input, InputConfig, Io, Level, Output, OutputConfig, Pull,
 };
 use esp_hal::i2c::master::{Config as I2cConfig, I2c, SoftwareTimeout};
-use esp_hal::i2s::master::{Channels, DataFormat, I2s, I2sTx, I2sTxDmaTransfer, TdmConfig};
+use esp_hal::i2s::master::{
+    Channels, DataFormat, Error as I2sError, I2s, I2sTx, I2sTxDmaTransfer, TdmConfig,
+};
 use esp_hal::ledc::channel::{self, ChannelIFace};
 use esp_hal::ledc::timer::{self, TimerIFace};
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
@@ -352,7 +354,6 @@ fn apply_fan_command(
 // Keep enough capacity for bring-up stalls, but cap refill watermarks so runtime cues stay snappy.
 const AUDIO_DMA_BUFFER_BYTES: usize = 16 * 4092;
 const AUDIO_BOOT_WATERMARK_BYTES: usize = 8 * 4092;
-const AUDIO_SELF_TEST_WATERMARK_BYTES: usize = 7 * 4092;
 // Opening modal overlays can stall the main loop close to a second while the
 // panel redraw completes, so runtime audio needs a larger steady-state buffer.
 const AUDIO_RUNTIME_WATERMARK_BYTES: usize = 10 * 4092;
@@ -1216,7 +1217,6 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
 
     macro_rules! reprime_runtime_audio_dma {
         ($push_failed_msg:literal, $available_failed_msg:literal, $restart_failed_msg:literal) => {{
-            let _ = $restart_failed_msg;
             let mut outcome = RuntimeAudioReprimeResult::Fatal;
             if let Some(dma) = audio_transfer.as_mut() {
                 dma.stop();
@@ -1234,12 +1234,16 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             Ok(0) => {
                                 defmt::warn!($push_failed_msg);
                             }
-                            Ok(written) => {
-                                dma.start();
-                                outcome = RuntimeAudioReprimeResult::Ready {
-                                    refill_budget: written as u32,
-                                };
-                            }
+                            Ok(written) => match dma.start() {
+                                Ok(()) => {
+                                    outcome = RuntimeAudioReprimeResult::Ready {
+                                        refill_budget: written as u32,
+                                    };
+                                }
+                                Err(err) => {
+                                    defmt::warn!($restart_failed_msg, err);
+                                }
+                            },
                             Err(err) => {
                                 defmt::warn!($available_failed_msg, err);
                             }
@@ -1346,8 +1350,14 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 defmt::warn!("audio: dma push failed; disabling runtime audio");
                                 audio_disabled_reason = Some("runtime_dma_push_failed");
                                 disable_audio = true;
+                            } else if let Err(err) = audio_transfer.start() {
+                                defmt::warn!(
+                                    "audio: dma restart failed err={=?}; disabling runtime audio",
+                                    err
+                                );
+                                audio_disabled_reason = Some("runtime_dma_restart_failed");
+                                disable_audio = true;
                             } else {
-                                audio_transfer.start();
                                 log_runtime_audio_recovered!(budget);
                             }
                         }
@@ -1486,8 +1496,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         );
                         audio_disabled_reason = Some("boot_prefill_push_failed");
                         disable_audio = true;
-                    } else {
-                        audio_transfer.start();
+                    } else if let Err(err) = audio_transfer.start() {
+                        defmt::warn!(
+                            "audio: dma restart failed during boot prefill err={=?}; disabling runtime audio",
+                            err
+                        );
+                        audio_disabled_reason = Some("boot_prefill_restart_failed");
+                        disable_audio = true;
                     }
                 }
                 Ok(available) => {
@@ -1570,20 +1585,27 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
                     match audio_transfer.available() {
                         Ok(available) if available >= 4 => {
-                            let budget =
-                                audio_refill_budget(available, AUDIO_SELF_TEST_WATERMARK_BYTES);
-                            if budget >= 4
-                                && audio_transfer
-                                    .push_with(|buf| {
-                                        let len = budget.min(buf.len()) & !0x3;
-                                        audio_manager.fill(&mut buf[..len])
-                                    })
-                                    .is_err()
+                            // The chunked player submits the whole buffer, so the fill has
+                            // to cover it: a partial fill would transmit the stale tail.
+                            // `fill` zero-pads once the queued cue is exhausted.
+                            if audio_transfer
+                                .push_with(|buf| {
+                                    let len = buf.len() & !0x3;
+                                    audio_manager.fill(&mut buf[..len])
+                                })
+                                .is_err()
                             {
                                 defmt::warn!(
                                     "audio: dma push failed during self-test; disabling runtime audio"
                                 );
                                 audio_disabled_reason = Some("self_test_push_failed");
+                                disable_audio = true;
+                            } else if let Err(err) = audio_transfer.start() {
+                                defmt::warn!(
+                                    "audio: dma restart failed during self-test err={=?}; disabling runtime audio",
+                                    err
+                                );
+                                audio_disabled_reason = Some("self_test_restart_failed");
                                 disable_audio = true;
                             }
                         }
@@ -3640,24 +3662,25 @@ impl AudioDma {
         }
     }
 
-    fn reclaim(&mut self) {
+    fn reclaim(&mut self) -> Result<(), DmaError> {
         if !self
             .transfer
             .as_ref()
             .is_some_and(|transfer| transfer.is_done())
         {
-            return;
+            return Ok(());
         }
         let Some(transfer) = self.transfer.take() else {
-            return;
+            return Ok(());
         };
-        let (_result, tx, buf) = transfer.wait();
+        let (result, tx, buf) = transfer.wait();
         self.tx = Some(tx);
         self.buf = Some(buf);
+        result
     }
 
     fn available(&mut self) -> Result<usize, DmaError> {
-        self.reclaim();
+        self.reclaim()?;
         if self.transfer.is_some() {
             return Ok(0);
         }
@@ -3665,7 +3688,7 @@ impl AudioDma {
     }
 
     fn push_with(&mut self, f: impl FnOnce(&mut [u8]) -> usize) -> Result<usize, DmaError> {
-        self.reclaim();
+        self.reclaim()?;
         if self.transfer.is_some() {
             return Ok(0);
         }
@@ -3674,23 +3697,32 @@ impl AudioDma {
         };
         let (descriptors, mut memory) = buf.split();
         let written = f(&mut memory[..]);
-        self.buf = DmaTxBuf::new(descriptors, memory).ok();
-        Ok(written)
+        match DmaTxBuf::new(descriptors, memory) {
+            Ok(buf) => {
+                self.buf = Some(buf);
+                Ok(written)
+            }
+            Err(_) => Err(DmaError::OutOfDescriptors),
+        }
     }
 
-    fn start(&mut self) {
-        self.reclaim();
+    fn start(&mut self) -> Result<(), I2sError> {
+        self.reclaim().map_err(I2sError::from)?;
         if self.transfer.is_some() {
-            return;
+            return Ok(());
         }
         let (Some(tx), Some(buf)) = (self.tx.take(), self.buf.take()) else {
-            return;
+            return Ok(());
         };
         match tx.write(buf) {
-            Ok(transfer) => self.transfer = Some(transfer),
-            Err((_err, tx, buf)) => {
+            Ok(transfer) => {
+                self.transfer = Some(transfer);
+                Ok(())
+            }
+            Err((err, tx, buf)) => {
                 self.tx = Some(tx);
                 self.buf = Some(buf);
+                Err(err)
             }
         }
     }
