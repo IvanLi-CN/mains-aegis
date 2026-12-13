@@ -731,7 +731,7 @@ where
         now_ms: u32,
     ) -> UsbPdPortState {
         let Some(poll) = self.begin_tick(now_ms) else {
-            return self.finish_early_tick(demand, now_ms);
+            return self.state;
         };
 
         if sink_policy::is_input_voltage_unsafe(demand.measured_input_voltage_mv) {
@@ -745,6 +745,7 @@ where
         }
 
         if irq_asserted || poll.due {
+            self.last_phy_poll_at_ms = now_ms;
             match self.phy.poll_status() {
                 Ok(snapshot) => {
                     self.state.controller_ready = true;
@@ -752,7 +753,7 @@ where
                 }
                 Err(err) => {
                     self.fail_tick(now_ms, err);
-                    return self.finish_early_tick(demand, now_ms);
+                    return self.state;
                 }
             }
         }
@@ -771,7 +772,7 @@ where
         now_ms: u32,
     ) -> UsbPdPortState {
         let Some(poll) = self.begin_tick_async(now_ms).await else {
-            return self.finish_early_tick_async(demand, now_ms).await;
+            return self.state;
         };
 
         if sink_policy::is_input_voltage_unsafe(demand.measured_input_voltage_mv) {
@@ -785,6 +786,7 @@ where
         }
 
         if irq_asserted || poll.due {
+            self.last_phy_poll_at_ms = now_ms;
             match self.phy.poll_status().await {
                 Ok(snapshot) => {
                     self.state.controller_ready = true;
@@ -793,7 +795,7 @@ where
                 }
                 Err(err) => {
                     self.fail_tick(now_ms, err);
-                    return self.finish_early_tick_async(demand, now_ms).await;
+                    return self.state;
                 }
             }
         }

@@ -856,6 +856,11 @@ where
         ];
         self.write_fifo_bytes(&frame).await
     }
+
+    pub fn release_i2c(self) -> I2C {
+        self.i2c
+    }
+
     async fn read_reg(&mut self, reg: u8) -> Result<u8, esp_hal::i2c::master::Error> {
         let mut buf = [0u8; 1];
         self.i2c.write_read(I2C_ADDRESS, &[reg], &mut buf).await?;

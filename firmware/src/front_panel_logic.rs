@@ -243,6 +243,35 @@ mod tests {
     }
 
     #[test]
+    fn touch_mapping_is_re_exported_from_the_driver_crate() {
+        let orientation = cst816d::Orientation::LandscapeSwapped;
+        assert_eq!(
+            cst816d::logic::map_touch(0, 0, orientation, 320, 172),
+            Some((319, 0))
+        );
+        assert_eq!(
+            cst816d::logic::map_touch(171, 319, orientation, 320, 172),
+            Some((0, 171))
+        );
+        assert_eq!(
+            cst816d::logic::map_touch(319, 171, orientation, 320, 172),
+            Some((319, 171))
+        );
+        assert_eq!(
+            cst816d::logic::map_touch(320, 171, orientation, 320, 172),
+            None
+        );
+        assert_eq!(
+            cst816d::logic::map_touch(319, 172, orientation, 320, 172),
+            None
+        );
+        assert_eq!(
+            cst816d::logic::map_touch(u16::MAX, u16::MAX, orientation, 320, 172),
+            None
+        );
+    }
+
+    #[test]
     fn vertical_menu_gesture_uses_directional_dashboard_pages() {
         assert_eq!(
             dashboard_page_for_vertical_menu_gesture(
