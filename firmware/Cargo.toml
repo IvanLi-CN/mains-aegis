@@ -10,7 +10,8 @@ net_http = ["dep:critical-section", "dep:embassy-executor", "dep:embassy-net", "
 web_serial = []
 # Panel-chain async: front panel I2C (TCA6408A + CST816D), the GC9307 display over
 # SPI/DMA, and the FUSB302B PD controller are driven with `embedded-hal-async`.
-# Enabling it requires `net_http` because the async executor comes from esp-rtos.
+# Enabling it requires `net_http`: the async timer and the executor come from the
+# dependencies that feature enables.
 panel-async = ["dep:embedded-hal-async", "gc9307-async/async", "cst816d/async"]
 # Main firmware output-voltage selectors. When neither is set, the main firmware falls back to
 # 12V. Enabling both is forbidden at compile time.

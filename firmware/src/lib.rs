@@ -9,6 +9,9 @@ extern crate std;
 #[cfg(all(feature = "main-vout-12v", feature = "main-vout-19v"))]
 compile_error!("Select only one main firmware voltage feature: main-vout-12v or main-vout-19v.");
 
+#[cfg(all(feature = "panel-async", not(feature = "net_http")))]
+compile_error!("panel-async requires net_http: the async timer and executor come from it.");
+
 #[cfg(all(
     not(feature = "no-pps"),
     not(any(

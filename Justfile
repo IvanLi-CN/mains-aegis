@@ -4,6 +4,9 @@ set shell := ["bash", "-uc"]
 host_manifest := "tools/mains-aegis-host/Cargo.toml"
 devd_ipc := ".tmp/devd.sock"
 artifact_out := "firmware/target/mains-aegis-artifacts"
+# Kept apart from `artifact_out`: the catalog writer clears managed files in its
+# output directory, and the release catalog feeds the embedded Web firmware.
+artifact_out_panel_async := "firmware/target/mains-aegis-artifacts-panel-async"
 firmware_elf := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware"
 firmware_image := "firmware/target/xtensa-esp32s3-none-elf/release/mains-aegis-firmware.bin"
 
@@ -153,7 +156,7 @@ firmware-web-image: firmware-build
 
 # Build the async front-panel variant (panel I2C/SPI and touch driver await).
 firmware-build-panel-async:
-    cd firmware && cargo +${ESP_TOOLCHAIN:-esp-197} build --release --bin mains-aegis-firmware --features net_http,web_serial,panel-async
+    cd firmware && cargo +${ESP_TOOLCHAIN:-esp} build --release --bin mains-aegis-firmware --features net_http,web_serial,panel-async
 
 # Build the Web Serial flash image for the async front-panel variant.
 firmware-web-image-panel-async: firmware-build-panel-async
@@ -161,11 +164,11 @@ firmware-web-image-panel-async: firmware-build-panel-async
 
 # Generate the devd artifact manifest for the async front-panel variant. Not embedded into Web assets.
 firmware-artifact-panel-async: firmware-web-image-panel-async
-    python3 tools/firmware-artifact/build-catalog-entry.py --elf {{ firmware_elf }} --image 0x10000:{{ firmware_image }} --out {{ artifact_out }} --firmware-dir firmware --features net_http,web_serial,panel-async --profile release --output-stem mains-aegis-firmware-12v-panel-async
+    python3 tools/firmware-artifact/build-catalog-entry.py --elf {{ firmware_elf }} --image 0x10000:{{ firmware_image }} --out {{ artifact_out_panel_async }} --firmware-dir firmware --features net_http,web_serial,panel-async --profile release --output-stem mains-aegis-firmware-12v-panel-async
 
 # Select the async panel manifest for a bound devd device.
 artifact-select-panel-async device: host-tools-build
-    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} artifact select --manifest-path {{ artifact_out }}/mains-aegis-firmware-12v-panel-async.manifest.json
+    cargo run --manifest-path {{ host_manifest }} --bin mains-aegis -- --ipc {{ devd_ipc }} device {{ device }} artifact select --manifest-path {{ artifact_out_panel_async }}/mains-aegis-firmware-12v-panel-async.manifest.json
 
 # Build, select, and dry-run flash the async panel variant on a bound device.
 flash-panel-async-dry-run device: firmware-artifact-panel-async (artifact-select-panel-async device)
