@@ -5,8 +5,12 @@
 //! chunk. There is no ring buffer anymore, so `DmaError::Overflow` cannot
 //! happen and a late main loop simply leaves the I2S line idle. That stall is
 //! still measurable: the chunk's playout deadline follows from the sample rate,
-//! so the lateness of the poll that reaps the finished chunk is exactly how
-//! long the line stayed silent.
+//! so the lateness of the poll that reaps the finished chunk says how far the
+//! refill fell behind that deadline.
+//!
+//! The transfer reports done at `TX_IDLE`, after the last frame left the
+//! transmitter, so every chunk boundary already costs the time the caller needs
+//! to refill and restart: the limit below is a stall budget, not a jitter margin.
 
 // The module is included verbatim by `host-tests/runtime-audio-recovery`,
 // which has no esp-hal target to link against.
@@ -15,15 +19,15 @@ use esp_hal::time::Duration;
 #[cfg(any(test, codex_host_test))]
 use std::time::Duration;
 
-/// Lateness that is still ordinary scheduling noise.
+/// Lateness that is still an ordinary refill.
 ///
-/// The DMA reports completion once the last byte reaches the I2S FIFO, which
-/// happens slightly before the audio actually ends, so a healthy refill
-/// reports zero lateness. Anything past this limit means the main loop stalled
-/// while the line was already idle.
+/// The transfer reports completion at `TX_IDLE`, after the chunk played out and
+/// the line already went silent, so a healthy refill reports the main loop's
+/// iteration time rather than zero. Anything past this limit means the loop
+/// stalled while the line was idle.
 pub(crate) const AUDIO_UNDERRUN_LIMIT: Duration = Duration::from_millis(120);
 
-/// Consecutive stalled chunks tolerated before runtime audio stops.
+/// Consecutive stalled chunks that stop the player: the third one disables it.
 pub(crate) const AUDIO_UNDERRUN_MAX_CONSECUTIVE: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -8,6 +8,7 @@ use core::{cell::RefCell, fmt::Write as _, ptr};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
+mod audio_player;
 mod front_panel;
 mod front_panel_logic;
 mod front_panel_scene;
@@ -27,14 +28,11 @@ use embassy_time::Timer;
 use embedded_hal_bus::i2c::RefCellDevice;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
-use esp_hal::dma::{DmaError, DmaTxBuf};
 use esp_hal::gpio::{
     AnyPin, DriveMode, Event, Flex, Input, InputConfig, Io, Level, Output, OutputConfig, Pull,
 };
 use esp_hal::i2c::master::{Config as I2cConfig, I2c, SoftwareTimeout};
-use esp_hal::i2s::master::{
-    Channels, DataFormat, Error as I2sError, I2s, I2sTx, I2sTxDmaTransfer, TdmConfig,
-};
+use esp_hal::i2s::master::{Channels, DataFormat, I2s, TdmConfig};
 use esp_hal::ledc::channel::{self, ChannelIFace};
 use esp_hal::ledc::timer::{self, TimerIFace};
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
@@ -351,25 +349,9 @@ fn apply_fan_command(
         disabled_by_feature: false,
     }
 }
-// Keep enough capacity for bring-up stalls, but cap refill watermarks so runtime cues stay snappy.
-const AUDIO_DMA_BUFFER_BYTES: usize = 16 * 4092;
-const AUDIO_BOOT_WATERMARK_BYTES: usize = 8 * 4092;
-// Opening modal overlays can stall the main loop close to a second while the
-// panel redraw completes, so runtime audio needs a larger steady-state buffer.
-const AUDIO_RUNTIME_WATERMARK_BYTES: usize = 10 * 4092;
-
-// `TdmConfig` runs 8 kHz stereo with 16-bit slots and `AudioManager::fill`
-// writes each mono sample to both channels: four bytes per frame.
-const AUDIO_PLAYBACK_BYTES_PER_SECOND: u32 = PLAYBACK_SAMPLE_RATE_HZ * 4;
-
-/// How long one chunk keeps the I2S line busy.
-fn audio_playout(bytes: usize) -> Duration {
-    Duration::from_micros((bytes as u64 * 1_000_000) / u64::from(AUDIO_PLAYBACK_BYTES_PER_SECOND))
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuntimeAudioReprimeResult {
-    Ready { refill_budget: u32 },
+    Ready,
     Late,
     Fatal,
 }
@@ -421,11 +403,6 @@ fn log_usb_pd_port_state(stage: &'static str, state: mains_aegis_firmware::usb_p
         state.unsafe_source_latched,
         state.vbus_present
     );
-}
-
-fn audio_refill_budget(available: usize, target_buffered_bytes: usize) -> usize {
-    let buffered = AUDIO_DMA_BUFFER_BYTES.saturating_sub(available);
-    target_buffered_bytes.saturating_sub(buffered) & !0x3
 }
 
 fn spin_delay(wait: Duration) {
@@ -640,6 +617,11 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     {
         esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);
     }
+
+    // `Psram::new` retunes the MSPI clock and suspends the D-cache, and esp-hal
+    // requires it before any interrupt is enabled, so claim the display
+    // framebuffers before the GPIO ISR below can fire.
+    let display_buffers = front_panel::display_buffers(peripherals.PSRAM);
 
     // GPIO interrupt aggregator (see `docs/i2c-address-map.md`).
     let mut _io = Io::new(peripherals.IO_MUX);
@@ -1129,7 +1111,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         mains_aegis_firmware::panel_i2c::AsyncRefCellDevice::new(&i2c2_bus),
         spi,
         peripherals.DMA_CH1,
-        peripherals.PSRAM,
+        display_buffers,
         btn_center,
         ctp_irq,
         tca_reset_n,
@@ -1176,9 +1158,9 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
     };
     let mut audio_transfer = match (
         i2s_tx.take(),
-        esp_hal::dma_tx_buffer!(AUDIO_DMA_BUFFER_BYTES),
+        esp_hal::dma_tx_buffer!(audio_player::CHUNK_BYTES),
     ) {
-        (Some(tx), Ok(buf)) => Some(AudioDma::new(tx, buf)),
+        (Some(tx), Ok(buf)) => Some(audio_player::AudioDma::new(tx, buf)),
         (None, _) => None,
         (Some(_), Err(_)) => {
             defmt::warn!("audio: disable runtime audio because dma init failed");
@@ -1231,6 +1213,9 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 dma.stop();
                 match dma.poll(Instant::now()) {
                     Ok(slot) if slot.free >= 4 => {
+                        // Sampled before `fill` promotes the next cue: it
+                        // describes the chunk about to be queued.
+                        let carried_sound = audio_manager.status().playing;
                         let filled = dma.push_with(|buf| {
                             let len = buf.len() & !0x3;
                             let primed = audio_manager.fill(&mut buf[..len]);
@@ -1243,11 +1228,9 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             Ok(0) => {
                                 defmt::warn!($push_failed_msg);
                             }
-                            Ok(written) => match dma.start(Instant::now()) {
+                            Ok(_) => match dma.start(Instant::now(), carried_sound) {
                                 Ok(()) => {
-                                    outcome = RuntimeAudioReprimeResult::Ready {
-                                        refill_budget: written as u32,
-                                    };
+                                    outcome = RuntimeAudioReprimeResult::Ready;
                                 }
                                 Err(err) => {
                                     defmt::warn!($restart_failed_msg, err);
@@ -1299,7 +1282,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         "audio: alert mute dma flush available failed err={=?}; disabling runtime audio",
                         "audio: alert mute dma flush restart failed err={=?}; disabling runtime audio"
                     ) {
-                        RuntimeAudioReprimeResult::Ready { .. } => {
+                        RuntimeAudioReprimeResult::Ready => {
                             audio_underrun.clear();
                         }
                         RuntimeAudioReprimeResult::Late => {}
@@ -1316,7 +1299,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         "audio: dma transition flush available failed err={=?}; disabling runtime audio",
                         "audio: dma transition flush restart failed err={=?}; disabling runtime audio"
                     ) {
-                        RuntimeAudioReprimeResult::Ready { .. } => {
+                        RuntimeAudioReprimeResult::Ready => {
                             audio_underrun.clear();
                         }
                         RuntimeAudioReprimeResult::Late => {}
@@ -1331,11 +1314,10 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
                     match audio_transfer.poll(now) {
                         Ok(slot) if slot.free >= 4 => {
-                            // Capture before `fill` drains the cue: a reap is only
-                            // an underrun if the chunk that just ended carried sound.
-                            let was_playing = audio_manager.status().playing;
-                            let budget =
-                                audio_refill_budget(slot.free, AUDIO_RUNTIME_WATERMARK_BYTES);
+                            // Sampled before `fill` promotes the next cue and
+                            // carried with the buffer, so the reap judges the
+                            // chunk that actually played.
+                            let carried_sound = audio_manager.status().playing;
                             if audio_transfer
                                 .push_with(|buf| {
                                     let len = buf.len() & !0x3;
@@ -1346,56 +1328,53 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 defmt::warn!("audio: dma push failed; disabling runtime audio");
                                 audio_disabled_reason = Some("runtime_dma_push_failed");
                                 disable_audio = true;
-                            } else if let Err(err) = audio_transfer.start(now) {
+                            } else if let Err(err) = audio_transfer.start(now, carried_sound) {
                                 defmt::warn!(
                                     "audio: dma restart failed err={=?}; disabling runtime audio",
                                     err
                                 );
                                 audio_disabled_reason = Some("runtime_dma_restart_failed");
                                 disable_audio = true;
-                            } else if let Some(late) = slot.late {
-                                if !was_playing {
+                            } else if let Some(reaped) = slot.reaped {
+                                if !reaped.carried_sound {
                                     // Silence: an idle gap is not an underrun and
                                     // must not count towards the disable cap.
                                     audio_underrun.clear();
                                 } else {
                                     let status = audio_manager.status();
-                                    match audio_underrun.observe(late) {
-                                    AudioUnderrunAction::Healthy { recovered_from } => {
-                                        if recovered_from > 0 {
-                                            defmt::info!(
-                                                "audio: dma underrun recovered late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
-                                                late.as_millis() as u32,
+                                    match audio_underrun.observe(reaped.late) {
+                                        AudioUnderrunAction::Healthy { recovered_from } => {
+                                            if recovered_from > 0 {
+                                                defmt::info!(
+                                                    "audio: dma underrun recovered late_ms={=u32} current={=?} queued={=u8} consecutive_late={=u8}",
+                                                    reaped.late.as_millis() as u32,
+                                                    status.current,
+                                                    status.queued,
+                                                    recovered_from
+                                                );
+                                            }
+                                        }
+                                        AudioUnderrunAction::Stalled { consecutive } => {
+                                            defmt::warn!(
+                                                "audio: dma underrun late_ms={=u32} current={=?} queued={=u8} consecutive_late={=u8}",
+                                                reaped.late.as_millis() as u32,
                                                 status.current,
                                                 status.queued,
-                                                budget as u32,
-                                                recovered_from
+                                                consecutive
                                             );
                                         }
+                                        AudioUnderrunAction::GiveUp { consecutive } => {
+                                            defmt::warn!(
+                                                "audio: dma underrun disabled late_ms={=u32} current={=?} queued={=u8} consecutive_late={=u8}",
+                                                reaped.late.as_millis() as u32,
+                                                status.current,
+                                                status.queued,
+                                                consecutive
+                                            );
+                                            audio_disabled_reason = Some("runtime_dma_late");
+                                            disable_audio = true;
+                                        }
                                     }
-                                    AudioUnderrunAction::Stalled { consecutive } => {
-                                        defmt::warn!(
-                                            "audio: dma underrun late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
-                                            late.as_millis() as u32,
-                                            status.current,
-                                            status.queued,
-                                            budget as u32,
-                                            consecutive
-                                        );
-                                    }
-                                    AudioUnderrunAction::GiveUp { consecutive } => {
-                                        defmt::warn!(
-                                            "audio: dma underrun disabled late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
-                                            late.as_millis() as u32,
-                                            status.current,
-                                            status.queued,
-                                            budget as u32,
-                                            consecutive
-                                        );
-                                        audio_disabled_reason = Some("runtime_dma_late");
-                                        disable_audio = true;
-                                    }
-                                }
                                 }
                             }
                         }
@@ -1432,7 +1411,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                     $available_failed_msg,
                     $restart_failed_msg
                 ) {
-                    RuntimeAudioReprimeResult::Ready { .. } => {
+                    RuntimeAudioReprimeResult::Ready => {
                         audio_underrun.clear();
                     }
                     RuntimeAudioReprimeResult::Late => {}
@@ -1453,17 +1432,10 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         if let Some(audio_transfer) = audio_transfer.as_mut() {
             match audio_transfer.poll(now) {
                 Ok(slot) if slot.free >= 4 => {
-                    let budget = audio_refill_budget(slot.free, AUDIO_BOOT_WATERMARK_BYTES);
-                    defmt::info!(
-                        "audio: boot prefill available={} budget={}",
-                        slot.free,
-                        budget
-                    );
-                    esp_println::println!(
-                        "audio: boot prefill available={} budget={}",
-                        slot.free,
-                        budget
-                    );
+                    // Sampled before `fill` drains the cue.
+                    let carried_sound = audio_manager.status().playing;
+                    defmt::info!("audio: boot prefill available={}", slot.free);
+                    esp_println::println!("audio: boot prefill available={}", slot.free);
                     if audio_transfer
                         .push_with(|buf| {
                             let len = buf.len() & !0x3;
@@ -1476,7 +1448,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         );
                         audio_disabled_reason = Some("boot_prefill_push_failed");
                         disable_audio = true;
-                    } else if let Err(err) = audio_transfer.start(now) {
+                    } else if let Err(err) = audio_transfer.start(now, carried_sound) {
                         defmt::warn!(
                             "audio: dma restart failed during boot prefill err={=?}; disabling runtime audio",
                             err
@@ -1546,13 +1518,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 let now = Instant::now();
                 audio_manager.tick(now);
                 let mut disable_audio = false;
-                let was_playing = audio_manager.status().playing;
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
                     match audio_transfer.poll(now) {
                         Ok(slot) if slot.free >= 4 => {
                             // The chunked player submits the whole buffer, so the fill has
                             // to cover it: a partial fill would transmit the stale tail.
                             // `fill` zero-pads once the queued cue is exhausted.
+                            let carried_sound = audio_manager.status().playing;
                             if audio_transfer
                                 .push_with(|buf| {
                                     let len = buf.len() & !0x3;
@@ -1565,21 +1537,21 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 );
                                 audio_disabled_reason = Some("self_test_push_failed");
                                 disable_audio = true;
-                            } else if let Err(err) = audio_transfer.start(now) {
+                            } else if let Err(err) = audio_transfer.start(now, carried_sound) {
                                 defmt::warn!(
                                     "audio: dma restart failed during self-test err={=?}; disabling runtime audio",
                                     err
                                 );
                                 audio_disabled_reason = Some("self_test_restart_failed");
                                 disable_audio = true;
-                            } else if let Some(late) = slot.late {
-                                if was_playing
+                            } else if let Some(reaped) = slot.reaped {
+                                if reaped.carried_sound
                                     && !self_test_audio_late_logged
-                                    && late >= AUDIO_UNDERRUN_LIMIT
+                                    && reaped.late >= AUDIO_UNDERRUN_LIMIT
                                 {
                                     defmt::warn!(
                                         "audio: dma late during self-test late_ms={=u32}",
-                                        late.as_millis() as u32
+                                        reaped.late.as_millis() as u32
                                     );
                                     self_test_audio_late_logged = true;
                                 }
@@ -2390,7 +2362,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 "audio: volume preview available failed err={=?}; disabling runtime audio",
                                 "audio: volume preview restart failed err={=?}; disabling runtime audio"
                             ) {
-                                RuntimeAudioReprimeResult::Ready { .. } => {
+                                RuntimeAudioReprimeResult::Ready => {
                                     audio_underrun.clear();
                                 }
                                 RuntimeAudioReprimeResult::Late => {}
@@ -3607,132 +3579,4 @@ fn front_panel_attention_hold(
         || signals.io_over_voltage
         || signals.io_over_current
         || signals.shutdown_protection
-}
-
-/// Chunked I2S playback.
-///
-/// `esp-hal` 1.2 removed the circular (`write_dma_circular`) I2S transfer, so the
-/// driver now plays one buffer at a time: fill while idle, `start`, and refill
-/// once the transfer completes. `available` reports free space only while idle,
-/// which turns the caller's refill loop into a chunk-at-a-time player.
-struct AudioDma {
-    tx: Option<I2sTx<'static, Blocking>>,
-    buf: Option<DmaTxBuf>,
-    transfer: Option<I2sTxDmaTransfer<'static, Blocking, DmaTxBuf>>,
-    /// When the in-flight chunk is expected to finish playing.
-    playout_deadline: Option<Instant>,
-}
-
-/// One poll of the chunked player.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct AudioDmaSlot {
-    /// Bytes that can be filled now; zero while a chunk is still playing.
-    free: usize,
-    /// How late the finished chunk was reaped, when one finished in this poll.
-    late: Option<Duration>,
-}
-
-impl AudioDma {
-    fn new(tx: I2sTx<'static, Blocking>, buf: DmaTxBuf) -> Self {
-        Self {
-            tx: Some(tx),
-            buf: Some(buf),
-            transfer: None,
-            playout_deadline: None,
-        }
-    }
-
-    /// Reap a finished chunk and report how late the refill is.
-    fn reclaim(&mut self, now: Instant) -> Result<Option<Duration>, DmaError> {
-        if !self
-            .transfer
-            .as_ref()
-            .is_some_and(|transfer| transfer.is_done())
-        {
-            return Ok(None);
-        }
-        let Some(transfer) = self.transfer.take() else {
-            return Ok(None);
-        };
-        let deadline = self.playout_deadline.take();
-        let (result, tx, buf) = transfer.wait();
-        self.tx = Some(tx);
-        self.buf = Some(buf);
-        result?;
-        Ok(deadline.map(|deadline| {
-            if now > deadline {
-                now - deadline
-            } else {
-                Duration::ZERO
-            }
-        }))
-    }
-
-    /// Reap a finished chunk, then report writable capacity and lateness.
-    fn poll(&mut self, now: Instant) -> Result<AudioDmaSlot, DmaError> {
-        let late = self.reclaim(now)?;
-        let free = if self.transfer.is_some() {
-            0
-        } else {
-            self.buf.as_ref().map_or(0, |buf| buf.len())
-        };
-        Ok(AudioDmaSlot { free, late })
-    }
-
-    fn push_with(&mut self, f: impl FnOnce(&mut [u8]) -> usize) -> Result<usize, DmaError> {
-        // `poll` already reaped the finished chunk this tick, so only a chunk
-        // still playing keeps the buffer unavailable.
-        if self.transfer.is_some() {
-            return Ok(0);
-        }
-        let Some(buf) = self.buf.take() else {
-            return Ok(0);
-        };
-        let (descriptors, mut memory) = buf.split();
-        let written = f(&mut memory[..]);
-        match DmaTxBuf::new(descriptors, memory) {
-            Ok(buf) => {
-                self.buf = Some(buf);
-                Ok(written)
-            }
-            Err(_) => Err(DmaError::OutOfDescriptors),
-        }
-    }
-
-    fn start(&mut self, now: Instant) -> Result<(), I2sError> {
-        if self.transfer.is_some() {
-            return Ok(());
-        }
-        let (Some(tx), Some(buf)) = (self.tx.take(), self.buf.take()) else {
-            return Ok(());
-        };
-        let playout = audio_playout(buf.len());
-        match tx.write(buf) {
-            Ok(transfer) => {
-                self.transfer = Some(transfer);
-                self.playout_deadline = Some(now + playout);
-                Ok(())
-            }
-            Err((err, tx, buf)) => {
-                self.tx = Some(tx);
-                self.buf = Some(buf);
-                Err(err)
-            }
-        }
-    }
-
-    fn stop(&mut self) {
-        self.playout_deadline = None;
-        if let Some(transfer) = self.transfer.take() {
-            let (tx, buf) = transfer.stop();
-            self.tx = Some(tx);
-            self.buf = Some(buf);
-        }
-    }
-}
-
-impl Drop for AudioDma {
-    fn drop(&mut self) {
-        self.stop();
-    }
 }

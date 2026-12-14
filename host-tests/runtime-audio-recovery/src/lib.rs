@@ -71,4 +71,18 @@ mod tests {
             AudioUnderrunAction::Stalled { consecutive: 1 }
         );
     }
+
+    #[test]
+    fn a_late_chunk_after_a_healthy_one_restarts_the_burst() {
+        let mut monitor = AudioUnderrunMonitor::new();
+        monitor.observe(AUDIO_UNDERRUN_LIMIT);
+        assert_eq!(
+            monitor.observe(Duration::ZERO),
+            AudioUnderrunAction::Healthy { recovered_from: 1 }
+        );
+        assert_eq!(
+            monitor.observe(AUDIO_UNDERRUN_LIMIT),
+            AudioUnderrunAction::Stalled { consecutive: 1 }
+        );
+    }
 }

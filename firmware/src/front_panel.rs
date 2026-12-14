@@ -455,6 +455,25 @@ where
     firmware_safe_mode: Option<(&'static str, u8)>,
 }
 
+/// Claims the display framebuffers from PSRAM.
+///
+/// `esp_hal::psram::Psram::new` retunes the MSPI clock and suspends the D-cache,
+/// and esp-hal requires it to run before any interrupt is enabled, so both entry
+/// points call this during early boot and hand the result to [`FrontPanel::new`].
+pub fn display_buffers(psram: PSRAM<'static>) -> DisplayBuffers {
+    unsafe {
+        let psram = esp_hal::psram::Psram::new(psram, Default::default());
+        let (psram_ptr, psram_bytes) = psram.raw_parts();
+        DisplayBuffers::from_psram_raw_parts(psram_ptr, psram_bytes).unwrap_or_else(|err| match err
+        {
+            DisplayBufferError::MisalignedPsram => panic!("display PSRAM alignment is invalid"),
+            DisplayBufferError::InsufficientPsram => {
+                panic!("display PSRAM capacity is insufficient")
+            }
+        })
+    }
+}
+
 impl<I2C> FrontPanel<I2C>
 where
     I2C: PanelI2c,
@@ -484,28 +503,13 @@ where
         i2c: I2C,
         spi: HalSpi<'static, Blocking>,
         dma_channel: impl SpiMasterDmaChannel<'static, AnySpi<'static>>,
-        psram: PSRAM<'static>,
+        display_buffers: DisplayBuffers,
         btn_center: Input<'static>,
         ctp_irq: Input<'static>,
         tca_reset_n: Flex<'static>,
         dc: Flex<'static>,
         backlight: impl Into<BacklightControl>,
     ) -> Self {
-        let display_buffers = unsafe {
-            let psram = esp_hal::psram::Psram::new(psram, Default::default());
-            let (psram_ptr, psram_bytes) = psram.raw_parts();
-            DisplayBuffers::from_psram_raw_parts(psram_ptr, psram_bytes).unwrap_or_else(|err| {
-                match err {
-                    DisplayBufferError::MisalignedPsram => {
-                        panic!("display PSRAM alignment is invalid")
-                    }
-                    DisplayBufferError::InsufficientPsram => {
-                        panic!("display PSRAM capacity is insufficient")
-                    }
-                }
-            })
-        };
-
         let dma_rx_buf = esp_hal::dma_rx_buffer!(4).expect("display dma rx buffer init failed");
         let dma_tx_buf =
             esp_hal::dma_tx_buffer!(DMA_STAGING_BYTES).expect("display dma tx buffer init failed");

@@ -118,6 +118,10 @@ fn main() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_160MHz);
     let peripherals = esp_hal::init(config);
 
+    // `Psram::new` must run before any interrupt is enabled; keep it ahead of
+    // the GPIO ISR.
+    let display_buffers = front_panel::display_buffers(peripherals.PSRAM);
+
     let mut io = Io::new(peripherals.IO_MUX);
     io.set_interrupt_handler(irq::gpio_isr);
 
@@ -279,7 +283,7 @@ fn main() -> ! {
         RefCellDevice::new(&i2c2_bus),
         spi,
         peripherals.DMA_CH1,
-        peripherals.PSRAM,
+        display_buffers,
         btn_center,
         ctp_irq,
         tca_reset_n,
