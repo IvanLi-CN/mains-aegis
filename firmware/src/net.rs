@@ -1,6 +1,5 @@
 #![cfg(feature = "net_http")]
 
-use alloc::string::String as AllocString;
 use core::{
     cell::RefCell,
     fmt::Write as _,
@@ -16,10 +15,9 @@ use embassy_net::{
 };
 use embassy_time::{Duration, Timer};
 use esp_hal::{peripherals::WIFI, rng::Rng};
-use esp_radio::{
-    init as radio_init,
-    wifi::{self, ClientConfig, ModeConfig, WifiController, WifiDevice},
-    Controller as RadioController,
+use esp_radio::wifi::{
+    sta::StationConfig, AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig,
+    Interface, Password, Ssid, WifiController,
 };
 use heapless::{String, Vec};
 use static_cell::StaticCell;
@@ -80,7 +78,7 @@ const LAN_ADVANCED_POWER_APPLY_POLL_INTERVAL: Duration =
     Duration::from_millis(LAN_ADVANCED_POWER_APPLY_POLL_INTERVAL_MS);
 
 static STATUS_SSE_ACTIVE: AtomicBool = AtomicBool::new(false);
-static RADIO_CONTROLLER: StaticCell<RadioController<'static>> = StaticCell::new();
+
 static NET_RESOURCES: StaticCell<StackResources<8>> = StaticCell::new();
 static WIFI_STATE: Mutex<RefCell<WifiSnapshot>> =
     Mutex::new(RefCell::new(WifiSnapshot::disabled()));
@@ -390,26 +388,16 @@ pub fn spawn_wifi_and_http(
     set_usb_wifi_config(usb_wifi_config);
     esp_println::println!("net: spawn begin");
     info!("net: spawn begin");
-    let radio = match radio_init() {
-        Ok(radio) => radio,
-        Err(err) => {
-            esp_println::println!("net: radio init failed");
-            warn!("net: radio init failed: {:?}", err);
-            return;
-        }
-    };
-    let radio = RADIO_CONTROLLER.init(radio);
-
-    let (controller, interfaces) = match wifi::new(radio, wifi_peripheral, Default::default()) {
+    let controller = match WifiController::new(wifi_peripheral, ControllerConfig::default()) {
         Ok(v) => v,
         Err(err) => {
-            esp_println::println!("net: wifi::new failed");
-            warn!("net: wifi::new failed: {:?}", err);
+            esp_println::println!("net: wifi init failed");
+            warn!("net: wifi init failed: {:?}", err);
             return;
         }
     };
 
-    let wifi_device: WifiDevice<'static> = interfaces.sta;
+    let wifi_device = Interface::station();
     let mac = wifi_device.mac_address();
     esp_println::println!(
         "net: wifi device ready mac={:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
@@ -436,37 +424,37 @@ pub fn spawn_wifi_and_http(
     let resources = NET_RESOURCES.init(StackResources::<8>::new());
     let (stack, runner) = embassy_net::new(wifi_device, net_cfg, resources, seed);
 
-    spawner.spawn(net_task(runner)).expect("spawn net_task");
-    spawner
-        .spawn(wifi_task(
+    spawner.spawn(net_task(runner).expect("spawn net_task"));
+    spawner.spawn(
+        wifi_task(
             controller,
             stack,
             is_static,
             configured_dns,
             static_cfg_error,
             mac,
-        ))
-        .expect("spawn wifi_task");
-    spawner
-        .spawn(mdns::mdns_task(
+        )
+        .expect("spawn wifi_task"),
+    );
+    spawner.spawn(
+        mdns::mdns_task(
             stack,
             MdnsRuntimeConfig {
                 identity,
                 port: HTTP_PORT,
             },
-        ))
-        .expect("spawn mdns_task");
+        )
+        .expect("spawn mdns_task"),
+    );
     for worker_id in 0..HTTP_WORKER_COUNT {
-        spawner
-            .spawn(http_worker(stack, worker_id))
-            .expect("spawn http_worker");
+        spawner.spawn(http_worker(stack, worker_id).expect("spawn http_worker"));
     }
     esp_println::println!("net: tasks spawned");
     info!("net: tasks spawned");
 }
 
 #[embassy_executor::task]
-async fn net_task(mut runner: embassy_net::Runner<'static, WifiDevice<'static>>) {
+async fn net_task(mut runner: embassy_net::Runner<'static, Interface>) {
     runner.run().await;
 }
 
@@ -487,13 +475,9 @@ async fn wifi_task(
         let (credential_generation, usb_wifi_config) = current_usb_wifi_config();
         let config_changed = configured_generation != Some(credential_generation);
         let Some(config) = usb_wifi_config.as_ref() else {
-            if matches!(controller.is_connected(), Ok(true)) {
+            if controller.is_connected() {
                 esp_println::println!("net: wifi config cleared disconnect");
                 let _ = controller.disconnect_async().await;
-            }
-            if matches!(controller.is_started(), Ok(true)) {
-                esp_println::println!("net: wifi config cleared stop");
-                let _ = controller.stop_async().await;
             }
             set_wifi_snapshot(WifiSnapshot {
                 config_generation: Some(credential_generation),
@@ -519,24 +503,32 @@ async fn wifi_task(
             mac: Some(mac),
         });
 
-        let client_config = ModeConfig::Client(
-            ClientConfig::default()
-                .with_ssid(AllocString::from(ssid))
-                .with_password(AllocString::from(psk)),
-        );
+        let station_config = match build_station_config(ssid, psk) {
+            Ok(config) => config,
+            Err(err) => {
+                esp_println::println!("net: invalid wifi config");
+                warn!("net: invalid wifi config: {:?}", err);
+                note_wifi_error(
+                    credential_generation,
+                    mac,
+                    configured_dns,
+                    is_static,
+                    WifiErrorKind::ConnectFailed,
+                );
+                Timer::after(Duration::from_secs(backoff_secs)).await;
+                backoff_secs = backoff_secs.saturating_mul(2).min(30);
+                continue;
+            }
+        };
 
-        if config_changed && matches!(controller.is_connected(), Ok(true)) {
+        if config_changed && controller.is_connected() {
             esp_println::println!("net: wifi credential change disconnect");
             let _ = controller.disconnect_async().await;
         }
-        if config_changed && matches!(controller.is_started(), Ok(true)) {
-            esp_println::println!("net: wifi credential change stop");
-            let _ = controller.stop_async().await;
-        }
 
-        if config_changed || !matches!(controller.is_started(), Ok(true)) {
+        if config_changed {
             esp_println::println!("net: wifi set_config");
-            if let Err(err) = controller.set_config(&client_config) {
+            if let Err(err) = controller.set_config(&station_config) {
                 esp_println::println!("net: set_config failed");
                 warn!("net: set_config failed: {:?}", err);
                 note_wifi_error(
@@ -551,28 +543,12 @@ async fn wifi_task(
                 continue;
             }
             configured_generation = Some(credential_generation);
-            esp_println::println!("net: wifi start_async begin");
-            if let Err(err) = controller.start_async().await {
-                esp_println::println!("net: start_async failed");
-                warn!("net: start_async failed: {:?}", err);
-                note_wifi_error(
-                    credential_generation,
-                    mac,
-                    configured_dns,
-                    is_static,
-                    WifiErrorKind::ConnectFailed,
-                );
-                Timer::after(Duration::from_secs(backoff_secs)).await;
-                backoff_secs = backoff_secs.saturating_mul(2).min(30);
-                continue;
-            }
-            esp_println::println!("net: wifi start_async ok");
         }
 
         esp_println::println!("net: connecting to ssid={} source={}", ssid, "eeprom");
         info!("net: connecting to ssid={} source={}", ssid, "eeprom");
         match controller.connect_async().await {
-            Ok(()) => {
+            Ok(_) => {
                 esp_println::println!("net: connect_async ok");
                 let mut ready = false;
                 for _ in 0..30 {
@@ -644,10 +620,6 @@ async fn wifi_task(
                         if current_usb_wifi_config().1.is_none() {
                             esp_println::println!("net: wifi config cleared disconnect");
                             let _ = controller.disconnect_async().await;
-                            if matches!(controller.is_started(), Ok(true)) {
-                                esp_println::println!("net: wifi config cleared stop");
-                                let _ = controller.stop_async().await;
-                            }
                             configured_generation = Some(next_generation);
                         } else {
                             esp_println::println!("net: wifi credential change reconnect");
@@ -656,7 +628,7 @@ async fn wifi_task(
                         disconnected_for_config_change = true;
                         break;
                     }
-                    if !matches!(controller.is_connected(), Ok(true)) {
+                    if !controller.is_connected() {
                         break;
                     }
                     if rssi_refresh_elapsed < RSSI_REFRESH_INTERVAL {
@@ -701,6 +673,16 @@ async fn wifi_task(
             }
         }
     }
+}
+
+fn build_station_config(ssid: &str, psk: &str) -> Result<WifiConfig, esp_radio::wifi::WifiError> {
+    let ssid = Ssid::try_from(ssid)?;
+    let password = Password::try_from(psk)?;
+    Ok(WifiConfig::Station(
+        StationConfig::default()
+            .with_ssid(ssid)
+            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(password)),
+    ))
 }
 
 fn read_controller_rssi(controller: &WifiController<'static>) -> Option<i8> {

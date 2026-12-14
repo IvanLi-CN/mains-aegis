@@ -3,6 +3,8 @@ name = "mains-aegis-firmware"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+# esp-hal 1.3 and esp-radio 1.0 need this; the CI Xtensa toolchain is a 1.100 beta.
+rust-version = "1.100"
 
 [features]
 default = ["net_http", "web_serial"]
@@ -86,7 +88,7 @@ defmt = "1.0.1"
 critical-section = { version = "1.2.0", optional = true }
 cst816d = { version = "0.1", features = ["defmt"] }
 embedded-hal-async = { version = "1", optional = true }
-embassy-executor = { version = "0.9", features = ["defmt"], optional = true }
+embassy-executor = { version = "0.10", features = ["defmt"], optional = true }
 embassy-futures = "0.1"
 embassy-net = { version = "0.7.1", default-features = false, features = ["defmt", "dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"], optional = true }
 embassy-time = { version = "0.5.0", default-features = false, features = ["defmt"], optional = true }
@@ -96,13 +98,16 @@ embedded-hal = "1"
 embedded-hal-bus = "0.3.0"
 gc9307-async = { version = "0.1.1", default-features = false }
 
-esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32s3"] }
+esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3"] }
 esp-backtrace = { version = "0.18.1", features = ["esp32s3", "panic-handler", "defmt"] }
-esp-alloc = { version = "0.9.0", optional = true }
-esp-hal = { version = "1.0.0", features = ["esp32s3", "rt", "unstable", "defmt", "psram"] }
+esp-alloc = { version = "0.12", optional = true }
+esp-hal = { version = "1.3.0", features = ["esp32s3", "rt", "unstable", "defmt"] }
 esp-println = { version = "0.16.1", default-features = false, features = ["esp32s3", "defmt-espflash", "jtag-serial"] }
-esp-radio = { version = "0.17.0", features = ["esp32s3", "wifi", "smoltcp", "unstable", "defmt"], optional = true }
-esp-rtos = { version = "0.2.0", features = ["esp32s3", "embassy", "esp-radio", "defmt"], optional = true }
+# Pinned exactly: `1.0.0-rc.0` is the only release carrying the Xtensa `__pre_init`
+# link fix, and a pre-release version makes no compatibility promise, so a caret
+# requirement could resolve CI onto an incompatible `rc.1` or `1.0.0`.
+esp-radio = { version = "=1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable", "defmt"], optional = true }
+esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "esp-radio", "defmt"], optional = true }
 ina3221-async = { path = "../ina3221-async", features = ["defmt"] }
 smoltcp = { version = "0.12.0", default-features = false, features = ["defmt", "medium-ethernet", "multicast", "proto-ipv4", "socket-tcp", "socket-udp"], optional = true }
 static_cell = { version = "2.1", optional = true }

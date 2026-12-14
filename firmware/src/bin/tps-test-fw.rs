@@ -118,6 +118,10 @@ fn main() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_160MHz);
     let peripherals = esp_hal::init(config);
 
+    // `Psram::new` must run before any interrupt is enabled; keep it ahead of
+    // the GPIO ISR.
+    let display_buffers = front_panel::display_buffers(peripherals.PSRAM);
+
     let mut io = Io::new(peripherals.IO_MUX);
     io.set_interrupt_handler(irq::gpio_isr);
 
@@ -208,8 +212,8 @@ fn main() -> ! {
         .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(100)));
     let i2c: I2c<'static, Blocking> = I2c::new(peripherals.I2C1, i2c1_config)
         .unwrap()
-        .with_sda(i2c1_sda.into_peripheral_output())
-        .with_scl(i2c1_scl.into_peripheral_output());
+        .with_sda(i2c1_sda)
+        .with_scl(i2c1_scl);
 
     let i2c1_int_cfg = InputConfig::default().with_pull(Pull::Up);
     let mut i2c1_int = Input::new(peripherals.GPIO33, i2c1_int_cfg);
@@ -279,7 +283,7 @@ fn main() -> ! {
         RefCellDevice::new(&i2c2_bus),
         spi,
         peripherals.DMA_CH1,
-        peripherals.PSRAM,
+        display_buffers,
         btn_center,
         ctp_irq,
         tca_reset_n,

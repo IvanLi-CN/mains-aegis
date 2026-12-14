@@ -32,6 +32,9 @@ compile_error!("test-fw-default-screen-static requires test-fw-screen-static");
 ))]
 compile_error!("test-fw-default-audio-playback requires test-fw-audio-playback");
 
+#[cfg(feature = "test-fw-audio-playback")]
+#[path = "../audio_player.rs"]
+mod audio_player;
 #[path = "../front_panel.rs"]
 mod front_panel;
 #[path = "../front_panel_logic.rs"]
@@ -51,7 +54,7 @@ use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Input, InputConfig, Io, Pull};
 use esp_hal::i2c::master::{Config as I2cConfig, I2c, SoftwareTimeout};
 #[cfg(feature = "test-fw-audio-playback")]
-use esp_hal::i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s};
+use esp_hal::i2s::master::{Channels, DataFormat, I2s, TdmConfig};
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::spi::Mode as SpiMode;
 use esp_hal::time::{Duration, Instant, Rate};
@@ -70,6 +73,10 @@ const LOG_INTERVAL: Duration = Duration::from_secs(2);
 fn main() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_160MHz);
     let peripherals = esp_hal::init(config);
+
+    // `Psram::new` must run before any interrupt is enabled; keep it ahead of
+    // the GPIO ISR.
+    let display_buffers = front_panel::display_buffers(peripherals.PSRAM);
 
     let mut io = Io::new(peripherals.IO_MUX);
     io.set_interrupt_handler(irq::gpio_isr);
@@ -132,7 +139,7 @@ fn main() -> ! {
         RefCellDevice::new(&i2c2_bus),
         spi,
         peripherals.DMA_CH1,
-        peripherals.PSRAM,
+        display_buffers,
         btn_center,
         ctp_irq,
         tca_reset_n,
@@ -162,27 +169,26 @@ fn main() -> ! {
     }
 
     #[cfg(feature = "test-fw-audio-playback")]
-    let i2s = I2s::new(
-        i2s0,
-        dma_channel,
-        I2sConfig::new_tdm_philips()
-            .with_sample_rate(Rate::from_hz(test_audio::PLAYBACK_SAMPLE_RATE_HZ))
-            .with_data_format(DataFormat::Data16Channel16)
-            .with_channels(Channels::STEREO),
-    )
-    .unwrap();
-
-    #[cfg(feature = "test-fw-audio-playback")]
-    let (_, _, tx_buffer, tx_descriptors) = esp_hal::dma_circular_buffers!(0, 16 * 4092);
-    #[cfg(feature = "test-fw-audio-playback")]
-    let mut i2s_tx = i2s
-        .i2s_tx
-        .with_bclk(audio_bclk)
-        .with_ws(audio_ws)
-        .with_dout(audio_dout)
-        .build(tx_descriptors);
-    #[cfg(feature = "test-fw-audio-playback")]
-    let mut audio_transfer = i2s_tx.write_dma_circular(&tx_buffer).unwrap();
+    let mut audio_dma = {
+        let i2s = I2s::new(
+            i2s0,
+            dma_channel,
+            TdmConfig::new_tdm_philips()
+                .with_sample_rate(Rate::from_hz(test_audio::PLAYBACK_SAMPLE_RATE_HZ))
+                .with_data_format(DataFormat::Data16Channel16)
+                .with_channels(Channels::STEREO),
+        )
+        .expect("test-fw: i2s init failed");
+        let tx = i2s
+            .i2s_tx
+            .with_bclk(audio_bclk)
+            .with_ws(audio_ws)
+            .with_dout(audio_dout)
+            .build();
+        let buf = esp_hal::dma_tx_buffer!(audio_player::CHUNK_BYTES)
+            .expect("test-fw: audio dma buffer init failed");
+        audio_player::AudioDma::new(tx, buf)
+    };
 
     render_route(
         &mut panel,
@@ -200,19 +206,31 @@ fn main() -> ! {
     loop {
         #[cfg(feature = "test-fw-audio-playback")]
         {
-            match audio_transfer.available() {
-                Ok(available) if available >= 4 => {
-                    if audio_transfer
-                        .push_with(|buf| audio_manager.fill(buf))
-                        .is_err()
-                    {
-                        defmt::warn!("test-fw: dma push failed");
+            let now = Instant::now();
+            match audio_dma.poll(now) {
+                Ok(slot) if slot.free >= 4 => {
+                    // `fill` drains the cue, so a cue still running after it
+                    // means this chunk ends mid-cue.
+                    let mut ends_mid_cue = false;
+                    let staged = audio_dma.push_with(|buf| {
+                        let filled = audio_manager.fill(buf);
+                        ends_mid_cue = audio_manager.status().playing;
+                        filled
+                    });
+                    match staged {
+                        Ok(0) => defmt::warn!("test-fw: dma push wrote nothing"),
+                        Ok(_) => {
+                            if let Err(err) = audio_dma.start(now, ends_mid_cue) {
+                                defmt::warn!("test-fw: dma restart failed err={=?}", err);
+                            }
+                        }
+                        Err(err) => defmt::warn!("test-fw: dma push failed err={=?}", err),
                     }
                 }
                 Ok(_) => {}
-                Err(_) => defmt::warn!("test-fw: dma available failed"),
+                Err(err) => defmt::warn!("test-fw: dma poll failed err={=?}", err),
             }
-            audio_manager.tick(Instant::now());
+            audio_manager.tick(now);
         }
 
         let now = Instant::now();
@@ -226,29 +244,12 @@ fn main() -> ! {
             if let Some(mapped) = map_input(input) {
                 let result = harness.handle_input(mapped);
                 if result.stop_audio {
+                    // Stopping drops the in-flight chunk, so the line goes quiet
+                    // at once instead of finishing a partially filled buffer.
                     #[cfg(feature = "test-fw-audio-playback")]
                     {
                         audio_manager.stop();
-                        loop {
-                            let Ok(available) = audio_transfer.available() else {
-                                break;
-                            };
-                            if available == 0 {
-                                break;
-                            }
-                            if audio_transfer
-                                .push_with(|buf| {
-                                    for b in buf.iter_mut() {
-                                        *b = 0;
-                                    }
-                                    buf.len()
-                                })
-                                .is_err()
-                            {
-                                defmt::warn!("test-fw: dma silence flush failed");
-                                break;
-                            }
-                        }
+                        audio_dma.stop();
                     }
                 }
                 #[cfg(feature = "test-fw-audio-playback")]
@@ -404,6 +405,9 @@ fn map_audio_ui_state(
                     front_panel_scene::AudioEventUi::BatteryProtection
                 }
                 test_audio::AudioCue::VolumePreview => return None,
+                test_audio::AudioCue::InteractionTouch | test_audio::AudioCue::UsbCInsert => {
+                    return None
+                }
             })
         }),
         selected_idx: harness.audio_selected_index() as u8,
@@ -438,6 +442,8 @@ fn audio_event_name(event: Option<test_audio::AudioCue>) -> &'static str {
         Some(test_audio::AudioCue::ModuleFault) => "module_fault",
         Some(test_audio::AudioCue::BatteryProtection) => "battery_protection",
         Some(test_audio::AudioCue::VolumePreview) => "volume_preview",
+        Some(test_audio::AudioCue::InteractionTouch) => "interaction_touch",
+        Some(test_audio::AudioCue::UsbCInsert) => "usb_c_insert",
         None => "none",
     }
 }

@@ -17,7 +17,7 @@
   - 统一输出 `severity` 与 `sound_state`，并映射到既有 `AudioCue`。
 - `firmware/src/main.rs`、`firmware/src/audio.rs`
   - 每轮从现有运行期信号更新实例集合，再按有效声音状态启停单个 cue。
-  - CDC、LAN 与前面板消音均立即停止目标 cue，清空已写入的 I2S/DMA 环形缓冲并发布同一份权威快照；请求携带当前 `instance_id`，不会误消音复发实例。
+  - CDC、LAN 与前面板消音均立即停止目标 cue，丢弃在途的 I2S/DMA 音频块并发布同一份权威快照；请求携带当前 `instance_id`，不会误消音复发实例。
   - malformed Alerts mute 路径在解析阶段返回结构化 `400`，不会因缺失或嵌套 `alert_id` 触发路径切片异常。
   - 市电缺失告警活动期间，VIN 遥测 unknown 保持当前实例与消音状态；只有明确恢复市电才解除。
   - 告警实例更新独立于 I2S/DMA 可用性；音频初始化失败时仍继续发布和显示活动告警。
