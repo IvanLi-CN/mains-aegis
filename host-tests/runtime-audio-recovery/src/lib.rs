@@ -30,6 +30,15 @@ mod tests {
     }
 
     #[test]
+    fn lateness_at_the_limit_counts_as_a_stall() {
+        let mut monitor = AudioUnderrunMonitor::new();
+        assert_eq!(
+            monitor.observe(AUDIO_UNDERRUN_LIMIT),
+            AudioUnderrunAction::Stalled { consecutive: 1 }
+        );
+    }
+
+    #[test]
     fn late_chunks_escalate_to_the_cap() {
         let mut monitor = AudioUnderrunMonitor::new();
         let late = AUDIO_UNDERRUN_LIMIT;
@@ -43,7 +52,7 @@ mod tests {
         );
         assert_eq!(
             monitor.observe(late),
-            AudioUnderrunAction::GiveUp {
+            AudioUnderrunAction::DropCue {
                 consecutive: AUDIO_UNDERRUN_MAX_CONSECUTIVE
             }
         );

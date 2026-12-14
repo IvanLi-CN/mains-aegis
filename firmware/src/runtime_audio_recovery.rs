@@ -11,6 +11,9 @@
 //! The transfer reports done at `TX_IDLE`, after the last frame left the
 //! transmitter, so every chunk boundary already costs the time the caller needs
 //! to refill and restart: the limit below is a stall budget, not a jitter margin.
+//! Going past it is not a reason to tear the player down, because the next chunk
+//! starts on its own. A chunk that keeps getting cut does mean the cue is
+//! unusable, so the cap drops the cue rather than the line.
 
 // The module is included verbatim by `host-tests/runtime-audio-recovery`,
 // which has no esp-hal target to link against.
@@ -24,10 +27,15 @@ use std::time::Duration;
 /// The transfer reports completion at `TX_IDLE`, after the chunk played out and
 /// the line already went silent, so a healthy refill reports the main loop's
 /// iteration time rather than zero. Anything past this limit means the loop
-/// stalled while the line was idle.
+/// stalled while the line was idle. Opening a panel overlay can hold the loop
+/// close to a second while the redraw completes, so one late chunk is ordinary
+/// rather than a fault.
 pub(crate) const AUDIO_UNDERRUN_LIMIT: Duration = Duration::from_millis(120);
 
-/// Consecutive stalled chunks that stop the player: the third one disables it.
+/// Consecutive stalled chunks that drop the cue: the third one does.
+///
+/// The player restarts at the next chunk on its own, so this never disables the
+/// line; it stops re-cutting a cue the main loop keeps making late.
 pub(crate) const AUDIO_UNDERRUN_MAX_CONSECUTIVE: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,8 +44,8 @@ pub(crate) enum AudioUnderrunAction {
     Healthy { recovered_from: u8 },
     /// A stall was recorded while the burst is still below the cap.
     Stalled { consecutive: u8 },
-    /// The burst reached the cap: stop the player instead of glitching forever.
-    GiveUp { consecutive: u8 },
+    /// The burst reached the cap: drop the cue that keeps getting cut.
+    DropCue { consecutive: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,7 +68,7 @@ impl AudioUnderrunMonitor {
 
         self.consecutive = self.consecutive.saturating_add(1);
         if self.consecutive >= AUDIO_UNDERRUN_MAX_CONSECUTIVE {
-            AudioUnderrunAction::GiveUp {
+            AudioUnderrunAction::DropCue {
                 consecutive: self.consecutive,
             }
         } else {

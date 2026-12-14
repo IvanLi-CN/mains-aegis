@@ -209,12 +209,18 @@ fn main() -> ! {
             let now = Instant::now();
             match audio_dma.poll(now) {
                 Ok(slot) if slot.free >= 4 => {
-                    // Sampled before `fill` promotes the next cue.
-                    let carried_sound = audio_manager.status().playing;
-                    match audio_dma.push_with(|buf| audio_manager.fill(buf)) {
+                    // `fill` drains the cue, so a cue still running after it
+                    // means this chunk ends mid-cue.
+                    let mut ends_mid_cue = false;
+                    let staged = audio_dma.push_with(|buf| {
+                        let filled = audio_manager.fill(buf);
+                        ends_mid_cue = audio_manager.status().playing;
+                        filled
+                    });
+                    match staged {
                         Ok(0) => defmt::warn!("test-fw: dma push wrote nothing"),
                         Ok(_) => {
-                            if let Err(err) = audio_dma.start(now, carried_sound) {
+                            if let Err(err) = audio_dma.start(now, ends_mid_cue) {
                                 defmt::warn!("test-fw: dma restart failed err={=?}", err);
                             }
                         }

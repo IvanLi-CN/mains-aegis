@@ -9,9 +9,10 @@
 //! the caller needs to refill and restart it.
 //!
 //! That idle gap is what [`AudioDma::poll`] reports as lateness. It is imposed
-//! by the HAL rather than by this module, and it only matters while a chunk is
-//! carrying sound: alert cues are discrete, so the player stays stopped between
-//! them.
+//! by the HAL rather than by this module, and it is only audible when a chunk
+//! ends in the middle of a cue. The caller measures that after filling the
+//! chunk and hands it to [`AudioDma::start`], so a chunk whose cue ran out
+//! early only has a silent tail and a late refill after it cuts nothing.
 
 use esp_hal::dma::{DmaError, DmaTxBuf};
 use esp_hal::i2s::master::{Error as I2sError, I2sTx, I2sTxDmaTransfer};
@@ -39,10 +40,14 @@ pub struct ReapedChunk {
     /// How late the refill followed the chunk's playout deadline.
     ///
     /// The line already went idle when the chunk ended, so this is the stall
-    /// the owner would hear if the chunk carried sound.
+    /// the owner would hear if the chunk ended in the middle of a cue.
     pub late: Duration,
-    /// Whether the finished chunk carried sound.
-    pub carried_sound: bool,
+    /// Whether the finished chunk ends in the middle of a cue.
+    ///
+    /// Taken after the fill that staged the chunk: once `fill` drains a cue the
+    /// rest of the chunk is silence, so a late refill that follows it cuts
+    /// nothing.
+    pub ends_mid_cue: bool,
 }
 
 /// One poll of the chunked player.
@@ -61,8 +66,8 @@ pub struct AudioDma {
     transfer: Option<I2sTxDmaTransfer<'static, Blocking, DmaTxBuf>>,
     /// When the in-flight chunk is expected to finish playing.
     playout_deadline: Option<Instant>,
-    /// Whether the in-flight chunk carries sound.
-    chunk_carried_sound: bool,
+    /// Whether the in-flight chunk ends in the middle of a cue.
+    chunk_ends_mid_cue: bool,
 }
 
 impl AudioDma {
@@ -72,7 +77,7 @@ impl AudioDma {
             buf: Some(buf),
             transfer: None,
             playout_deadline: None,
-            chunk_carried_sound: false,
+            chunk_ends_mid_cue: false,
         }
     }
 
@@ -89,7 +94,7 @@ impl AudioDma {
             return Ok(None);
         };
         let deadline = self.playout_deadline.take();
-        let carried_sound = self.chunk_carried_sound;
+        let ends_mid_cue = self.chunk_ends_mid_cue;
         let (result, tx, buf) = transfer.wait();
         self.tx = Some(tx);
         self.buf = Some(buf);
@@ -102,7 +107,7 @@ impl AudioDma {
                     Duration::ZERO
                 }
             }),
-            carried_sound,
+            ends_mid_cue,
         }))
     }
 
@@ -139,22 +144,28 @@ impl AudioDma {
 
     /// Start the filled buffer.
     ///
-    /// `carried_sound` describes the buffer the caller just filled, so the
-    /// underrun accounting can tell an idle gap from a stall that chopped off
+    /// `ends_mid_cue` describes the buffer the caller just filled, so the
+    /// underrun accounting can tell a silent tail from a stall that chopped off
     /// audio.
-    pub fn start(&mut self, now: Instant, carried_sound: bool) -> Result<(), I2sError> {
+    pub fn start(&mut self, now: Instant, ends_mid_cue: bool) -> Result<(), I2sError> {
         if self.transfer.is_some() {
             return Ok(());
         }
-        let (Some(tx), Some(buf)) = (self.tx.take(), self.buf.take()) else {
-            return Ok(());
+        let Some(tx) = self.tx.take() else {
+            // `push_with` reported the loss already; surface it rather than
+            // reporting a start that did not happen.
+            return Err(I2sError::Unknown);
+        };
+        let Some(buf) = self.buf.take() else {
+            self.tx = Some(tx);
+            return Err(I2sError::Unknown);
         };
         let playout = playout(buf.len());
         match tx.write(buf) {
             Ok(transfer) => {
                 self.transfer = Some(transfer);
                 self.playout_deadline = Some(now + playout);
-                self.chunk_carried_sound = carried_sound;
+                self.chunk_ends_mid_cue = ends_mid_cue;
                 Ok(())
             }
             Err((err, tx, buf)) => {
@@ -167,7 +178,7 @@ impl AudioDma {
 
     pub fn stop(&mut self) {
         self.playout_deadline = None;
-        self.chunk_carried_sound = false;
+        self.chunk_ends_mid_cue = false;
         if let Some(transfer) = self.transfer.take() {
             let (tx, buf) = transfer.stop();
             self.tx = Some(tx);

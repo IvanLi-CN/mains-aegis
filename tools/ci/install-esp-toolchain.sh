@@ -18,11 +18,12 @@ fetch=(python3 tools/ci/download-release-asset.py)
 tar -xJf "$task_root/rust.tar.xz" -C "$task_root/unpack"
 tar -xJf "$task_root/rust-src.tar.xz" -C "$task_root/unpack"
 # The tarballs keep a version-flavoured top-level directory, so resolve them by
-# pattern instead of pinning a name that changes between releases.
+# pattern instead of pinning a name that changes between releases. `-quit` keeps
+# find from dying of SIGPIPE on a `head -1`, which `pipefail` would report.
 rust_unpack="$(find "$task_root/unpack" -maxdepth 1 -type d \
-  -name 'rust-*-x86_64-unknown-linux-gnu' | head -1)"
+  -name 'rust-*-x86_64-unknown-linux-gnu' -print -quit)"
 src_unpack="$(find "$task_root/unpack" -maxdepth 1 -type d \
-  -name 'rust-src*' | head -1)"
+  -name 'rust-src*' -print -quit)"
 test -n "$rust_unpack" && test -n "$src_unpack"
 bash "$rust_unpack/install.sh" \
   --destdir="$toolchain_root" --prefix='' \
