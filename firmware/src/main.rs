@@ -91,7 +91,7 @@ use mains_aegis_firmware::{
         WEB_SERIAL_RESPONSE_BODY_CAP, WEB_SERIAL_RESPONSE_FRAME_CAP,
     },
 };
-use runtime_audio_recovery::{RuntimeAudioRecoveryDecision, RuntimeAudioRecoveryState};
+use runtime_audio_recovery::{AudioUnderrunAction, AudioUnderrunMonitor, AUDIO_UNDERRUN_LIMIT};
 
 // Bring-up default profile.
 const DEFAULT_ENABLED_OUTPUTS: output::EnabledOutputs = output::EnabledOutputs::Both;
@@ -357,6 +357,15 @@ const AUDIO_BOOT_WATERMARK_BYTES: usize = 8 * 4092;
 // Opening modal overlays can stall the main loop close to a second while the
 // panel redraw completes, so runtime audio needs a larger steady-state buffer.
 const AUDIO_RUNTIME_WATERMARK_BYTES: usize = 10 * 4092;
+
+// `TdmConfig` runs 8 kHz stereo with 16-bit slots and `AudioManager::fill`
+// writes each mono sample to both channels: four bytes per frame.
+const AUDIO_PLAYBACK_BYTES_PER_SECOND: u32 = PLAYBACK_SAMPLE_RATE_HZ * 4;
+
+/// How long one chunk keeps the I2S line busy.
+fn audio_playout(bytes: usize) -> Duration {
+    Duration::from_micros((bytes as u64 * 1_000_000) / u64::from(AUDIO_PLAYBACK_BYTES_PER_SECOND))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuntimeAudioReprimeResult {
@@ -1194,7 +1203,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         defmt::warn!("audio: runtime disabled before boot cue");
         esp_println::println!("audio: runtime disabled before boot cue");
     }
-    let mut audio_recovery = RuntimeAudioRecoveryState::new();
+    let mut audio_underrun = AudioUnderrunMonitor::new();
     #[cfg(not(feature = "panel-async"))]
     let mut usb_pd = UsbPdSinkManager::new(RefCellDevice::new(&i2c2_bus));
     #[cfg(feature = "panel-async")]
@@ -1211,7 +1220,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             audio_disabled_reason = Some($reason);
             audio_transfer = None;
             audio_manager.stop();
-            audio_recovery.clear();
+            audio_underrun.clear();
         }};
     }
 
@@ -1220,8 +1229,8 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
             let mut outcome = RuntimeAudioReprimeResult::Fatal;
             if let Some(dma) = audio_transfer.as_mut() {
                 dma.stop();
-                match dma.available() {
-                    Ok(available) if available >= 4 => {
+                match dma.poll(Instant::now()) {
+                    Ok(slot) if slot.free >= 4 => {
                         let filled = dma.push_with(|buf| {
                             let len = buf.len() & !0x3;
                             let primed = audio_manager.fill(&mut buf[..len]);
@@ -1234,7 +1243,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                             Ok(0) => {
                                 defmt::warn!($push_failed_msg);
                             }
-                            Ok(written) => match dma.start() {
+                            Ok(written) => match dma.start(Instant::now()) {
                                 Ok(()) => {
                                     outcome = RuntimeAudioReprimeResult::Ready {
                                         refill_budget: written as u32,
@@ -1256,22 +1265,6 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 }
             }
             outcome
-        }};
-    }
-
-    macro_rules! log_runtime_audio_recovered {
-        ($refill_budget:expr) => {{
-            if let Some(snapshot) = audio_recovery.note_transport_healthy() {
-                let status = audio_manager.status();
-                defmt::info!(
-                    "audio: dma underrun recovered current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8} recovery_attempts={=u8}",
-                    status.current,
-                    status.queued,
-                    ($refill_budget) as u32,
-                    snapshot.consecutive_late,
-                    snapshot.recovery_attempts
-                );
-            }
         }};
     }
 
@@ -1307,7 +1300,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         "audio: alert mute dma flush restart failed err={=?}; disabling runtime audio"
                     ) {
                         RuntimeAudioReprimeResult::Ready { .. } => {
-                            audio_recovery.clear();
+                            audio_underrun.clear();
                         }
                         RuntimeAudioReprimeResult::Late => {}
                         RuntimeAudioReprimeResult::Fatal => {
@@ -1324,7 +1317,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         "audio: dma transition flush restart failed err={=?}; disabling runtime audio"
                     ) {
                         RuntimeAudioReprimeResult::Ready { .. } => {
-                            audio_recovery.clear();
+                            audio_underrun.clear();
                         }
                         RuntimeAudioReprimeResult::Late => {}
                         RuntimeAudioReprimeResult::Fatal => {
@@ -1335,11 +1328,14 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 }
 
                 let mut disable_audio = false;
-                let mut underrun_disable_logged = false;
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
-                    match audio_transfer.available() {
-                        Ok(available) if available >= 4 => {
-                            let budget = audio_refill_budget(available, AUDIO_RUNTIME_WATERMARK_BYTES);
+                    match audio_transfer.poll(now) {
+                        Ok(slot) if slot.free >= 4 => {
+                            // Capture before `fill` drains the cue: a reap is only
+                            // an underrun if the chunk that just ended carried sound.
+                            let was_playing = audio_manager.status().playing;
+                            let budget =
+                                audio_refill_budget(slot.free, AUDIO_RUNTIME_WATERMARK_BYTES);
                             if audio_transfer
                                 .push_with(|buf| {
                                     let len = buf.len() & !0x3;
@@ -1350,67 +1346,63 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 defmt::warn!("audio: dma push failed; disabling runtime audio");
                                 audio_disabled_reason = Some("runtime_dma_push_failed");
                                 disable_audio = true;
-                            } else if let Err(err) = audio_transfer.start() {
+                            } else if let Err(err) = audio_transfer.start(now) {
                                 defmt::warn!(
                                     "audio: dma restart failed err={=?}; disabling runtime audio",
                                     err
                                 );
                                 audio_disabled_reason = Some("runtime_dma_restart_failed");
                                 disable_audio = true;
-                            } else {
-                                log_runtime_audio_recovered!(budget);
+                            } else if let Some(late) = slot.late {
+                                if !was_playing {
+                                    // Silence: an idle gap is not an underrun and
+                                    // must not count towards the disable cap.
+                                    audio_underrun.clear();
+                                } else {
+                                    let status = audio_manager.status();
+                                    match audio_underrun.observe(late) {
+                                    AudioUnderrunAction::Healthy { recovered_from } => {
+                                        if recovered_from > 0 {
+                                            defmt::info!(
+                                                "audio: dma underrun recovered late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
+                                                late.as_millis() as u32,
+                                                status.current,
+                                                status.queued,
+                                                budget as u32,
+                                                recovered_from
+                                            );
+                                        }
+                                    }
+                                    AudioUnderrunAction::Stalled { consecutive } => {
+                                        defmt::warn!(
+                                            "audio: dma underrun late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
+                                            late.as_millis() as u32,
+                                            status.current,
+                                            status.queued,
+                                            budget as u32,
+                                            consecutive
+                                        );
+                                    }
+                                    AudioUnderrunAction::GiveUp { consecutive } => {
+                                        defmt::warn!(
+                                            "audio: dma underrun disabled late_ms={=u32} current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8}",
+                                            late.as_millis() as u32,
+                                            status.current,
+                                            status.queued,
+                                            budget as u32,
+                                            consecutive
+                                        );
+                                        audio_disabled_reason = Some("runtime_dma_late");
+                                        disable_audio = true;
+                                    }
+                                }
+                                }
                             }
                         }
                         Ok(_) => {}
-                        Err(DmaError::Overflow) => {
-                            let status = audio_manager.status();
-                            match audio_recovery.note_late(now) {
-                                RuntimeAudioRecoveryDecision::AttemptRecover {
-                                    first_in_burst,
-                                    snapshot,
-                                } => {
-                                    if first_in_burst {
-                                        defmt::warn!(
-                                            "audio: dma underrun detected current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8} recovery_attempts={=u8}",
-                                            status.current,
-                                            status.queued,
-                                            0u32,
-                                            snapshot.consecutive_late,
-                                            snapshot.recovery_attempts
-                                        );
-                                    }
-                                    match reprime_runtime_audio_dma!(
-                                        "audio: dma recovery push failed; disabling runtime audio",
-                                        "audio: dma recovery available failed err={=?}; disabling runtime audio",
-                                        "audio: dma recovery restart failed err={=?}; disabling runtime audio"
-                                    ) {
-                                        RuntimeAudioReprimeResult::Ready { .. } => {}
-                                        RuntimeAudioReprimeResult::Late => {}
-                                        RuntimeAudioReprimeResult::Fatal => {
-                                            audio_disabled_reason =
-                                                Some("runtime_dma_reprime_failed");
-                                            disable_audio = true;
-                                        }
-                                    }
-                                }
-                                RuntimeAudioRecoveryDecision::Disable { snapshot } => {
-                                    defmt::warn!(
-                                        "audio: dma underrun disabled current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8} recovery_attempts={=u8}",
-                                        status.current,
-                                        status.queued,
-                                        0u32,
-                                        snapshot.consecutive_late,
-                                        snapshot.recovery_attempts
-                                    );
-                                    audio_disabled_reason = Some("runtime_dma_late");
-                                    disable_audio = true;
-                                    underrun_disable_logged = true;
-                                }
-                            }
-                        }
                         Err(err) => {
                             defmt::warn!(
-                                "audio: dma available failed err={=?}; disabling runtime audio",
+                                "audio: dma poll failed err={=?}; disabling runtime audio",
                                 err
                             );
                             audio_disabled_reason = Some("runtime_dma_available_failed");
@@ -1422,19 +1414,6 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                     disable_audio = true;
                 }
                 if disable_audio {
-                    if !underrun_disable_logged {
-                        if let Some(snapshot) = audio_recovery.snapshot_if_active() {
-                            let status = audio_manager.status();
-                            defmt::warn!(
-                                "audio: dma underrun disabled current={=?} queued={=u8} refill_budget={=u32} consecutive_late={=u8} recovery_attempts={=u8}",
-                                status.current,
-                                status.queued,
-                                0u32,
-                                snapshot.consecutive_late,
-                                snapshot.recovery_attempts
-                            );
-                        }
-                    }
                     disable_runtime_audio!(
                         audio_disabled_reason.unwrap_or("runtime_dma_disabled")
                     );
@@ -1454,7 +1433,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                     $restart_failed_msg
                 ) {
                     RuntimeAudioReprimeResult::Ready { .. } => {
-                        audio_recovery.clear();
+                        audio_underrun.clear();
                     }
                     RuntimeAudioReprimeResult::Late => {}
                     RuntimeAudioReprimeResult::Fatal => {
@@ -1469,19 +1448,20 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
         defmt::info!("audio: trigger boot cue");
         esp_println::println!("audio: trigger boot cue");
         audio_manager.trigger(AudioCue::BootStartup);
+        let now = Instant::now();
         let mut disable_audio = false;
         if let Some(audio_transfer) = audio_transfer.as_mut() {
-            match audio_transfer.available() {
-                Ok(available) if available >= 4 => {
-                    let budget = audio_refill_budget(available, AUDIO_BOOT_WATERMARK_BYTES);
+            match audio_transfer.poll(now) {
+                Ok(slot) if slot.free >= 4 => {
+                    let budget = audio_refill_budget(slot.free, AUDIO_BOOT_WATERMARK_BYTES);
                     defmt::info!(
                         "audio: boot prefill available={} budget={}",
-                        available,
+                        slot.free,
                         budget
                     );
                     esp_println::println!(
                         "audio: boot prefill available={} budget={}",
-                        available,
+                        slot.free,
                         budget
                     );
                     if audio_transfer
@@ -1496,7 +1476,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         );
                         audio_disabled_reason = Some("boot_prefill_push_failed");
                         disable_audio = true;
-                    } else if let Err(err) = audio_transfer.start() {
+                    } else if let Err(err) = audio_transfer.start(now) {
                         defmt::warn!(
                             "audio: dma restart failed during boot prefill err={=?}; disabling runtime audio",
                             err
@@ -1505,29 +1485,13 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                         disable_audio = true;
                     }
                 }
-                Ok(available) => {
-                    defmt::info!("audio: boot prefill skipped available={}", available);
-                    esp_println::println!("audio: boot prefill skipped available={}", available);
-                }
-                Err(DmaError::Overflow) => {
-                    match reprime_runtime_audio_dma!(
-                        "audio: boot prefill recovery push failed; disabling runtime audio",
-                        "audio: boot prefill recovery available failed err={=?}; disabling runtime audio",
-                        "audio: boot prefill recovery restart failed err={=?}; disabling runtime audio"
-                    ) {
-                        RuntimeAudioReprimeResult::Ready { .. } => {
-                            audio_recovery.clear();
-                        }
-                        RuntimeAudioReprimeResult::Late => {}
-                        RuntimeAudioReprimeResult::Fatal => {
-                            audio_disabled_reason = Some("boot_prefill_reprime_failed");
-                            disable_audio = true;
-                        }
-                    }
+                Ok(slot) => {
+                    defmt::info!("audio: boot prefill skipped available={}", slot.free);
+                    esp_println::println!("audio: boot prefill skipped available={}", slot.free);
                 }
                 Err(err) => {
                     defmt::warn!(
-                        "audio: dma available failed during boot prefill err={=?}; disabling runtime audio",
+                        "audio: dma poll failed during boot prefill err={=?}; disabling runtime audio",
                         err
                     );
                     audio_disabled_reason = Some("boot_prefill_available_failed");
@@ -1582,9 +1546,10 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                 let now = Instant::now();
                 audio_manager.tick(now);
                 let mut disable_audio = false;
+                let was_playing = audio_manager.status().playing;
                 if let Some(audio_transfer) = audio_transfer.as_mut() {
-                    match audio_transfer.available() {
-                        Ok(available) if available >= 4 => {
+                    match audio_transfer.poll(now) {
+                        Ok(slot) if slot.free >= 4 => {
                             // The chunked player submits the whole buffer, so the fill has
                             // to cover it: a partial fill would transmit the stale tail.
                             // `fill` zero-pads once the queued cue is exhausted.
@@ -1600,27 +1565,30 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 );
                                 audio_disabled_reason = Some("self_test_push_failed");
                                 disable_audio = true;
-                            } else if let Err(err) = audio_transfer.start() {
+                            } else if let Err(err) = audio_transfer.start(now) {
                                 defmt::warn!(
                                     "audio: dma restart failed during self-test err={=?}; disabling runtime audio",
                                     err
                                 );
                                 audio_disabled_reason = Some("self_test_restart_failed");
                                 disable_audio = true;
+                            } else if let Some(late) = slot.late {
+                                if was_playing
+                                    && !self_test_audio_late_logged
+                                    && late >= AUDIO_UNDERRUN_LIMIT
+                                {
+                                    defmt::warn!(
+                                        "audio: dma late during self-test late_ms={=u32}",
+                                        late.as_millis() as u32
+                                    );
+                                    self_test_audio_late_logged = true;
+                                }
                             }
                         }
                         Ok(_) => {}
-                        Err(DmaError::Overflow) => {
-                            if !self_test_audio_late_logged {
-                                defmt::warn!(
-                                    "audio: dma late during self-test; deferring runtime recovery"
-                                );
-                                self_test_audio_late_logged = true;
-                            }
-                        }
                         Err(err) => {
                             defmt::warn!(
-                                "audio: dma available failed during self-test err={=?}; disabling runtime audio",
+                                "audio: dma poll failed during self-test err={=?}; disabling runtime audio",
                                 err
                             );
                             audio_disabled_reason = Some("self_test_available_failed");
@@ -2423,7 +2391,7 @@ async fn firmware_main(main_entry: MainEntry) -> ! {
                                 "audio: volume preview restart failed err={=?}; disabling runtime audio"
                             ) {
                                 RuntimeAudioReprimeResult::Ready { .. } => {
-                                    audio_recovery.clear();
+                                    audio_underrun.clear();
                                 }
                                 RuntimeAudioReprimeResult::Late => {}
                                 RuntimeAudioReprimeResult::Fatal => {
@@ -3651,6 +3619,17 @@ struct AudioDma {
     tx: Option<I2sTx<'static, Blocking>>,
     buf: Option<DmaTxBuf>,
     transfer: Option<I2sTxDmaTransfer<'static, Blocking, DmaTxBuf>>,
+    /// When the in-flight chunk is expected to finish playing.
+    playout_deadline: Option<Instant>,
+}
+
+/// One poll of the chunked player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AudioDmaSlot {
+    /// Bytes that can be filled now; zero while a chunk is still playing.
+    free: usize,
+    /// How late the finished chunk was reaped, when one finished in this poll.
+    late: Option<Duration>,
 }
 
 impl AudioDma {
@@ -3659,36 +3638,50 @@ impl AudioDma {
             tx: Some(tx),
             buf: Some(buf),
             transfer: None,
+            playout_deadline: None,
         }
     }
 
-    fn reclaim(&mut self) -> Result<(), DmaError> {
+    /// Reap a finished chunk and report how late the refill is.
+    fn reclaim(&mut self, now: Instant) -> Result<Option<Duration>, DmaError> {
         if !self
             .transfer
             .as_ref()
             .is_some_and(|transfer| transfer.is_done())
         {
-            return Ok(());
+            return Ok(None);
         }
         let Some(transfer) = self.transfer.take() else {
-            return Ok(());
+            return Ok(None);
         };
+        let deadline = self.playout_deadline.take();
         let (result, tx, buf) = transfer.wait();
         self.tx = Some(tx);
         self.buf = Some(buf);
-        result
+        result?;
+        Ok(deadline.map(|deadline| {
+            if now > deadline {
+                now - deadline
+            } else {
+                Duration::ZERO
+            }
+        }))
     }
 
-    fn available(&mut self) -> Result<usize, DmaError> {
-        self.reclaim()?;
-        if self.transfer.is_some() {
-            return Ok(0);
-        }
-        Ok(self.buf.as_ref().map_or(0, |buf| buf.len()))
+    /// Reap a finished chunk, then report writable capacity and lateness.
+    fn poll(&mut self, now: Instant) -> Result<AudioDmaSlot, DmaError> {
+        let late = self.reclaim(now)?;
+        let free = if self.transfer.is_some() {
+            0
+        } else {
+            self.buf.as_ref().map_or(0, |buf| buf.len())
+        };
+        Ok(AudioDmaSlot { free, late })
     }
 
     fn push_with(&mut self, f: impl FnOnce(&mut [u8]) -> usize) -> Result<usize, DmaError> {
-        self.reclaim()?;
+        // `poll` already reaped the finished chunk this tick, so only a chunk
+        // still playing keeps the buffer unavailable.
         if self.transfer.is_some() {
             return Ok(0);
         }
@@ -3706,17 +3699,18 @@ impl AudioDma {
         }
     }
 
-    fn start(&mut self) -> Result<(), I2sError> {
-        self.reclaim().map_err(I2sError::from)?;
+    fn start(&mut self, now: Instant) -> Result<(), I2sError> {
         if self.transfer.is_some() {
             return Ok(());
         }
         let (Some(tx), Some(buf)) = (self.tx.take(), self.buf.take()) else {
             return Ok(());
         };
+        let playout = audio_playout(buf.len());
         match tx.write(buf) {
             Ok(transfer) => {
                 self.transfer = Some(transfer);
+                self.playout_deadline = Some(now + playout);
                 Ok(())
             }
             Err((err, tx, buf)) => {
@@ -3728,6 +3722,7 @@ impl AudioDma {
     }
 
     fn stop(&mut self) {
+        self.playout_deadline = None;
         if let Some(transfer) = self.transfer.take() {
             let (tx, buf) = transfer.stop();
             self.tx = Some(tx);
