@@ -265,9 +265,9 @@ dependencies = [
 
 [[package]]
 name = "cst816d"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7df7e59f62d5bebabb2ee7219481866ec15317b4d2de0ec2cbdfb969e71afdd"
+checksum = "e550967104d00530b4ff11b3bb7b315a111843fcbfff184d3bc19e396672d732"
 dependencies = [
  "defmt 1.2.0",
  "embedded-hal 1.0.0",
