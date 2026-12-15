@@ -59,8 +59,9 @@
 - 分享状态拆成两个正交维度：`demo=<scene-id>` 只决定界面（10 个路由/页面场景，覆盖 Fleet、Connect 与全部设备分区），`d_preset=<preset-id>` 决定 mock 层初始数据（11 个 seed 预设）；切换预设只改 URL 参数并由 registry 重载记录，不改变当前路由。场景默认预设让每个界面开箱即有合适数据。
 - Demo runtime 在 React 渲染前启动：`main.tsx` 解析分享状态、归一化 URL，安装失败时只渲染安全错误面，不回退真实设备 API；mock 拦截以 runtime 是否就绪为准。
 - 场景改为 registry 驱动（`web/src/demo/registry.ts`）：`demo=<scene-id>` 选场景，`d_persona` / `d_net` / `d_stale` 承载可分享状态；移除 `demo/query.ts`、进程内会话标志与 `demo_seed`，上一轮「场景写回 URL」的方案被这套 share state 取代。
-- 修复入口丢失：裸 `/demo/` 之前既不启动 runtime 也不渲染 Inspector。现在 demo build 的任何路径都是 Demo surface，`demo=true` 归一化为 `demo=fleet-default`。
+- 修复入口丢失：裸 `/demo/` 之前既不启动 runtime 也不渲染 Inspector。现在 demo build 的任何路径都是 Demo surface，`demo=true` 归一化为 `demo=fleet`。
 - Demo Inspector 落到契约形态：可拖拽的 pill bubble 入口（位置 local-only、clamp 在视口内、拖动不误触展开）+ 停靠/浮层面板，覆盖 scene / viewer / network / stale telemetry / simulated actions / share link。
+- 评审修复：站内导航按目标路由重写 `demo` 场景（不再把上一页场景带到 `/devices/<id>/power`）；Back/Forward 重新读取分享 URL 时按场景/预设变化清空模拟动作记录，并把归一化结果写回地址栏；bootstrap 同样移除 `stored_target_preset`；地址栏默认值补回无 `window` 守卫；底部抽屉与窄视口尺寸交还 CSS；Storybook 加载 `demo.css`；`demo-preview.mjs` 支持 `DEMO_BASE` 前缀并拒绝畸形转义路径。
 
 ## References
 

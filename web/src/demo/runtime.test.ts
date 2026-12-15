@@ -15,6 +15,7 @@ import {
   startDemoRuntime,
   stopDemoRuntime,
   switchDemoScene,
+  syncDemoRuntimeFromUrl,
 } from "../demo/runtime";
 
 type FakeWindow = {
@@ -162,5 +163,38 @@ describe("demo runtime", () => {
       mode: "floating",
       edge: "left",
     });
+  });
+
+  test("startup drops a stored-target preset the runtime does not honor", () => {
+    const replaced = installWindow(
+      "https://mains-aegis.example/?demo=fleet&stored_target_preset=lan-companion-confirmed",
+    );
+    startDemoRuntime(window.location.search);
+    expect(demoShareState()?.presetId).toBe("default");
+    expect(replaced.at(-1)).toBe("/?demo=fleet");
+  });
+
+  test("back/forward re-reads the share URL and drops the previous action log", () => {
+    const replaced = installWindow("https://mains-aegis.example/?demo=fleet");
+    startDemoRuntime(window.location.search);
+    recordDemoMutation("Saved WiFi profile");
+    syncDemoRuntimeFromUrl("?demo=device-power");
+    expect(demoShareState()?.sceneId).toBe("device-power");
+    expect(demoMutations()).toEqual([]);
+    // The normalized scene is written back, so a reload repeats it.
+    expect(replaced.at(-1)).toBe("/?demo=device-power");
+    // Re-reading the same scene keeps the log.
+    recordDemoMutation("Changed log level to info");
+    syncDemoRuntimeFromUrl("?demo=device-power");
+    expect(demoMutations().map((mutation) => mutation.summary)).toEqual([
+      "Changed log level to info",
+    ]);
+  });
+
+  test("defaults to an empty search when no window exists", () => {
+    delete globalWithWindow.window;
+    expect(startDemoRuntime().status).toBe("ready");
+    expect(demoShareState()?.sceneId).toBe("fleet");
+    expect(() => syncDemoRuntimeFromUrl()).not.toThrow();
   });
 });

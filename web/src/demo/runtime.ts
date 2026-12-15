@@ -56,19 +56,23 @@ function isDemoBuild(): boolean {
   return Boolean(import.meta.env.VITE_DEMO_BUILD);
 }
 
+// Every address-bar default reads through this, so a harness without a window
+// (SSR, static render) gets an empty search instead of a ReferenceError.
+function currentSearch(): string {
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
 // Demo is a build mode, never a URL path: the demo bundle is the surface for
 // every route it serves. The live console can opt in with `demo=` for local
 // review, and the runtime normalizes that to a scene on start.
-export function isDemoSurface(
-  search: string = typeof window === "undefined" ? "" : window.location.search,
-): boolean {
+export function isDemoSurface(search: string = currentSearch()): boolean {
   if (isDemoBuild()) return true;
   return new URLSearchParams(search).has(DEMO_QUERY_PARAM);
 }
 
 // Demo bootstrap must complete before React renders: any failure stops the
 // app with a safe error surface rather than falling back to real APIs.
-export function startDemoRuntime(search: string = window.location.search): DemoRuntimeState {
+export function startDemoRuntime(search: string = currentSearch()): DemoRuntimeState {
   const shareState = readDemoShareState(search);
   demoGlobal.status = "starting";
   demoGlobal.shareState = shareState;
@@ -76,7 +80,9 @@ export function startDemoRuntime(search: string = window.location.search): DemoR
   try {
     (globalThis as unknown as Record<string, unknown>)[DEMO_ACTIVE_MARKER] = true;
     demoGlobal.status = "ready";
-    syncDemoUrl(shareState);
+    // A legacy stored-target preset would win over the chosen scene on reload,
+    // which is the same rule scene and preset switches already follow.
+    syncDemoUrl(shareState, true);
     emit();
     return { status: "ready", shareState };
   } catch (error) {
@@ -102,9 +108,17 @@ export function demoRuntimeActive(): boolean {
 
 // Back/Forward replays a share URL without a reload, so the runtime re-reads
 // it and lets subscribers reload the scene data that URL describes.
-export function syncDemoRuntimeFromUrl(search: string = window.location.search): void {
+export function syncDemoRuntimeFromUrl(search: string = currentSearch()): void {
   if (demoGlobal.status !== "ready") return;
-  demoGlobal.shareState = readDemoShareState(search);
+  const next = readDemoShareState(search);
+  const previous = demoGlobal.shareState;
+  demoGlobal.shareState = next;
+  // Simulated writes belong to the dataset that produced them.
+  if (!previous || previous.sceneId !== next.sceneId || previous.presetId !== next.presetId)
+    demoGlobal.mutations = [];
+  // Unknown scenes and presets are normalized in memory above, so the address
+  // bar has to follow or a reload repeats the invalid state.
+  syncDemoUrl(next, true);
   emit();
 }
 

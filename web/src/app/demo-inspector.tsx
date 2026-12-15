@@ -280,11 +280,13 @@ export function DemoInspector({
   const layoutRef = useRef(layout);
   const dragOrigin = useRef<{ x: number; y: number; layout: DemoPanelLayout } | null>(null);
 
-  const commit = (next: DemoPanelLayout) => {
+  // Dragging rewrites the view on every pointer move; only the final position
+  // needs to reach localStorage.
+  const commit = (next: DemoPanelLayout, persist = true) => {
     const clamped = clampDemoPanelLayout(next);
     layoutRef.current = clamped;
     setLayout(clamped);
-    persistDemoPanelLayout(sceneId, clamped);
+    if (persist) persistDemoPanelLayout(sceneId, clamped);
   };
 
   const startDrag = (event: PointerEvent<HTMLElement>) => {
@@ -306,21 +308,25 @@ export function DemoInspector({
       Math.max(8, window.innerWidth - origin.layout.width),
     );
     const snapped = nextLeft + origin.layout.width / 2 < window.innerWidth / 2 ? "left" : "right";
-    commit({
-      ...origin.layout,
-      mode: "floating",
-      edge: snapped,
-      x:
-        snapped === "left"
-          ? nextLeft
-          : Math.max(8, window.innerWidth - origin.layout.width - nextLeft),
-      y: Math.max(8, origin.layout.y + deltaY),
-    });
+    commit(
+      {
+        ...origin.layout,
+        mode: "floating",
+        edge: snapped,
+        x:
+          snapped === "left"
+            ? nextLeft
+            : Math.max(8, window.innerWidth - origin.layout.width - nextLeft),
+        y: Math.max(8, origin.layout.y + deltaY),
+      },
+      false,
+    );
   };
 
   const stopDrag = (event: PointerEvent<HTMLElement>) => {
     if (!dragOrigin.current) return;
     dragOrigin.current = null;
+    persistDemoPanelLayout(sceneId, layoutRef.current);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
@@ -370,17 +376,21 @@ export function DemoInspector({
     const deltaY = event.clientY - origin.y;
     if (!bubbleDragged.current && Math.hypot(deltaX, deltaY) < 4) return;
     bubbleDragged.current = true;
-    commit({
-      ...layoutRef.current,
-      bubble: clampDemoBubble(
-        { x: origin.bubble.x + deltaX, y: origin.bubble.y + deltaY },
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
-    });
+    commit(
+      {
+        ...layoutRef.current,
+        bubble: clampDemoBubble(
+          { x: origin.bubble.x + deltaX, y: origin.bubble.y + deltaY },
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      },
+      false,
+    );
   };
 
   const stopBubbleDrag = (event: PointerEvent<HTMLElement>) => {
     bubbleOrigin.current = null;
+    if (bubbleDragged.current) persistDemoPanelLayout(sceneId, layoutRef.current);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
@@ -395,7 +405,11 @@ export function DemoInspector({
 
   const panelStyle: CSSProperties =
     layout.mode === "docked"
-      ? { width: layout.width, top: layout.y }
+      ? // A bottom drawer is sized and pinned by CSS; inline geometry would
+        // leave it a floating card anchored to a stale top coordinate.
+        layout.edge === "bottom"
+        ? {}
+        : { width: layout.width, top: layout.y }
       : layout.edge === "left"
         ? { left: layout.x, top: layout.y, width: layout.width }
         : { right: layout.x, top: layout.y, width: layout.width };

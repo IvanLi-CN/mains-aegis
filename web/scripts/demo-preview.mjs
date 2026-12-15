@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../dist-demo/", import.meta.url));
 const port = Number(process.env.DEMO_PREVIEW_PORT ?? 4174);
 
+// The demo build writes asset URLs under DEMO_BASE, so this server must treat
+// that prefix as its root; the default build has base "/".
+const base = normalizeBasePath(process.env.DEMO_BASE);
+
 const contentTypes = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
@@ -21,8 +25,27 @@ const contentTypes = new Map([
   [".webmanifest", "application/manifest+json"],
 ]);
 
+function normalizeBasePath(raw) {
+  const trimmed = (raw ?? "/").trim();
+  if (trimmed === "" || trimmed === "/") return "/";
+  const withLeading = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith("/") ? withLeading : `${withLeading}/`;
+}
+
+// Null means the request fell outside the configured base.
+function stripBase(pathname) {
+  if (base === "/") return pathname;
+  return pathname.startsWith(base) ? `/${pathname.slice(base.length)}` : null;
+}
+
 async function existingFile(pathname) {
-  const relative = decodeURIComponent(pathname);
+  let relative;
+  try {
+    relative = decodeURIComponent(pathname);
+  } catch {
+    // A malformed escape is a bad request, not a reason to kill the process.
+    return null;
+  }
   const candidate = join(root, normalize(relative.endsWith("/") ? `${relative}index.html` : relative));
   if (!candidate.startsWith(root)) return null;
   try {
@@ -46,8 +69,14 @@ function isAppRoute(pathname) {
 
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+  const relative = stripBase(pathname);
+  if (relative === null) {
+    response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    response.end("not found");
+    return;
+  }
   const file =
-    (await existingFile(pathname)) ?? (isAppRoute(pathname) ? join(root, "index.html") : null);
+    (await existingFile(relative)) ?? (isAppRoute(relative) ? join(root, "index.html") : null);
   if (!file) {
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     response.end("not found");

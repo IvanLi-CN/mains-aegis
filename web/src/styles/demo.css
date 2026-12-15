@@ -110,6 +110,7 @@
 }
 
 .demo-inspector-panel {
+  max-width: calc(100vw - 32px);
   max-height: min(560px, calc(100vh - 96px));
   overflow: auto;
 }
