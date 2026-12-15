@@ -30,7 +30,9 @@ if (demoState?.status === "failed") {
     "<h1>Demo failed to start</h1>",
     "<p>The demo runtime could not be prepared, so no device data was requested.</p>",
     `<pre>${demoState.error.replace(/[<>&]/g, (character) => `&#${character.charCodeAt(0)};`)}</pre>`,
-    '<p><a href="/">Open the normal console</a></p>',
+    // The demo bundle owns every route it serves, so the normal console is not
+    // reachable from it.
+    ...(import.meta.env.VITE_DEMO_BUILD ? [] : ['<p><a href="/">Open the normal console</a></p>']),
   ].join("");
   rootElement.append(surface);
 } else {

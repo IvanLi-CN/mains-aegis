@@ -55,11 +55,18 @@ export function clampDemoBubble(bubble: DemoBubblePoint, viewport: DemoViewport)
   };
 }
 
+// A floating panel has to fit the viewport it lives in, so geometry restored
+// from a wide window does not hang off a narrow one.
+function panelWidthFor(width: number, viewport: DemoViewport): number {
+  const available = Math.max(DEMO_PANEL_MIN_WIDTH, viewport.width - EDGE_GAP * 2);
+  return Math.min(Math.max(DEMO_PANEL_MIN_WIDTH, width), Math.min(DEMO_PANEL_MAX_WIDTH, available));
+}
+
 export function clampDemoPanelLayout(
   layout: DemoPanelLayout,
   viewport: DemoViewport,
 ): DemoPanelLayout {
-  const width = Math.min(Math.max(DEMO_PANEL_MIN_WIDTH, layout.width), DEMO_PANEL_MAX_WIDTH);
+  const width = panelWidthFor(layout.width, viewport);
   return {
     ...layout,
     width,
@@ -91,7 +98,7 @@ export function panelFromBubble(
   bubble: DemoBubblePoint,
   viewport: DemoViewport,
 ): DemoPanelLayout {
-  const width = Math.min(Math.max(DEMO_PANEL_MIN_WIDTH, layout.width), DEMO_PANEL_MAX_WIDTH);
+  const width = panelWidthFor(layout.width, viewport);
   const left = Math.min(
     Math.max(EDGE_GAP, bubble.x),
     Math.max(EDGE_GAP, viewport.width - width - EDGE_GAP),

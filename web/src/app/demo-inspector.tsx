@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -59,12 +60,18 @@ import type {
 import { useDemoMutations, useDemoShareState } from "../demo/useDemoRuntime";
 import { navigate } from "./shared/route";
 
-function InspectorField({ label, children }: { label: string; children: ReactNode }) {
+function InspectorField({
+  label,
+  children,
+}: {
+  label: string;
+  children: (controlId: string) => ReactNode;
+}) {
   const id = useId();
   return (
     <div className="demo-inspector-row">
       <label htmlFor={id}>{label}</label>
-      {children}
+      {children(id)}
     </div>
   );
 }
@@ -110,21 +117,23 @@ function DemoSurfaceFields({
       </div>
 
       <InspectorField label="Preset">
-        <Select
-          value={presetId}
-          onValueChange={(value) => selectDemoPreset(value as DemoPresetId, sceneId)}
-        >
-          <SelectTrigger aria-label="Data preset">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {presetIds.map((id) => (
-              <SelectItem key={id} value={id}>
-                {getDemoPreset(id).label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {(controlId) => (
+          <Select
+            value={presetId}
+            onValueChange={(value) => selectDemoPreset(value as DemoPresetId, sceneId)}
+          >
+            <SelectTrigger id={controlId} aria-label="Data preset">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {presetIds.map((id) => (
+                <SelectItem key={id} value={id}>
+                  {getDemoPreset(id).label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </InspectorField>
     </>
   );
@@ -172,39 +181,45 @@ function DemoInspectorBody({
       />
 
       <InspectorField label="Viewer">
-        <Select
-          value={shareState?.personaId ?? "owner"}
-          onValueChange={(value) => patchDemoShareState({ personaId: value as DemoPersonaId })}
-        >
-          <SelectTrigger aria-label="Viewer persona">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {DEMO_PERSONA_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {(controlId) => (
+          <Select
+            value={shareState?.personaId ?? "owner"}
+            onValueChange={(value) => patchDemoShareState({ personaId: value as DemoPersonaId })}
+          >
+            <SelectTrigger id={controlId} aria-label="Viewer persona">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DEMO_PERSONA_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </InspectorField>
 
       <InspectorField label="Network">
-        <Select
-          value={shareState?.networkMode ?? "normal"}
-          onValueChange={(value) => patchDemoShareState({ networkMode: value as DemoNetworkMode })}
-        >
-          <SelectTrigger aria-label="Network mode">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {DEMO_NETWORK_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {(controlId) => (
+          <Select
+            value={shareState?.networkMode ?? "normal"}
+            onValueChange={(value) =>
+              patchDemoShareState({ networkMode: value as DemoNetworkMode })
+            }
+          >
+            <SelectTrigger id={controlId} aria-label="Network mode">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DEMO_NETWORK_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </InspectorField>
 
       <label className="demo-inspector-toggle">
@@ -261,6 +276,40 @@ function DemoInspectorBody({
   );
 }
 
+// Panel geometry is per-scene local state, so the storage key has to follow the
+// scene and an in-flight drag must not survive the switch.
+function useDemoPanelLayout(sceneId: DemoSceneId) {
+  const [layout, setLayout] = useState<DemoPanelLayout>(() => readDemoPanelLayout(sceneId));
+  const layoutRef = useRef(layout);
+  const dragOrigin = useRef<{ x: number; y: number; layout: DemoPanelLayout } | null>(null);
+  const bubbleOrigin = useRef<{ x: number; y: number; bubble: DemoBubblePoint } | null>(null);
+  // A pointerup at the end of a drag must not also count as a click that expands.
+  const bubbleDragged = useRef(false);
+
+  useEffect(() => {
+    const next = readDemoPanelLayout(sceneId);
+    layoutRef.current = next;
+    setLayout(next);
+    dragOrigin.current = null;
+    bubbleOrigin.current = null;
+    bubbleDragged.current = false;
+  }, [sceneId]);
+
+  // Dragging rewrites the view on every pointer move; only the final position
+  // needs to reach localStorage.
+  const commit = (next: DemoPanelLayout, persist = true) => {
+    const clamped = clampDemoPanelLayout(next, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    layoutRef.current = clamped;
+    setLayout(clamped);
+    if (persist) persistDemoPanelLayout(sceneId, clamped);
+  };
+
+  return { layout, layoutRef, dragOrigin, bubbleOrigin, bubbleDragged, commit };
+}
+
 /**
  * Docked aside on wide screens, a floating card that can be dragged anywhere,
  * or a bottom drawer on narrow screens. Collapsing keeps a one-line bubble.
@@ -276,21 +325,8 @@ export function DemoInspector({
   presetId: DemoPresetId;
   presetIds: DemoPresetId[];
 }) {
-  const [layout, setLayout] = useState<DemoPanelLayout>(() => readDemoPanelLayout(sceneId));
-  const layoutRef = useRef(layout);
-  const dragOrigin = useRef<{ x: number; y: number; layout: DemoPanelLayout } | null>(null);
-
-  // Dragging rewrites the view on every pointer move; only the final position
-  // needs to reach localStorage.
-  const commit = (next: DemoPanelLayout, persist = true) => {
-    const clamped = clampDemoPanelLayout(next, {
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
-    layoutRef.current = clamped;
-    setLayout(clamped);
-    if (persist) persistDemoPanelLayout(sceneId, clamped);
-  };
+  const { layout, layoutRef, dragOrigin, bubbleOrigin, bubbleDragged, commit } =
+    useDemoPanelLayout(sceneId);
 
   const startDrag = (event: PointerEvent<HTMLElement>) => {
     dragOrigin.current = { x: event.clientX, y: event.clientY, layout };
@@ -335,10 +371,6 @@ export function DemoInspector({
   };
 
   const dockTo = (edge: DemoPanelEdge) => commit(dockDemoPanel(layoutRef.current, edge));
-
-  const bubbleOrigin = useRef<{ x: number; y: number; bubble: DemoBubblePoint } | null>(null);
-  // A pointerup at the end of a drag must not also count as a click that expands.
-  const bubbleDragged = useRef(false);
 
   const collapseToBubble = () => {
     const current = layoutRef.current;

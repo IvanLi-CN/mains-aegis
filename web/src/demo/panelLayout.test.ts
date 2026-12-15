@@ -5,7 +5,6 @@ import {
   clampDemoPanelLayout,
   DEMO_BUBBLE_HEIGHT,
   DEMO_BUBBLE_WIDTH,
-  DEMO_PANEL_MAX_WIDTH,
   type DemoPanelLayout,
   defaultDemoPanelLayout,
   dockDemoPanel,
@@ -66,9 +65,16 @@ describe("demo panel clamping", () => {
   test("clamps a restored layout into the supplied viewport", () => {
     const narrow = { width: 390, height: 700 };
     const clamped = clampDemoPanelLayout(floatingRight({ x: 900, y: 690, width: 900 }), narrow);
-    expect(clamped.width).toBe(DEMO_PANEL_MAX_WIDTH);
+    expect(clamped.width).toBe(narrow.width - 16);
     expect(clamped.x).toBe(Math.max(8, narrow.width - clamped.width));
     expect(clamped.y).toBe(narrow.height - 120);
+  });
+
+  test("a viewport narrower than the panel floor still contains the panel", () => {
+    const narrow = { width: 300, height: 700 };
+    const clamped = clampDemoPanelLayout(floatingRight({ x: 8, width: 900 }), narrow);
+    expect(clamped.width).toBe(narrow.width - 16);
+    expect(clamped.x + clamped.width).toBeLessThanOrEqual(narrow.width - 8);
   });
 
   test("clamps the bubble into the same viewport", () => {

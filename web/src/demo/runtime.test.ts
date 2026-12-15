@@ -106,6 +106,16 @@ describe("demo runtime", () => {
     expect(replaced.at(-1)).toBe("/?demo=fleet");
   });
 
+  test("a patch that swaps the dataset drops the simulated action log", () => {
+    installWindow("https://mains-aegis.example/?demo=fleet");
+    startDemoRuntime(window.location.search);
+    recordDemoMutation("Changed log level to info");
+    patchDemoShareState({ networkMode: "slow" });
+    expect(demoMutations()).toHaveLength(1);
+    patchDemoShareState({ presetId: "large" });
+    expect(demoMutations()).toEqual([]);
+  });
+
   test("a preset swaps the mock dataset without changing the scene", () => {
     const replaced = installWindow("https://mains-aegis.example/?demo=fleet");
     startDemoRuntime(window.location.search);

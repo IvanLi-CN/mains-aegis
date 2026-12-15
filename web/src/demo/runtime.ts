@@ -44,11 +44,11 @@ export function demoRuntimeStatus(): DemoRuntimeState["status"] {
   return demoGlobal.status;
 }
 
-export function demoShareState(): DemoShareState | null {
+export function demoShareState(): Readonly<DemoShareState> | null {
   return demoGlobal.shareState;
 }
 
-export function demoMutations(): DemoSimulatedMutation[] {
+export function demoMutations(): readonly DemoSimulatedMutation[] {
   return demoGlobal.mutations;
 }
 
@@ -151,6 +151,10 @@ export function patchDemoShareState(patch: Partial<DemoShareState>): DemoShareSt
   const current = demoGlobal.shareState ?? buildDefaultDemoShareState("fleet");
   const next: DemoShareState = { ...current, ...patch };
   demoGlobal.shareState = next;
+  // Simulated writes describe the dataset that produced them, so a patch that
+  // swaps the dataset drops the log exactly like the explicit switches do.
+  if (next.sceneId !== current.sceneId || next.presetId !== current.presetId)
+    demoGlobal.mutations = [];
   syncDemoUrl(next);
   emit();
   return next;

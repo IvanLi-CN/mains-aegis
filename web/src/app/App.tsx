@@ -62,6 +62,11 @@ type AppProps = {
   forceHostedHttpServiceApp?: boolean;
 };
 
+// Both registries are static, so the option lists are built once instead of on
+// every App render.
+const DEMO_SCENE_IDS = DEMO_SCENES.map((scene) => scene.id);
+const DEMO_PRESET_IDS = DEMO_PRESETS.map((preset) => preset.id);
+
 export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp }: AppProps = {}) {
   const registry = useDeviceRegistry();
   const route = useRoute(initialPath);
@@ -76,8 +81,6 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
     "fleet";
   const activeDemoPreset =
     demoShareState?.presetId ?? registry.demoSeed ?? getDemoScene(activeDemoScene).defaultPresetId;
-  const demoSceneIds = DEMO_SCENES.map((scene) => scene.id);
-  const demoPresetIds = DEMO_PRESETS.map((preset) => preset.id);
   const pwaInstall = usePwaInstall();
   const updatePromptVisible = usePwaUpdatePromptVisible();
   const automaticInstallVisible = usePwaInstallRecommendation({
@@ -196,9 +199,9 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
       {demoMode ? (
         <DemoInspector
           sceneId={activeDemoScene}
-          sceneIds={demoSceneIds}
+          sceneIds={DEMO_SCENE_IDS}
           presetId={activeDemoPreset}
-          presetIds={demoPresetIds}
+          presetIds={DEMO_PRESET_IDS}
         />
       ) : null}
 
