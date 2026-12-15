@@ -1,0 +1,69 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Serves the demo build at its deployment root with history fallback, so
+// shared deep links survive a reload without a deployment-side rewrite rule.
+const root = fileURLToPath(new URL("../dist-demo/", import.meta.url));
+const port = Number(process.env.DEMO_PREVIEW_PORT ?? 4174);
+
+const contentTypes = new Map([
+  [".html", "text/html; charset=utf-8"],
+  [".js", "text/javascript; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
+  [".json", "application/json; charset=utf-8"],
+  [".svg", "image/svg+xml"],
+  [".png", "image/png"],
+  [".webp", "image/webp"],
+  [".woff2", "font/woff2"],
+  [".webmanifest", "application/manifest+json"],
+]);
+
+async function existingFile(pathname) {
+  const relative = decodeURIComponent(pathname);
+  const candidate = join(root, normalize(relative.endsWith("/") ? `${relative}index.html` : relative));
+  if (!candidate.startsWith(root)) return null;
+  try {
+    const info = await stat(candidate);
+    if (info.isFile()) return candidate;
+    if (info.isDirectory()) {
+      const index = join(candidate, "index.html");
+      return (await stat(index)).isFile() ? index : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// App routes carry no file extension; a missing asset must stay a 404 instead
+// of being answered with the app shell.
+function isAppRoute(pathname) {
+  return extname(pathname) === "";
+}
+
+const server = createServer(async (request, response) => {
+  const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+  const file =
+    (await existingFile(pathname)) ?? (isAppRoute(pathname) ? join(root, "index.html") : null);
+  if (!file) {
+    response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    response.end("not found");
+    return;
+  }
+  response.writeHead(200, {
+    "content-type": contentTypes.get(extname(file)) ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
+  if (request.method === "HEAD") {
+    response.end();
+    return;
+  }
+  createReadStream(file).pipe(response);
+});
+
+server.listen(port, "127.0.0.1", () => {
+  process.stdout.write(`demo preview listening on http://127.0.0.1:${port}/\n`);
+});

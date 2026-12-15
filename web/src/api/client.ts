@@ -1,4 +1,4 @@
-import { isDemoQueryEnabled } from "../demo/query";
+import { isDemoSurface } from "../demo/runtime";
 import { getMockIdentity } from "../fixtures/mockDevices";
 import { describeHttpFailure, parseJsonPayload, requestPathname } from "./client-http";
 import type {
@@ -101,7 +101,7 @@ export function normalizeBaseUrl(input: string): string {
 
 function demoSeedEnabled(): boolean {
   if (typeof window === "undefined") return false;
-  return isDemoQueryEnabled();
+  return isDemoSurface();
 }
 
 const ACTIVE_ALERT_REQUEST_TIMEOUT_MS = 1_500;

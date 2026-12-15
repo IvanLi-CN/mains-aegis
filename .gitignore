@@ -30,5 +30,6 @@ tools/hil/__pycache__/
 node_modules/
 bun.lockb
 web/dist/
+web/dist-demo/
 web/storybook-static/
 web/tsconfig.tsbuildinfo

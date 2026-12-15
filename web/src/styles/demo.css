@@ -1,0 +1,229 @@
+.demo-control-panel {
+  position: fixed;
+  z-index: 70;
+  width: min(320px, calc(100vw - 32px));
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-popover);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-popover);
+  padding: 12px;
+}
+
+.demo-control-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin: -4px -4px 10px;
+  border-radius: var(--radius-card);
+  padding: 4px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.demo-control-header:active {
+  cursor: grabbing;
+}
+
+.demo-control-grip {
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.demo-control-header strong,
+.demo-control-header span {
+  display: block;
+}
+
+.demo-control-header strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.demo-control-header span {
+  margin-top: 1px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.icon-button.compact,
+.demo-control-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-self: end;
+}
+
+.demo-control-close {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+
+.demo-control-field {
+  display: grid;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.demo-control-field .ui-select-trigger {
+  border-radius: var(--radius-card);
+  font-size: 13px;
+}
+
+/* The demo entry never borrows product chrome: collapsed, the inspector is a
+   pill anchored to the viewport, and expanding opens the panel in place. */
+.demo-inspector-bubble {
+  position: fixed;
+  z-index: 70;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-popover);
+  padding: 9px 14px;
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.demo-inspector-bubble:active {
+  cursor: grabbing;
+}
+
+.demo-inspector-bubble:hover {
+  border-color: color-mix(in oklab, var(--color-primary) 32%, var(--color-hairline));
+  color: var(--color-primary-strong);
+}
+
+.demo-inspector-bubble:focus-visible {
+  outline: 0;
+  box-shadow: var(--shadow-focus);
+}
+
+.demo-inspector-panel {
+  max-height: min(560px, calc(100vh - 96px));
+  overflow: auto;
+}
+
+/* Docked mode pins the panel to a viewport edge and reserves no layout space,
+   matching the product shell instead of shipping a second chrome. */
+.demo-inspector-panel[data-mode="docked"] {
+  bottom: 16px;
+  max-height: calc(100vh - 120px);
+  border-radius: var(--radius-card);
+}
+
+.demo-inspector[data-mode="docked"][data-edge="left"] .demo-inspector-panel {
+  left: 0;
+}
+
+.demo-inspector[data-mode="docked"][data-edge="right"] .demo-inspector-panel {
+  right: 0;
+}
+
+.demo-inspector[data-mode="docked"][data-edge="bottom"] .demo-inspector-panel {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  max-height: 45vh;
+}
+
+@media (max-width: 720px) {
+  .demo-inspector-panel {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 55vh;
+  }
+}
+
+.demo-inspector-body {
+  display: grid;
+  gap: 10px;
+}
+
+.demo-inspector-row {
+  display: grid;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.demo-inspector-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.demo-inspector-section {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-hairline);
+  font-size: 12px;
+}
+
+.demo-inspector-mutations {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.demo-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.demo-inspector-share {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+}
+
+.demo-boot-error {
+  max-width: 520px;
+  margin: 12vh auto 0;
+  padding: 24px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  font-size: 14px;
+}
+
+.demo-boot-error pre {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: 12px;
+}
+
+.demo-control-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}

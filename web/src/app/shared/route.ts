@@ -11,6 +11,8 @@ import {
 import type { MouseEvent } from "react";
 
 import type { DeviceRecord } from "../../api/types";
+import { applyDemoShareStateToSearchParams } from "../../demo/registry";
+import { demoShareState, isDemoSurface } from "../../demo/runtime";
 import { activeRecordTransport, preferredRecordTransport } from "./channels";
 import { connectionSummary } from "./summary";
 
@@ -209,9 +211,9 @@ export function navigationHref(path: string): string {
   if (typeof window === "undefined") return withBasePath(path);
   const next = new URL(withBasePath(path), window.location.origin);
   const currentSearch = new URLSearchParams(window.location.search);
-  if (currentSearch.get("demo") === "true") {
-    if (!next.searchParams.get("demo")) next.searchParams.set("demo", "true");
-  }
+  const shareState = demoShareState();
+  if (shareState && isDemoSurface())
+    applyDemoShareStateToSearchParams(next.searchParams, shareState);
   const theme = currentSearch.get("theme");
   if (theme && !next.searchParams.has("theme")) next.searchParams.set("theme", theme);
   return `${next.pathname}${next.search}${next.hash}`;

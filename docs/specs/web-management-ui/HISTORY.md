@@ -47,6 +47,21 @@
 
 - 将 public Demo 入口从 `seed=` 深链切换为 `demo=true`；具体 mock 场景改由页面内 Demo 控制面板选择，避免 URL 参数继续承载产品演示状态。
 
+## 2026-12-11
+
+- 重新让 Demo 会话标识跟随站内导航：`demo=true` 是会话模式而非单页标记，进入后离开原 URL 仍保持 mock 数据源、Demo Logo 与同等页面结构，修复在 Demo 内点击链接后回退到真实接口的分叉。
+- 面板选择的场景以 `demo_seed=<seed>` 用 replace 语义写回当前 URL，使刷新与分享可复现同一场景；不再提供独立的 `seed=` 深链或任意公共场景种子，`demo_seed` 只在 `demo=true` 下生效。
+
+## 2026-12-15
+
+- Demo 重新实现为 Topic 定义的 Web Demo 模式：独立 build target `web:build:demo`（产物 `web/dist-demo`）与独立 build mode，不再依赖正式 bundle 上的 query 开关。
+- Demo 不再用 URL path 区分：demo build 部署在自己的 root，路由与正式站点一致（无 `/demo` 前缀），`isDemoSurface` 只认构建产物，分享链接由 `import.meta.env.BASE_URL` 生成；预览服务改为在 root 上做 history fallback，只对无扩展名的路径回落到 app shell。
+- 分享状态拆成两个正交维度：`demo=<scene-id>` 只决定界面（10 个路由/页面场景，覆盖 Fleet、Connect 与全部设备分区），`d_preset=<preset-id>` 决定 mock 层初始数据（11 个 seed 预设）；切换预设只改 URL 参数并由 registry 重载记录，不改变当前路由。场景默认预设让每个界面开箱即有合适数据。
+- Demo runtime 在 React 渲染前启动：`main.tsx` 解析分享状态、归一化 URL，安装失败时只渲染安全错误面，不回退真实设备 API；mock 拦截以 runtime 是否就绪为准。
+- 场景改为 registry 驱动（`web/src/demo/registry.ts`）：`demo=<scene-id>` 选场景，`d_persona` / `d_net` / `d_stale` 承载可分享状态；移除 `demo/query.ts`、进程内会话标志与 `demo_seed`，上一轮「场景写回 URL」的方案被这套 share state 取代。
+- 修复入口丢失：裸 `/demo/` 之前既不启动 runtime 也不渲染 Inspector。现在 demo build 的任何路径都是 Demo surface，`demo=true` 归一化为 `demo=fleet-default`。
+- Demo Inspector 落到契约形态：可拖拽的 pill bubble 入口（位置 local-only、clamp 在视口内、拖动不误触展开）+ 停靠/浮层面板，覆盖 scene / viewer / network / stale telemetry / simulated actions / share link。
+
 ## References
 
 - `./SPEC.md`

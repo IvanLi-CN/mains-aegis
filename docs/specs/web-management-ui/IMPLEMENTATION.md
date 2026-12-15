@@ -39,7 +39,9 @@
 - Power 页 owner-facing 手动充电控制已迁到单弹窗 `charge-control` 流：当前态解释来自 `GET /api/v1/charge-control`，preview 来自无副作用 `/preview`，`START/STOP/confirm_loop` 来自 action endpoint。
 - `DeviceRegistry` 为 charge-control detail 与无副作用 preview 的 HTTP、devd、串口失败显式传入 `read` 语义；只有实际写入命令保留 action-error 语义，避免读失败被呈现为动作失败。读取成功后恢复记录的 online 状态、对应 stream 状态和 devd/serial connected 标记。
 - Fleet 卡片使用用户可理解的摘要字段，技术细节保留到单设备详情与 API 调试页。
-- Demo 复用正式前端路由，通过 `demo=true` 进入 mock-only 运行态；场景切换由左上角 Demo Logo 打开的悬浮控制面板完成，覆盖默认 fleet、空数据、全离线、大数量、USB、Critical Battery、Backup、API Debug 等路径，不再通过 public `seed=` URL 深链暴露。
+- Demo 是独立 build target 与独立部署面：`bun run web:build:demo` 产出 `web/dist-demo`（base 为部署 root，`DEMO_BASE` 可覆盖），`web/scripts/demo-preview.mjs` 在 root 上以 history fallback 提供静态深链恢复；正式 build 仍可在带 `demo=` 时进入同一套 mock 运行态。
+- `web/src/demo/runtime.ts` 是唯一 Demo 入口与状态源：`isDemoSurface` 只认 demo build（正式 build 额外接受 `demo=` 参数），不涉及 URL path；`startDemoRuntime` 在 React 渲染前解析分享状态并归一化 URL，`switchDemoScene`（界面）/ `selectDemoPreset`（数据）/ `patchDemoShareState` 用 replace 语义写回 `demo=<scene-id>` 与 `d_*`，切换场景或预设时删除 `stored_target_preset`。可视化状态通过 `web/src/demo/useDemoRuntime.ts` 的 `useSyncExternalStore` 订阅。
+- `web/src/app/demo-inspector.tsx` 承载面板与入口：入口是 pill bubble，可拖拽且位置写入面板布局；场景切换执行 client-side navigation 到该场景路径，预设切换只改 `d_preset` 并由 registry 重载 mock 记录。面板底部是只读的 share link 字段：`Select link` 选中该链接并记录一次模拟动作，剪贴板写入只是 best-effort，权限被拒也不会失去链接。
 
 ## 验证状态
 
