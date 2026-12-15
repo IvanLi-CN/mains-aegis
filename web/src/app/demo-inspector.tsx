@@ -283,7 +283,10 @@ export function DemoInspector({
   // Dragging rewrites the view on every pointer move; only the final position
   // needs to reach localStorage.
   const commit = (next: DemoPanelLayout, persist = true) => {
-    const clamped = clampDemoPanelLayout(next);
+    const clamped = clampDemoPanelLayout(next, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
     layoutRef.current = clamped;
     setLayout(clamped);
     if (persist) persistDemoPanelLayout(sceneId, clamped);
@@ -391,6 +394,9 @@ export function DemoInspector({
   const stopBubbleDrag = (event: PointerEvent<HTMLElement>) => {
     bubbleOrigin.current = null;
     if (bubbleDragged.current) persistDemoPanelLayout(sceneId, layoutRef.current);
+    // A cancelled pointer never fires the trailing click, so the flag would
+    // swallow the next intentional expansion.
+    if (event.type === "pointercancel") bubbleDragged.current = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };

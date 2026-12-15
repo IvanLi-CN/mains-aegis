@@ -192,15 +192,18 @@ export function readDemoPanelLayout(sceneId: DemoSceneId): DemoPanelLayout {
       stored.bubble && typeof stored.bubble.x === "number" && typeof stored.bubble.y === "number"
         ? { x: stored.bubble.x, y: stored.bubble.y }
         : null;
-    return clampDemoPanelLayout({
-      mode,
-      edge,
-      x: typeof stored.x === "number" ? stored.x : fallback.x,
-      y: typeof stored.y === "number" ? stored.y : fallback.y,
-      width: typeof stored.width === "number" ? stored.width : fallback.width,
-      collapsed: stored.collapsed === true,
-      bubble,
-    });
+    return clampDemoPanelLayout(
+      {
+        mode,
+        edge,
+        x: typeof stored.x === "number" ? stored.x : fallback.x,
+        y: typeof stored.y === "number" ? stored.y : fallback.y,
+        width: typeof stored.width === "number" ? stored.width : fallback.width,
+        collapsed: stored.collapsed === true,
+        bubble,
+      },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
   } catch {
     return fallback;
   }

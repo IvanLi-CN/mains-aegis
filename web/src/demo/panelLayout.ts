@@ -55,8 +55,10 @@ export function clampDemoBubble(bubble: DemoBubblePoint, viewport: DemoViewport)
   };
 }
 
-export function clampDemoPanelLayout(layout: DemoPanelLayout): DemoPanelLayout {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
+export function clampDemoPanelLayout(
+  layout: DemoPanelLayout,
+  viewport: DemoViewport,
+): DemoPanelLayout {
   const width = Math.min(Math.max(DEMO_PANEL_MIN_WIDTH, layout.width), DEMO_PANEL_MAX_WIDTH);
   return {
     ...layout,

@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import {
   bubbleFromPanel,
+  clampDemoPanelLayout,
   DEMO_BUBBLE_HEIGHT,
   DEMO_BUBBLE_WIDTH,
+  DEMO_PANEL_MAX_WIDTH,
   type DemoPanelLayout,
   defaultDemoPanelLayout,
   dockDemoPanel,
@@ -56,5 +58,22 @@ describe("demo bubble geometry", () => {
     expect(farRight.y).toBe(640);
     const corner = bubbleFromPanel(floatingRight({ edge: "left", x: 5000 }), viewport);
     expect(corner.x).toBe(1000 - DEMO_BUBBLE_WIDTH - 8);
+  });
+});
+
+describe("demo panel clamping", () => {
+  // No window stub here on purpose: clamping must read the given viewport.
+  test("clamps a restored layout into the supplied viewport", () => {
+    const narrow = { width: 390, height: 700 };
+    const clamped = clampDemoPanelLayout(floatingRight({ x: 900, y: 690, width: 900 }), narrow);
+    expect(clamped.width).toBe(DEMO_PANEL_MAX_WIDTH);
+    expect(clamped.x).toBe(Math.max(8, narrow.width - clamped.width));
+    expect(clamped.y).toBe(narrow.height - 120);
+  });
+
+  test("clamps the bubble into the same viewport", () => {
+    const narrow = { width: 390, height: 700 };
+    const clamped = clampDemoPanelLayout(floatingRight({ bubble: { x: 5000, y: -40 } }), narrow);
+    expect(clamped.bubble).toEqual({ x: narrow.width - DEMO_BUBBLE_WIDTH - 8, y: 8 });
   });
 });

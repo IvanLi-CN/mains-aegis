@@ -90,7 +90,11 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
-  createReadStream(file).pipe(response);
+  const stream = createReadStream(file);
+  // The file can vanish between stat and open; a broken pipe is not a reason
+  // to take the preview server down.
+  stream.on("error", () => response.destroy());
+  stream.pipe(response);
 });
 
 server.listen(port, "127.0.0.1", () => {
