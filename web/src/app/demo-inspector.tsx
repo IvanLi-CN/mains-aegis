@@ -295,6 +295,31 @@ function useDemoPanelLayout(sceneId: DemoSceneId) {
     bubbleDragged.current = false;
   }, [sceneId]);
 
+  // Inline geometry beats the CSS fallbacks, so a stored position has to be
+  // re-clamped when the window shrinks under it instead of stranding the
+  // panel off-screen. The storage read already clamps, so nothing persists.
+  useEffect(() => {
+    const reflow = () => {
+      const current = layoutRef.current;
+      const clamped = clampDemoPanelLayout(current, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      if (
+        clamped.x === current.x &&
+        clamped.y === current.y &&
+        clamped.width === current.width &&
+        clamped.bubble?.x === current.bubble?.x &&
+        clamped.bubble?.y === current.bubble?.y
+      )
+        return;
+      layoutRef.current = clamped;
+      setLayout(clamped);
+    };
+    window.addEventListener("resize", reflow);
+    return () => window.removeEventListener("resize", reflow);
+  }, []);
+
   // Dragging rewrites the view on every pointer move; only the final position
   // needs to reach localStorage.
   const commit = (next: DemoPanelLayout, persist = true) => {

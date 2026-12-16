@@ -68,7 +68,14 @@ function isAppRoute(pathname) {
 }
 
 const server = createServer(async (request, response) => {
-  const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+  const { pathname, search } = new URL(request.url ?? "/", "http://127.0.0.1");
+  // The bare base without its trailing slash would fall outside the prefix and
+  // 404, so send it to the canonical form before anything else looks at it.
+  if (base !== "/" && pathname === base.slice(0, -1)) {
+    response.writeHead(301, { location: `${base}${search}` });
+    response.end();
+    return;
+  }
   const relative = stripBase(pathname);
   if (relative === null) {
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
