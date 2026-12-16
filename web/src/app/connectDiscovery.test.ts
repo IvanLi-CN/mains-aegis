@@ -949,13 +949,51 @@ describe("connect demo presets and dismissible callouts", () => {
         busyText: "Scanning",
         successFeedback: null,
         errorMessage: null,
-        progress: { completed: 18, total: 254, found: 2 },
+        progress: { completed: 127, total: 254, found: 2 },
       }),
     );
 
     expect(markup).toContain("Scanning");
-    expect(markup).toContain("18 / 254 hosts · 2 found");
-    expect(markup).toContain('role="progressbar"');
+    expect(markup).toContain("127 / 254 hosts · 2 found");
+    // A bar that claims a role but never moves is the bug this guards: the
+    // fraction must reach the rendered progress value.
+    expect(markup).toContain('aria-valuenow="50"');
+  });
+
+  test("keeps the hit count visible when a scan finds nothing", () => {
+    const markup = renderToStaticMarkup(
+      ScanActionRow({
+        busy: true,
+        disabled: true,
+        buttonText: "Scan LAN",
+        busyText: "Scanning",
+        successFeedback: null,
+        errorMessage: null,
+        progress: { completed: 254, total: 254, found: 0 },
+      }),
+    );
+
+    // The spec asks for hits to stay visible while scanning, so a zero-hit scan
+    // must read as "0 found" instead of dropping the field.
+    expect(markup).toContain("254 / 254 hosts · 0 found");
+    expect(markup).toContain('aria-valuenow="100"');
+  });
+
+  test("clears the bar and shows the result once the scan settles", () => {
+    const markup = renderToStaticMarkup(
+      ScanActionRow({
+        busy: false,
+        disabled: false,
+        buttonText: "Scan LAN",
+        busyText: "Scanning",
+        successFeedback: { tone: "success", message: "Found 2 devices in 192.168.31.0/24" },
+        errorMessage: null,
+        progress: null,
+      }),
+    );
+
+    expect(markup).toContain("Found 2 devices in 192.168.31.0/24");
+    expect(markup).not.toContain('role="progressbar"');
   });
 
   test("keeps connect demo presets inert outside demo mode", () => {
@@ -996,7 +1034,10 @@ describe("connect demo presets and dismissible callouts", () => {
       }),
     );
 
-    expect(inertMarkup).not.toContain("connection-callout-dismiss");
+    // Assert the accessible control itself is absent, not just its class: a
+    // dismiss button without a handler is the regression that matters.
+    expect(inertMarkup).not.toContain('aria-label="Dismiss message"');
+    expect(inertMarkup).not.toContain("<button");
     expect(dismissibleMarkup).toContain('aria-label="Dismiss message"');
     expect(dismissibleMarkup).toContain("is-dismissible");
   });

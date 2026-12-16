@@ -172,7 +172,7 @@ export function ScanActionRow({
           <div className="scan-inline-progress">
             <span className="scan-inline-progress-text">
               {progress.completed} / {progress.total} hosts
-              {progress.found > 0 ? ` · ${progress.found} found` : ""}
+              {` · ${progress.found} found`}
             </span>
             <Progress
               value={progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}
