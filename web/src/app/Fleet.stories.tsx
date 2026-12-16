@@ -97,27 +97,21 @@ export const Mobile: Story = {
 };
 
 export const DemoControl: Story = {
-  name: "Demo control panel",
+  name: "Demo inspector",
   render: () => renderApp("/"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("button", { name: "Install app" })).not.toBeInTheDocument();
-    await expect(
-      await canvas.findByRole("button", { name: "Open demo control panel" }),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Open demo control panel" }));
-    await expect(await canvas.findByText("Demo Control")).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("button", { name: "Move demo control panel" }),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("combobox", { name: "Scenario" }));
+    await expect(await canvas.findByText("Demo inspector")).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Collapse demo inspector" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Open demo inspector" }));
+    await expect(await canvas.findByText("Demo inspector")).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("combobox", { name: "Data preset" }));
     await userEvent.click(
       await within(document.body).findByRole("option", { name: "Empty fleet" }),
     );
     await expect(await canvas.findByText("Empty fleet")).toBeInTheDocument();
     await expect(canvas.queryByText("Protection active")).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Close demo control panel" }));
-    await expect(canvas.queryByText("Demo Control")).not.toBeInTheDocument();
   },
 };
 

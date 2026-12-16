@@ -24,6 +24,8 @@
     "web:dev": "cd web && bun run dev",
     "web:preview": "cd web && bun run preview",
     "web:build": "cd web && bun run build",
+    "web:build:demo": "cd web && bun run build:demo",
+    "web:preview:demo": "cd web && bun run preview:demo",
     "web:check": "cd web && bun run check",
     "web:test": "cd web && bun run test"
   }

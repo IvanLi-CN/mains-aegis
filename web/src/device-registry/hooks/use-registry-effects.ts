@@ -8,6 +8,7 @@ import {
 } from "../../api/client";
 import { type StatusStream, subscribeStatusStream } from "../../api/statusStream";
 import type { DeviceRecord, UpsStatus } from "../../api/types";
+import { subscribeDemoRuntime, syncDemoRuntimeFromUrl } from "../../demo/runtime";
 import type { DemoSeed } from "../../fixtures/mockDevices";
 import {
   rememberedHttpBaseUrl,
@@ -100,21 +101,6 @@ export function resetRegistryRuntime(core: DeviceRegistryCore): void {
     core.deviceOperationGenerations.current.set(deviceId, operation + 1);
 }
 
-function syncSeedFromUrl(
-  seedRef: MutableRef<DemoSeed | null>,
-  initialDemoSeed: DemoSeed | undefined,
-  setActiveDemoSeed: (seed: DemoSeed | null) => void,
-  core: DeviceRegistryCore,
-): void {
-  const querySeed = getDemoSeed(initialDemoSeed);
-  const nextSeed = querySeed && seedRef.current ? seedRef.current : querySeed;
-  if (seedRef.current === nextSeed) return;
-  seedRef.current = nextSeed;
-  setActiveDemoSeed(nextSeed);
-  resetRegistryRuntime(core);
-  core.setRecords(loadInitialRecords(nextSeed));
-}
-
 export function useRegistryPersistenceEffect(
   demoSeed: DemoSeed | null,
   records: DeviceRecord[],
@@ -125,16 +111,33 @@ export function useRegistryPersistenceEffect(
   }, [demoSeed, records]);
 }
 
-export function useSeedSyncEffect(
+export function useDemoRuntimeSyncEffect(
   seedRef: MutableRef<DemoSeed | null>,
   initialDemoSeed: DemoSeed | undefined,
   setActiveDemoSeed: (seed: DemoSeed | null) => void,
   core: DeviceRegistryCore,
 ): void {
   useEffect(() => {
-    const onPopState = () => syncSeedFromUrl(seedRef, initialDemoSeed, setActiveDemoSeed, core);
+    const applySeed = () => {
+      const nextSeed = getDemoSeed(initialDemoSeed);
+      if (seedRef.current === nextSeed) return;
+      seedRef.current = nextSeed;
+      setActiveDemoSeed(nextSeed);
+      resetRegistryRuntime(core);
+      core.setRecords(loadInitialRecords(nextSeed));
+    };
+    // Back/Forward replays a share URL without a reload: re-read it first so
+    // the registry loads the scene that URL describes.
+    const onPopState = () => {
+      syncDemoRuntimeFromUrl(window.location.search);
+      applySeed();
+    };
+    const unsubscribe = subscribeDemoRuntime(applySeed);
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("popstate", onPopState);
+    };
   }, [core, initialDemoSeed, seedRef, setActiveDemoSeed]);
 }
 

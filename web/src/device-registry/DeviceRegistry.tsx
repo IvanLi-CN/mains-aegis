@@ -7,12 +7,12 @@ import { useDeviceReads } from "./hooks/use-device-reads";
 import { useDeviceRuntime } from "./hooks/use-device-runtime";
 import { usePowerCommands } from "./hooks/use-power-commands";
 import {
+  useDemoRuntimeSyncEffect,
   useDevdStreamsEffect,
   useHttpStreamsEffect,
   usePollingEffect,
   useRegistryPersistenceEffect,
   useRegistryTeardownEffects,
-  useSeedSyncEffect,
 } from "./hooks/use-registry-effects";
 import { useRegistryState } from "./hooks/use-registry-state";
 import { useSerialAlerts } from "./hooks/use-serial-alerts";
@@ -50,10 +50,10 @@ export function DeviceRegistryProvider({
   const wifi = useWifiCommands(core, records, reads);
   const power = usePowerCommands(core, records, reads);
   const alerts = useSerialAlerts(core);
-  const demo = useDemoMode(core, seedRef, setActiveDemoSeed);
+  const demo = useDemoMode();
 
   useRegistryPersistenceEffect(demoSeed, records);
-  useSeedSyncEffect(seedRef, initialDemoSeed, setActiveDemoSeed, core);
+  useDemoRuntimeSyncEffect(seedRef, initialDemoSeed, setActiveDemoSeed, core);
   usePollingEffect(core, reads.refreshDevice);
   useDevdStreamsEffect(core, records, demoSeed, reads);
   useHttpStreamsEffect(core, records, reads);

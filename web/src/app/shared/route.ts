@@ -11,6 +11,8 @@ import {
 import type { MouseEvent } from "react";
 
 import type { DeviceRecord } from "../../api/types";
+import { applyDemoShareStateToSearchParams, DEMO_SCENES, getDemoScene } from "../../demo/registry";
+import { demoShareState, isDemoSurface } from "../../demo/runtime";
 import { activeRecordTransport, preferredRecordTransport } from "./channels";
 import { connectionSummary } from "./summary";
 
@@ -209,8 +211,28 @@ export function navigationHref(path: string): string {
   if (typeof window === "undefined") return withBasePath(path);
   const next = new URL(withBasePath(path), window.location.origin);
   const currentSearch = new URLSearchParams(window.location.search);
-  if (currentSearch.get("demo") === "true") {
-    if (!next.searchParams.get("demo")) next.searchParams.set("demo", "true");
+  const shareState = demoShareState();
+  if (shareState && isDemoSurface()) {
+    // The scene names the surface, so it must describe the destination: reusing
+    // the current one makes the URL and the rendered page disagree, and a
+    // reload restores the wrong scene.
+    const destination = DEMO_SCENES.find((scene) => scene.section === parseRoute(path).section);
+    // An untouched preset is the surface's own default, so the destination
+    // picks its default; an explicit choice survives the move.
+    const chosenPreset = shareState.presetId !== getDemoScene(shareState.sceneId).defaultPresetId;
+    const chosenPersona =
+      shareState.personaId !== getDemoScene(shareState.sceneId).defaultPersonaId;
+    applyDemoShareStateToSearchParams(
+      next.searchParams,
+      destination
+        ? {
+            ...shareState,
+            sceneId: destination.id,
+            presetId: chosenPreset ? shareState.presetId : destination.defaultPresetId,
+            personaId: chosenPersona ? shareState.personaId : destination.defaultPersonaId,
+          }
+        : shareState,
+    );
   }
   const theme = currentSearch.get("theme");
   if (theme && !next.searchParams.has("theme")) next.searchParams.set("theme", theme);

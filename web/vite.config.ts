@@ -553,26 +553,40 @@ function sendJson(
   res.end(`${JSON.stringify(payload, null, 2)}\n`);
 }
 
-export default defineConfig({
-  base: appBase,
-  plugins: [
-    devFirmwarePlugin(),
-    react(),
-    ...(pwaPluginEnabled() ? VitePWA(createPwaOptions()) : []),
-  ],
-  define: {
-    "import.meta.env.VITE_APP_RUNTIME_MODE": JSON.stringify(appRuntimeMode),
-  },
-  server: {
-    proxy: {
-      "/api": {
-        target: devdUrl,
-        changeOrigin: true,
-      },
-      "/events": {
-        target: devdUrl,
-        changeOrigin: true,
+export default defineConfig(({ mode }) => {
+  const demoBuild = mode === "demo";
+  // Demo is a build mode, not a path subtree: the demo bundle is published at
+  // its deployment root, so its routes are exactly the product routes.
+  const demoBase = normalizeBase(process.env.DEMO_BASE ?? "/");
+  const base = demoBuild ? demoBase : appBase;
+  return {
+    base,
+    plugins: [
+      devFirmwarePlugin(),
+      react(),
+      ...(pwaPluginEnabled() && !demoBuild ? VitePWA(createPwaOptions()) : []),
+    ],
+    build: demoBuild
+      ? {
+          outDir: "dist-demo",
+          rollupOptions: { input: { index: resolve(webRoot, "index.html") } },
+        }
+      : undefined,
+    define: {
+      "import.meta.env.VITE_APP_RUNTIME_MODE": JSON.stringify(appRuntimeMode),
+      "import.meta.env.VITE_DEMO_BUILD": JSON.stringify(demoBuild ? "1" : ""),
+    },
+    server: {
+      proxy: {
+        "/api": {
+          target: devdUrl,
+          changeOrigin: true,
+        },
+        "/events": {
+          target: devdUrl,
+          changeOrigin: true,
+        },
       },
     },
-  },
+  };
 });

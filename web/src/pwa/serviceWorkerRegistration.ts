@@ -33,6 +33,8 @@ export function registerMainsAegisServiceWorker(
 
   const registerPromise = (async () => {
     if (!("serviceWorker" in navigator)) return;
+    // The demo build has no PWA plugin and no offline contract.
+    if (import.meta.env.VITE_DEMO_BUILD) return;
 
     try {
       workbox = new Workbox(target.scriptUrl, {

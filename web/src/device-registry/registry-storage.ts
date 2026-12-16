@@ -1,5 +1,5 @@
 import type { DeviceRecord, DeviceTarget } from "../api/types";
-import { demoQuerySeed } from "../demo/query";
+import { demoSeedForActivePreset, isDemoSurface } from "../demo/runtime";
 import {
   type DemoSeed,
   isDemoSeed,
@@ -14,9 +14,10 @@ const STORAGE_KEY = "mains-aegis-web.devices.v1";
 const LEGACY_DEVD_TRANSPORT = "ad" + "apter";
 
 export function getDemoSeed(initialDemoSeed?: DemoSeed): DemoSeed | null {
-  const querySeed = demoQuerySeed();
-  if (!querySeed) return null;
-  return isDemoSeed(initialDemoSeed) ? initialDemoSeed : querySeed;
+  if (typeof window === "undefined" || !isDemoSurface()) return null;
+  // A started demo runtime owns the dataset, since the inspector can change it.
+  // A harness seed (Storybook) is the fallback until that state exists.
+  return demoSeedForActivePreset() ?? (isDemoSeed(initialDemoSeed) ? initialDemoSeed : "default");
 }
 
 export function loadInitialRecords(seed: DemoSeed | null): DeviceRecord[] {

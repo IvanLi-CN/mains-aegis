@@ -141,13 +141,22 @@
 ### 纯前端 Demo
 
 - Demo 站点与正式站点使用同一套前端、同一套路由、同一套导航和交互，只把设备接口替换为 `mock:` 数据源。
-- 支持 `demo=true` 查询参数进入纯前端 Demo；Demo 左上角品牌标记必须切换为可点击 Demo Logo，打开悬浮控制面板后可在面板内切换默认 fleet、空数据、全离线、大数量、USB 等 mock 场景。
-- `mock_hosted=1`、`mock_devd_target=...`、`stored_target_preset=...` 只用于 mock UI 复现 devd / companion 状态；这些 query 参数必须标记为 mock-only，不得出现在 owner-facing 真机操作文档、真实 handoff URL 或实机验收步骤中。
+- Demo 提供独立 build target `bun run web:build:demo`，产物为 `web/dist-demo`，独立部署在其 root（`DEMO_BASE` 可覆盖），与正式站点共用同一 App 树、正式路由和视觉组件，不复制页面。
+- Demo 模式由构建产物或正式 build 上的 `demo=` 参数开启，绝不由 URL path 决定：demo build 的所有路由都是 Demo surface，正式 build 带 `demo=` 时进入同一套 mock 运行态。路由与正式站点一致（`/`、`/connect`、`/devices/<id>/...`），不带 `/demo` 之类的前缀。缺省或未知的场景与预设分别在 bootstrap 时归一化为 `demo=fleet` 与场景默认预设，并用 replace 语义写回地址栏。
+- 分享状态由两个正交维度组成：`demo=<scene-id>` 只选择界面（路由与页面），`d_preset=<preset-id>` 只选择 mock 层初始数据；`d_preset` 等于该场景默认预设时省略。`d_persona` / `d_net` / `d_stale` 承载查看者、网络与遥测状态。场景与预设 registry 定义在 `web/src/demo/registry.ts`，未知值分别回落到 `fleet` 与场景默认预设。场景覆盖 Fleet、Connect 与全部设备分区（overview / safety / power / battery / device / firmware / settings / api），`route.section` 与场景一一对应，任意路由都能解析出所属场景。
+- Demo runtime 必须在 React 渲染前完成：`main.tsx` 先解析分享状态并启动 runtime，失败时只渲染安全错误面，不得渲染 App 或回退真实 device API。
+- Demo Inspector 属于演示契约：Demo 模式下页面内始终存在独立浮动入口，收起态是 pill bubble，展开后在原位显示面板；bubble 可整块拖拽，位置在视口内 clamp，拖动结束不得被当成点按而误展开。入口不得占用或改写 `app-bar` 的品牌位，品牌标记保持正式形态。面板至少提供 scene（界面）、preset（数据）、viewer、network、stale telemetry、simulated action 记录与 share link；模拟写操作只更新内存 mock 模型并在面板内记录。切换预设只改 URL 参数并重载 mock 记录，不改变当前路由。
+- 面板布局（停靠边、位置、收起）只存 localStorage，场景与分享状态写 URL；场景切换与状态变更走 client-side navigation，不触发整页 reload。
+- Demo 部署 root 下的产品路由必须有静态深链恢复：`web/scripts/demo-preview.mjs` 以 history fallback 服务无扩展名路径，刷新分享链接不得落到 404；缺失的静态资源仍返回 404。
+- Demo 构建不注册 service worker，也不请求任何真实后端。
+- `mock_hosted=1`、`mock_devd_target=...`、`stored_target_preset=...`、`mock_browser_capability=...`、`theme=...` 只用于 mock UI 复现 devd / companion / 浏览器能力 / 主题状态，不得出现在 owner-facing 真机操作文档、真实 handoff URL 或实机验收步骤中。
+- 上述参数中 `mock_hosted`、`stored_target_preset`、`mock_browser_capability`、`theme` 只在 Demo 模式生效；`stored_target_preset` 在 bootstrap 与用户切换场景或预设时必须被移除，否则刷新会恢复 preset 设备而不是所选场景与数据。`mock_devd_target` 保留对非 `mock:` 值时等价于 `devd_target` 的兼容回退，只有 `mock:` 值要求 Demo 模式。
 - 典型演示脚本：
-  - 普通路径：`/` -> `/devices/mains-aegis-c7d8e9` -> `/devices/mains-aegis-c7d8e9/api`
-  - 异常路径：`/devices/mains-aegis-e4f5a6/battery?demo=true`，在 Demo 控制面板选择默认场景
-  - 空数据路径：`/?demo=true` -> 在 Demo 控制面板选择 `Empty fleet` -> `/connect?demo=true`
-  - 大数量路径：`/?demo=true`，在 Demo 控制面板选择 `Large fleet`
+  - 普通路径：`/?demo=fleet` -> 点卡片 -> `/devices/<id>?demo=device-overview` -> `/devices/<id>/api?demo=device-api`；站内导航按目标路由重写场景，`d_*` 原样带过去
+  - 异常路径：`/devices/mains-aegis-a1b2c3/battery?demo=device-battery&d_preset=power-cooldown`
+  - 空数据路径：`/connect?demo=connect`（该场景默认预设即 `empty`），或在 Fleet 场景把预设切到 `Empty fleet`
+  - 大数量路径：`/?demo=fleet&d_preset=large`
+  - 同一界面换数据：`/?demo=fleet&d_preset=offline`
 
 ## 接口与数据流
 

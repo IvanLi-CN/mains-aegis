@@ -1,3 +1,4 @@
+import { demoRuntimeActive, recordDemoMutation } from "../demo/runtime";
 import { getMockIdentity, getMockNetwork, getMockStatus } from "../fixtures/mockDevices";
 import type { ManualChargeControlRequest, ManualChargePreviewRequest } from "./client";
 import { MainsAegisApiError } from "./client";
@@ -38,6 +39,7 @@ export function requestMock<T>(
   method: MockMethod = "GET",
   body?: unknown,
 ): Promise<T> {
+  if (method !== "GET" && demoRuntimeActive()) recordDemoMutation(`${method} ${path}`);
   if (
     baseUrl === "mock:usb" ||
     baseUrl === "mock:devd" ||

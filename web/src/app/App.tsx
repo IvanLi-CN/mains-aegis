@@ -1,36 +1,19 @@
-import { GripHorizontal, Loader2, Server, X } from "lucide-react";
-import {
-  type CSSProperties,
-  type PointerEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Loader2, Server } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { isHostedHttpServiceApp } from "../api/client";
 import type { ActiveAlertsSnapshot, DeviceRecord } from "../api/types";
-import { Button } from "../components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
-import { isDemoQueryEnabled } from "../demo/query";
+import { DEMO_PRESETS, DEMO_SCENES, getDemoScene } from "../demo/registry";
+import { isDemoSurface } from "../demo/runtime";
+import { useDemoShareState } from "../demo/useDemoRuntime";
 import { useDeviceRegistry } from "../device-registry/context";
-import { type DemoSeed, demoSeedIds } from "../fixtures/mockDevices";
 import { PwaInstallPrompt, usePwaInstallRecommendation } from "../pwa/PwaInstallPrompt";
 import { usePwaInstall } from "../pwa/PwaInstallRuntime";
 import { usePwaUpdatePromptVisible } from "../pwa/PwaUpdateRuntime";
 import { deviceSeverity, type Severity } from "../utils/severity";
 import { ConnectPage } from "./connect/connect-page";
 import { resolveStartupDevdTarget } from "./connect/connect-runtime";
+import { DemoInspector } from "./demo-inspector";
 import { FirmwarePage as FirmwarePageView } from "./firmware-page";
 import { useFleetDevdDiscovery } from "./fleet/devd-discovery";
 import { buildFleetEntries, resolveSelectedRecord } from "./fleet/discovery";
@@ -79,25 +62,25 @@ type AppProps = {
   forceHostedHttpServiceApp?: boolean;
 };
 
-const demoSeedLabels: Record<DemoSeed, string> = {
-  default: "Default fleet",
-  dual: "Dual transport",
-  empty: "Empty fleet",
-  offline: "Offline device",
-  large: "Large fleet",
-  usb: "USB session",
-  "power-headroom": "Power headroom",
-  "power-watch": "Power watch",
-  "power-limited": "Power limited",
-  "power-cooldown": "Power cooldown",
-  "balance-idle": "Balance idle",
-};
+// Both registries are static, so the option lists are built once instead of on
+// every App render.
+const DEMO_SCENE_IDS = DEMO_SCENES.map((scene) => scene.id);
+const DEMO_PRESET_IDS = DEMO_PRESETS.map((preset) => preset.id);
 
 export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp }: AppProps = {}) {
   const registry = useDeviceRegistry();
   const route = useRoute(initialPath);
   const searchParams = new URLSearchParams(window.location.search);
-  const demoMode = registry.demoSeed !== null || isDemoQueryEnabled();
+  const demoMode = registry.demoSeed !== null || isDemoSurface();
+  // Storybook and initial renders have no started runtime yet; fall back to the
+  // fleet surface and its default preset instead of guessing from a seed.
+  const demoShareState = useDemoShareState();
+  const activeDemoScene =
+    demoShareState?.sceneId ??
+    DEMO_SCENES.find((scene) => scene.section === route.section)?.id ??
+    "fleet";
+  const activeDemoPreset =
+    demoShareState?.presetId ?? registry.demoSeed ?? getDemoScene(activeDemoScene).defaultPresetId;
   const pwaInstall = usePwaInstall();
   const updatePromptVisible = usePwaUpdatePromptVisible();
   const automaticInstallVisible = usePwaInstallRecommendation({
@@ -189,19 +172,10 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
   return (
     <div className="app-shell">
       <header className="app-bar" data-evidence-target="app-bar">
-        <div className={`app-brand${demoMode ? " is-demo" : ""}`}>
-          {demoMode ? (
-            <DemoControlPanel
-              seed={registry.demoSeed ?? "default"}
-              brandLogoSrc={brandLogoSrc}
-              onSeedChange={registry.setDemoSeed}
-              onReset={registry.resetDemo}
-            />
-          ) : (
-            <span className="brand-mark" aria-hidden="true">
-              <img src={brandLogoSrc} alt="" />
-            </span>
-          )}
+        <div className="app-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <img src={brandLogoSrc} alt="" />
+          </span>
           <span className="app-brand-name">Mains Aegis</span>
         </div>
         <nav className="app-nav" aria-label="Primary navigation">
@@ -221,6 +195,15 @@ export function App({ initialPath, initialDevdTarget, forceHostedHttpServiceApp 
           ) : null}
         </nav>
       </header>
+
+      {demoMode ? (
+        <DemoInspector
+          sceneId={activeDemoScene}
+          sceneIds={DEMO_SCENE_IDS}
+          presetId={activeDemoPreset}
+          presetIds={DEMO_PRESET_IDS}
+        />
+      ) : null}
 
       <main
         className={`main-surface ${route.section === "connect" ? "connect-adapt-command" : ""}`}
@@ -399,120 +382,6 @@ function useRoute(initialPath?: string): Route {
 
   return parseRoute(path);
 }
-
-function DemoControlPanel({
-  seed,
-  brandLogoSrc,
-  onSeedChange,
-  onReset,
-}: {
-  seed: DemoSeed;
-  brandLogoSrc: string;
-  onSeedChange: (seed: DemoSeed) => void;
-  onReset: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ x: 276, y: 76 });
-  const dragOffset = useRef<{ x: number; y: number } | null>(null);
-  const scenarioId = useId();
-  const panelStyle: CSSProperties = {
-    left: position.x,
-    top: position.y,
-  };
-
-  const startDrag = (event: PointerEvent<HTMLElement>) => {
-    dragOffset.current = {
-      x: event.clientX - position.x,
-      y: event.clientY - position.y,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const drag = (event: PointerEvent<HTMLElement>) => {
-    const offset = dragOffset.current;
-    if (!offset) return;
-    const maxX = Math.max(16, window.innerWidth - 336);
-    const maxY = Math.max(16, window.innerHeight - 260);
-    setPosition({
-      x: Math.min(Math.max(16, event.clientX - offset.x), maxX),
-      y: Math.min(Math.max(16, event.clientY - offset.y), maxY),
-    });
-  };
-
-  const stopDrag = (event: PointerEvent<HTMLElement>) => {
-    dragOffset.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-
-  return (
-    <div className="demo-brand-control">
-      <button
-        className="brand-mark demo-logo"
-        type="button"
-        aria-expanded={open}
-        aria-label="Open demo control panel"
-        onClick={() => setOpen((current) => !current)}
-      >
-        <img src={brandLogoSrc} alt="" aria-hidden="true" />
-      </button>
-      {open ? (
-        <section className="demo-control-panel" style={panelStyle} aria-label="Demo control panel">
-          <header className="demo-control-header">
-            <button
-              className="demo-control-drag-handle"
-              type="button"
-              aria-label="Move demo control panel"
-              onPointerDown={startDrag}
-              onPointerMove={drag}
-              onPointerUp={stopDrag}
-              onPointerCancel={stopDrag}
-            >
-              <GripHorizontal size={16} aria-hidden="true" />
-            </button>
-            <div>
-              <strong>Demo Control</strong>
-              <span>{demoSeedLabels[seed]}</span>
-            </div>
-            <Button
-              className="demo-control-close"
-              variant="ghost"
-              size="icon"
-              type="button"
-              aria-label="Close demo control panel"
-              onClick={() => setOpen(false)}
-            >
-              <X size={15} />
-            </Button>
-          </header>
-          <div className="demo-control-field">
-            <span id={scenarioId}>Scenario</span>
-            <Select value={seed} onValueChange={(value) => onSeedChange(value as DemoSeed)}>
-              <SelectTrigger aria-labelledby={scenarioId}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {demoSeedIds.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {demoSeedLabels[value]}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="demo-control-actions">
-            <Button variant="secondary" size="sm" type="button" onClick={onReset}>
-              Reset default
-            </Button>
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
 function AppNavLink({ href, active, label }: { href: string; active: boolean; label: string }) {
   return (
     <a

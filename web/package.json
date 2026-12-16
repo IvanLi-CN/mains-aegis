@@ -7,6 +7,8 @@
     "dev": "vite --host 127.0.0.1 --port ${WEB_PORT:-5173}",
     "preview": "vite preview --host 127.0.0.1 --port ${WEB_PORT:-5173}",
     "build": "tsc -b && vite build",
+    "build:demo": "tsc -b && vite build --mode demo",
+    "preview:demo": "node scripts/demo-preview.mjs",
     "check": "tsc -b --noEmit",
     "test": "bun test",
     "storybook": "storybook dev --host 127.0.0.1 --port ${STORYBOOK_PORT:-6006}",
