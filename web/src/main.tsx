@@ -9,6 +9,7 @@ import { PwaUpdateRuntime } from "./pwa/PwaUpdateRuntime";
 import "./styles/tokens.css";
 import "./styles/globals.css";
 import "./styles/demo.css";
+import "./styles/feedback.css";
 
 const searchParams = new URLSearchParams(window.location.search);
 const initialPath = resolveSpaFallbackInitialPath(searchParams);

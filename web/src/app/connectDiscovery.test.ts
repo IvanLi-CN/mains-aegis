@@ -5,9 +5,11 @@ import type { DevdDevice, DeviceRecord } from "../api/types";
 import {
   buildDiscoveredLogicalDevices,
   buildFleetEntries,
+  ConnectionCallout,
   detectBrowserLanCapability,
   expandIpv4Cidr,
   isLanIdentityCandidate,
+  resolveConnectDemoPreset,
   resolveConnectRuntimeMode,
   resolveOwnerFacingDevdTarget,
   resolveSelectedRecord,
@@ -934,5 +936,109 @@ describe("CIDR scan contract", () => {
     expect(disabledMarkup).toContain("Scan LAN");
     expect(disabledMarkup).not.toContain("Scanning");
     expect(disabledMarkup).toContain("disabled");
+  });
+});
+
+describe("connect demo presets and dismissible callouts", () => {
+  test("renders live scan progress instead of a silent wait", () => {
+    const markup = renderToStaticMarkup(
+      ScanActionRow({
+        busy: true,
+        disabled: true,
+        buttonText: "Scan LAN",
+        busyText: "Scanning",
+        successFeedback: null,
+        errorMessage: null,
+        progress: { completed: 127, total: 254, found: 2 },
+      }),
+    );
+
+    expect(markup).toContain("Scanning");
+    expect(markup).toContain("127 / 254 hosts · 2 found");
+    // A bar that claims a role but never moves is the bug this guards: the
+    // fraction must reach the rendered progress value.
+    expect(markup).toContain('aria-valuenow="50"');
+  });
+
+  test("keeps the hit count visible when a scan finds nothing", () => {
+    const markup = renderToStaticMarkup(
+      ScanActionRow({
+        busy: true,
+        disabled: true,
+        buttonText: "Scan LAN",
+        busyText: "Scanning",
+        successFeedback: null,
+        errorMessage: null,
+        progress: { completed: 254, total: 254, found: 0 },
+      }),
+    );
+
+    // The spec asks for hits to stay visible while scanning, so a zero-hit scan
+    // must read as "0 found" instead of dropping the field.
+    expect(markup).toContain("254 / 254 hosts · 0 found");
+    expect(markup).toContain('aria-valuenow="100"');
+  });
+
+  test("clears the bar and shows the result once the scan settles", () => {
+    const markup = renderToStaticMarkup(
+      ScanActionRow({
+        busy: false,
+        disabled: false,
+        buttonText: "Scan LAN",
+        busyText: "Scanning",
+        successFeedback: { tone: "success", message: "Found 2 devices in 192.168.31.0/24" },
+        errorMessage: null,
+        progress: null,
+      }),
+    );
+
+    expect(markup).toContain("Found 2 devices in 192.168.31.0/24");
+    expect(markup).not.toContain('role="progressbar"');
+  });
+
+  test("keeps connect demo presets inert outside demo mode", () => {
+    const params = new URLSearchParams({ mock_connect_preset: "feedback" });
+
+    expect(resolveConnectDemoPreset(params, false)).toBeNull();
+    expect(resolveConnectDemoPreset(new URLSearchParams(), true)).toBeNull();
+    expect(
+      resolveConnectDemoPreset(new URLSearchParams({ mock_connect_preset: "unknown" }), true),
+    ).toBeNull();
+  });
+
+  test("presets a one-click scan and a dismissible seeded error", () => {
+    const preset = defined(
+      resolveConnectDemoPreset(new URLSearchParams({ mock_connect_preset: "feedback" }), true),
+      "preset",
+    );
+
+    expect(preset.cidr).toBe("192.168.31.0/24");
+    expect(preset.scanHostDelayMs).toBeGreaterThan(0);
+    // The preset CIDR must actually contain the mock hosts the scan resolves,
+    // otherwise the demo finds nothing and reads as broken.
+    expect(expandIpv4Cidr(preset.cidr).hosts).toContain("192.168.31.42");
+    expect(expandIpv4Cidr(preset.cidr).hosts).toContain("192.168.31.44");
+    expect(preset.scanMessage?.tone).toBe("error");
+    expect(preset.scanMessage?.message).toContain("transport_error");
+  });
+
+  test("renders the dismiss control only when a dismiss handler is wired", () => {
+    const inertMarkup = renderToStaticMarkup(
+      ConnectionCallout({ id: "callout", message: "transport_error: Failed to fetch" }),
+    );
+    const dismissibleMarkup = renderToStaticMarkup(
+      ConnectionCallout({
+        id: "callout",
+        message: "transport_error: Failed to fetch",
+        onDismiss: () => {},
+      }),
+    );
+
+    // Assert the accessible control itself is absent, not just its class: a
+    // dismiss button without a handler is the regression that matters.
+    expect(inertMarkup).not.toContain('aria-label="Dismiss message"');
+    expect(inertMarkup).not.toContain("<button");
+    expect(dismissibleMarkup).toContain('aria-label="Dismiss message"');
+    expect(dismissibleMarkup).toContain("is-dismissible");
   });
 });

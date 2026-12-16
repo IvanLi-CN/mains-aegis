@@ -103,7 +103,11 @@ export function UsbConnectPanel({ demoMode }: { demoMode: boolean }) {
             />
           </button>
           {usbMessage?.tone === "error" ? (
-            <ConnectionCallout id="usb-connect-message" message={usbMessage.message} />
+            <ConnectionCallout
+              id="usb-connect-message"
+              message={usbMessage.message}
+              onDismiss={() => setUsbMessage(null)}
+            />
           ) : null}
           {demoMode ? (
             <button className="secondary-button" type="button" onClick={onMockUsbConnect}>

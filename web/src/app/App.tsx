@@ -719,6 +719,7 @@ export {
   detectBrowserLanCapability,
   expandIpv4Cidr,
   isLanIdentityCandidate,
+  resolveConnectDemoPreset,
   resolveConnectRuntimeMode,
   resolveManualHttpRememberedChannel,
   resolveOwnerFacingDevdTarget,

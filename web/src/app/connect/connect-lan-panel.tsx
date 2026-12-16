@@ -13,9 +13,10 @@ import {
   successFeedback,
 } from "../shared/feedback";
 import { deviceDefaultHref, deviceHref, navigate } from "../shared/route";
-import type { UiFeedback } from "../shared/types";
+import type { ScanProgress, UiFeedback } from "../shared/types";
 import {
   type BrowserLanCapability,
+  type ConnectDemoPreset,
   type ConnectRuntimeMode,
   credentiallessInputProps,
   expandIpv4Cidr,
@@ -40,6 +41,8 @@ export type LanConnectModel = {
   onSubmit: (event: FormEvent) => Promise<void>;
   onScanSubmit: (event: FormEvent) => Promise<void>;
   onScanCandidateAdd: (candidate: ScanCandidate) => Promise<void>;
+  dismissMessage: () => void;
+  dismissScanMessage: () => void;
 };
 
 function browserLanCapabilityFeedback(
@@ -72,15 +75,23 @@ function scanResultFeedback(cidr: string, count: number): UiFeedback | null {
     : null;
 }
 
-async function scanLanHosts(hosts: string[], records: DeviceRecord[]): Promise<ScanCandidate[]> {
+async function scanLanHosts(
+  hosts: string[],
+  records: DeviceRecord[],
+  onProgress?: (progress: ScanProgress) => void,
+  hostDelayMs = 0,
+): Promise<ScanCandidate[]> {
   const limit = 8;
   const timeoutMs = 800;
+  const total = hosts.length;
+  let completed = 0;
   const pendingHosts = [...hosts];
   const candidates = new Map<string, ScanCandidate>();
   const worker = async () => {
     while (pendingHosts.length > 0) {
       const nextHost = pendingHosts.shift();
       if (!nextHost) return;
+      if (hostDelayMs > 0) await delay(hostDelayMs);
       const fallbackBaseUrl = normalizeBaseUrl(nextHost);
       try {
         const identity = await getIdentity(fallbackBaseUrl, undefined, {
@@ -108,7 +119,11 @@ async function scanLanHosts(hosts: string[], records: DeviceRecord[]): Promise<S
           identity,
           existingRecord,
         });
-      } catch {}
+      } catch {
+      } finally {
+        completed += 1;
+        onProgress?.({ completed, total, found: candidates.size });
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, hosts.length) }, () => worker()));
@@ -117,28 +132,37 @@ async function scanLanHosts(hosts: string[], records: DeviceRecord[]): Promise<S
   );
 }
 
+function delay(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
 export function useLanConnect({
   publicStaticBuild,
   browserLanCapability,
   runtimeMode,
+  demoPreset,
 }: {
   publicStaticBuild: boolean;
   browserLanCapability: BrowserLanCapability;
   runtimeMode: ConnectRuntimeMode;
+  demoPreset: ConnectDemoPreset | null;
 }): LanConnectModel {
   const { records, addDevice } = useDeviceRegistry();
   const [target, setTarget] = useState("");
   const [alias, setAlias] = useState("");
   const [location, setLocation] = useState("");
-  const [cidr, setCidr] = useState("");
+  const [cidr, setCidr] = useState(demoPreset?.cidr ?? "");
   const [message, setMessage] = useState<UiFeedback | null>(null);
   const [busy, setBusy] = useState(false);
   const operation = useRef<"scan" | "add" | null>(null);
   const [scanState, setScanState] = useState<ScanState>({
     status: "idle",
     cidr: "",
-    message: null,
+    message: demoPreset?.scanMessage ?? null,
     candidates: [],
+    progress: null,
   });
 
   async function onSubmit(event: FormEvent) {
@@ -202,14 +226,24 @@ export function useLanConnect({
       cidr: expanded.normalized,
       message: null,
       candidates: [],
+      progress: { completed: 0, total: expanded.hosts.length, found: 0 },
     });
     try {
-      const candidates = await scanLanHosts(expanded.hosts, records);
+      const candidates = await scanLanHosts(
+        expanded.hosts,
+        records,
+        (progress) =>
+          setScanState((current) =>
+            current.status === "scanning" ? { ...current, progress } : current,
+          ),
+        demoPreset?.scanHostDelayMs ?? 0,
+      );
       setScanState({
         status: "done",
         cidr: expanded.normalized,
         message: scanResultFeedback(expanded.normalized, candidates.length),
         candidates,
+        progress: null,
       });
     } catch (error) {
       setScanState({
@@ -217,6 +251,7 @@ export function useLanConnect({
         cidr: expanded.normalized,
         candidates: [],
         message: errorFeedback(toErrorEnvelope(error)),
+        progress: null,
       });
     } finally {
       operation.current = null;
@@ -266,6 +301,8 @@ export function useLanConnect({
     onSubmit,
     onScanSubmit,
     onScanCandidateAdd,
+    dismissMessage: () => setMessage(null),
+    dismissScanMessage: () => setScanState((current) => ({ ...current, message: null })),
   };
 }
 
@@ -306,7 +343,11 @@ export function LanConnectPanel({
         </span>
       </header>
       {showLanFallback && message?.tone === "error" ? (
-        <ConnectionCallout id="lan-connect-message" message={message.message} />
+        <ConnectionCallout
+          id="lan-connect-message"
+          message={message.message}
+          onDismiss={model.dismissMessage}
+        />
       ) : null}
       {showLanFallback && message?.tone === "success" ? (
         <FeedbackMessage feedback={message} />
@@ -397,7 +438,8 @@ export function LanScanPanel({
   model: LanConnectModel;
   browserLanCapability: BrowserLanCapability;
 }) {
-  const { cidr, setCidr, scanState, busy, onScanSubmit, onScanCandidateAdd } = model;
+  const { cidr, setCidr, scanState, busy, onScanSubmit, onScanCandidateAdd, dismissScanMessage } =
+    model;
   return (
     <section className="connect-panel lan-scan-panel">
       <header className="connect-panel-header">
@@ -429,6 +471,8 @@ export function LanScanPanel({
           busyText="Scanning"
           successFeedback={scanState.message?.tone === "success" ? scanState.message : null}
           errorMessage={scanState.message?.tone === "error" ? scanState.message.message : null}
+          progress={scanState.progress}
+          onDismissError={dismissScanMessage}
         />
       </form>
       <div className="devd-device-list" aria-live="polite">

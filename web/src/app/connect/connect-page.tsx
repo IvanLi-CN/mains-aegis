@@ -18,8 +18,10 @@ import {
 import { LanConnectPanel, LanScanPanel, useLanConnect } from "./connect-lan-panel";
 import {
   type BrowserLanCapability,
+  type ConnectDemoPreset,
   type ConnectRuntimeMode,
   detectBrowserLanCapability,
+  resolveConnectDemoPreset,
   resolveConnectRuntimeMode,
 } from "./connect-runtime";
 import { SavedDevicesPanel } from "./connect-saved-devices";
@@ -47,6 +49,7 @@ export function ConnectPage({
     publicStaticBuild: setup.publicStaticBuild,
     browserLanCapability: setup.browserLanCapability,
     runtimeMode: setup.runtimeMode,
+    demoPreset: setup.connectDemoPreset,
   });
 
   return (
@@ -123,6 +126,7 @@ type ConnectSetup = {
   showFallbackConnectPanels: boolean;
   devdDiscoveryOnly: boolean;
   serialSupported: boolean;
+  connectDemoPreset: ConnectDemoPreset | null;
 };
 
 function useConnectSetup({
@@ -143,6 +147,9 @@ function useConnectSetup({
   );
   const [queryMockBrowserCapability] = useState(
     () => new URLSearchParams(window.location.search).get("mock_browser_capability")?.trim() || "",
+  );
+  const [connectDemoPreset] = useState(() =>
+    resolveConnectDemoPreset(new URLSearchParams(window.location.search), demoMode),
   );
   const serialSupported = isWebSerialSupported();
   const devdDiscoveryOnly = hostedHttpServiceApp;
@@ -204,6 +211,7 @@ function useConnectSetup({
     showFallbackConnectPanels,
     devdDiscoveryOnly,
     serialSupported,
+    connectDemoPreset,
   };
 }
 
@@ -230,6 +238,10 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
     [sharedDevdDiscovery],
   );
   const visibleDevdMessage = devdFirmwareOverrideMessage ?? devdMessage;
+  const dismissDevdMessage = useCallback(() => {
+    setDevdMessage(null);
+    setDevdFirmwareOverrideMessage(null);
+  }, []);
   return {
     devdMessage,
     setDevdMessage,
@@ -238,6 +250,7 @@ function useDevdMessaging(sharedDevdDiscovery?: SharedDevdDiscovery): DevdMessag
     devdFirmwareOverride,
     setDevdFirmwareOverride,
     visibleDevdMessage,
+    dismissDevdMessage,
     refreshDevdDiscovery,
   };
 }

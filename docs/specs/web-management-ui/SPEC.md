@@ -80,6 +80,7 @@
 - GitHub Pages/public-static 构建中的手动 LAN 目标合同固定为：接受 `hostname` / `FQDN` / `IPv4` / `IPv4:port`，兼容完整 `http://...` URL；输入缺省时自动补成 `http://`。若探活命中的是 devd HTTP service，而不是设备本体 API，则必须拒绝并把用户导向 devd discovery 面板。
 - GitHub Pages/public-static 构建中的 browser-direct LAN 只正式支持 `Chrome 142+` 且 secure context；不满足条件时，Connect 必须保留只读说明与迁移指引，并禁用手动连接和 CIDR 扫描按钮。
 - GitHub Pages/public-static 构建中的手动 IPv4 CIDR 扫描只在用户点击后执行，发现阶段只请求 `GET /api/v1/identity`，固定并发 `8`、单地址超时 `800ms`，且只接受展开后 `2..256` 个 host 的 IPv4 CIDR。扫描命中先作为 session-local 候选显示，不得自动写入 localStorage。
+- 扫描进行中必须持续展示已完成 host 数、host 总数与命中数，并同步渲染进度条；不得只把按钮文案改成忙碌态后让用户干等。
 - CIDR 扫描候选必须按 `identity.device_id` 与现有 saved record 合并；只有用户显式点击 `Add WiFi` 或 `Open` 后，才运行完整 `probeDevice` 并刷新/持久化对应 `DeviceRegistry` 记录。
 - 浏览器侧保存 `DeviceRegistry` 到 `localStorage`，并提供 demo fleet reset。
 
@@ -133,6 +134,7 @@
 - 网络抖动时 UI 不应立即误报断开：SSE 断开或单次 heartbeat 失败先进入 reconnecting / degraded 状态；只要在 devd TTL 内续租恢复，USB 标记保持。devd 返回 `web_session_expired` 后，UI 才移除 USB connected 标记并提示重新连接。
 - Web 不得在本地 localStorage 中持久化 devd lease；刷新页面后必须重新创建 lease，不能复用过期 session。
 - 连接硬件、保存 WiFi、清除 WiFi 与 settings 失败必须以气泡 callout 展示；成功反馈可以保留为低噪音 inline status。
+- 失败气泡 callout 必须提供显式关闭入口（`aria-label="Dismiss message"`）；关闭只清除当前这条提示，不得阻止下一次失败再次展示。
 - devd 连接在创建 Web lease 并读取 identity 后必须执行同样的 firmware artifact 匹配门禁；不匹配时释放刚创建的 lease，不得继续占用 USB，除非用户显式忽略警告并重新发起连接。
 - devd 对 Web/App 暴露显式 localhost HTTP service：`/api/v1/ping`、`/api/v1/identity`、`/api/v1/network`、`/api/v1/status`、`/api/v1/settings`、WiFi config、settings endpoints，以及 Web Console 兼容 hydration；CLI 使用 IPC。
 - Trace 查询返回 bounded tail logs/trace，默认 `logs_limit=200`、`trace_limit=600`，上限分别为 `500` 和 `2000`。
@@ -151,12 +153,14 @@
 - Demo 构建不注册 service worker，也不请求任何真实后端。
 - `mock_hosted=1`、`mock_devd_target=...`、`stored_target_preset=...`、`mock_browser_capability=...`、`theme=...` 只用于 mock UI 复现 devd / companion / 浏览器能力 / 主题状态，不得出现在 owner-facing 真机操作文档、真实 handoff URL 或实机验收步骤中。
 - 上述参数中 `mock_hosted`、`stored_target_preset`、`mock_browser_capability`、`theme` 只在 Demo 模式生效；`stored_target_preset` 在 bootstrap 与用户切换场景或预设时必须被移除，否则刷新会恢复 preset 设备而不是所选场景与数据。`mock_devd_target` 保留对非 `mock:` 值时等价于 `devd_target` 的兼容回退，只有 `mock:` 值要求 Demo 模式。
+- `mock_connect_preset=feedback` 只在 Demo 模式生效，用于预填 `/connect` 的 CIDR 扫描目标、注入一条可关闭的扫描失败提示，并放慢每个 host 的探测节奏，使扫描进度可观察；非 Demo 构建必须忽略该参数。
 - 典型演示脚本：
   - 普通路径：`/?demo=fleet` -> 点卡片 -> `/devices/<id>?demo=device-overview` -> `/devices/<id>/api?demo=device-api`；站内导航按目标路由重写场景，`d_*` 原样带过去
   - 异常路径：`/devices/mains-aegis-a1b2c3/battery?demo=device-battery&d_preset=power-cooldown`
   - 空数据路径：`/connect?demo=connect`（该场景默认预设即 `empty`），或在 Fleet 场景把预设切到 `Empty fleet`
   - 大数量路径：`/?demo=fleet&d_preset=large`
   - 同一界面换数据：`/?demo=fleet&d_preset=offline`
+  - 连接反馈路径：`/connect?demo=connect&mock_connect_preset=feedback`，关闭预置失败提示后点 `Scan LAN` 观察扫描进度与候选卡片
 
 ## 接口与数据流
 
