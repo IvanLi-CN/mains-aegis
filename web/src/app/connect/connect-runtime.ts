@@ -2,7 +2,7 @@ import { isPublicStaticApp, normalizeBaseUrl } from "../../api/client";
 import type { DeviceRecord, Identity } from "../../api/types";
 import type { AddDeviceInput } from "../../device-registry/context";
 import { envRuntimeMode } from "../shared/runtime";
-import type { UiFeedback } from "../shared/types";
+import type { ScanProgress, UiFeedback } from "../shared/types";
 
 export type ConnectRuntimeMode =
   | "hosted_devd"
@@ -34,6 +34,7 @@ export type ScanState = {
   cidr: string;
   message: UiFeedback | null;
   candidates: ScanCandidate[];
+  progress: ScanProgress | null;
 };
 
 export const credentiallessInputProps = {
@@ -193,4 +194,39 @@ export function isLanIdentityCandidate(identity: Identity): boolean {
   return (
     identity.role === "ups" && identity.api_version === "v1" && identity.device_id.trim().length > 0
   );
+}
+
+export const CONNECT_DEMO_PRESET_PARAM = "mock_connect_preset";
+
+export type ConnectDemoPreset = {
+  /** Prefilled CIDR so a preset scan needs one click. */
+  cidr: string;
+  /** Simulated per-host latency; mock hosts answer instantly and would leave no progress to watch. */
+  scanHostDelayMs: number;
+  /** Preseeded scan error so the dismiss control is visible without waiting for a real failure. */
+  scanMessage: UiFeedback | null;
+};
+
+/**
+ * Demo-only presets that make the scan progress and the dismissible callout
+ * observable from a plain URL. Ignored outside demo mode so a real build can
+ * never inherit them.
+ */
+export function resolveConnectDemoPreset(
+  searchParams: URLSearchParams,
+  demoMode: boolean,
+): ConnectDemoPreset | null {
+  if (!demoMode) return null;
+  const preset = searchParams.get(CONNECT_DEMO_PRESET_PARAM)?.trim().toLowerCase();
+  if (preset !== "feedback") return null;
+  return {
+    cidr: "192.168.31.0/24",
+    // A /24 is 254 hosts over 8 workers, so a 300ms floor stays observable for
+    // roughly ten seconds instead of finishing before the panel repaints.
+    scanHostDelayMs: 300,
+    scanMessage: {
+      tone: "error",
+      message: "transport_error: Failed to fetch http://192.168.31.42/api/v1/identity",
+    },
+  };
 }

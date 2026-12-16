@@ -1,9 +1,18 @@
-import { AlertTriangle, Loader2, type LucideIcon, Wifi } from "lucide-react";
+import { AlertTriangle, Loader2, type LucideIcon, Wifi, X } from "lucide-react";
 import type { DeviceRecord } from "../../api/types";
+import { Progress } from "../../components/ui/progress";
 import type { WifiProvisioningProgress } from "../../device-registry/context";
-import type { UiFeedback } from "./types";
+import type { ScanProgress, UiFeedback } from "./types";
 
-export function ConnectionCallout({ id, message }: { id: string; message: string }) {
+export function ConnectionCallout({
+  id,
+  message,
+  onDismiss,
+}: {
+  id: string;
+  message: string;
+  onDismiss?: () => void;
+}) {
   const [code, body] = splitErrorMessage(message);
   const title =
     code === "serial_port_unavailable"
@@ -27,7 +36,12 @@ export function ConnectionCallout({ id, message }: { id: string; message: string
             : "Check the selected device and try again.";
 
   return (
-    <aside id={id} className="connection-callout" role="alert" aria-live="assertive">
+    <aside
+      id={id}
+      className={`connection-callout${onDismiss ? " is-dismissible" : ""}`}
+      role="alert"
+      aria-live="assertive"
+    >
       <span className="connection-callout-anchor" aria-hidden="true" />
       <AlertTriangle size={15} />
       <span>
@@ -36,6 +50,17 @@ export function ConnectionCallout({ id, message }: { id: string; message: string
         {body ? <em>{guidance}</em> : null}
         {code ? <code>{code}</code> : null}
       </span>
+      {onDismiss ? (
+        <button
+          className="connection-callout-dismiss"
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss message"
+          title="Dismiss message"
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
+      ) : null}
     </aside>
   );
 }
@@ -120,6 +145,8 @@ export function ScanActionRow({
   busyText,
   successFeedback,
   errorMessage,
+  progress = null,
+  onDismissError,
 }: {
   busy: boolean;
   disabled: boolean;
@@ -127,21 +154,41 @@ export function ScanActionRow({
   busyText: string;
   successFeedback: UiFeedback | null;
   errorMessage: string | null;
+  progress?: ScanProgress | null;
+  onDismissError?: () => void;
 }) {
   return (
     <div className="form-actions with-callout scan-inline-actions">
       <button className="primary-button" type="submit" disabled={disabled}>
         <ButtonLabel busy={busy} busyText={busyText} text={buttonText} />
       </button>
-      <span
+      <div
         className="scan-inline-status"
         data-slot="scan-inline-status"
         role="status"
         aria-live="polite"
       >
-        {successFeedback?.message ?? ""}
-      </span>
-      {errorMessage ? <ConnectionCallout id="scan-connect-message" message={errorMessage} /> : null}
+        {progress ? (
+          <div className="scan-inline-progress">
+            <span className="scan-inline-progress-text">
+              {progress.completed} / {progress.total} hosts
+              {progress.found > 0 ? ` · ${progress.found} found` : ""}
+            </span>
+            <Progress
+              value={progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}
+            />
+          </div>
+        ) : (
+          (successFeedback?.message ?? "")
+        )}
+      </div>
+      {errorMessage ? (
+        <ConnectionCallout
+          id="scan-connect-message"
+          message={errorMessage}
+          onDismiss={onDismissError}
+        />
+      ) : null}
     </div>
   );
 }

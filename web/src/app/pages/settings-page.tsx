@@ -41,6 +41,7 @@ type SettingsPageModel = {
   advancedPower: AdvancedPowerSettings;
   setAdvancedPowerDraft: Dispatch<SetStateAction<AdvancedPowerSettings>>;
   message: UiFeedback | null;
+  dismissMessage: () => void;
   wifiMessage: UiFeedback | null;
   wifiOutcome: WifiOutcome;
   wifiProgress: WifiProvisioningProgress | null;
@@ -228,6 +229,7 @@ function useSettingsPage(record: DeviceRecord): SettingsPageModel {
     advancedPower,
     setAdvancedPowerDraft,
     message,
+    dismissMessage: () => setMessage(null),
     wifiMessage,
     wifiOutcome,
     wifiProgress,
@@ -257,7 +259,11 @@ export function SettingsPage({ record }: { record: DeviceRecord }) {
       {model.message ? (
         <div className="command-feedback">
           {model.message.tone === "error" ? (
-            <ConnectionCallout id="settings-command-message" message={model.message.message} />
+            <ConnectionCallout
+              id="settings-command-message"
+              message={model.message.message}
+              onDismiss={model.dismissMessage}
+            />
           ) : (
             <FeedbackMessage feedback={model.message} />
           )}

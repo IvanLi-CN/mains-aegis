@@ -1,0 +1,50 @@
+/* Dismissible connection callouts and in-panel scan progress.
+   Lives beside globals.css because that file sits at its length cap. */
+.connection-callout.is-dismissible {
+  padding-right: 30px;
+}
+
+.connection-callout-dismiss {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.connection-callout-dismiss:hover {
+  border-color: var(--color-hairline);
+  background: color-mix(in oklab, var(--color-ink) 6%, transparent);
+  color: var(--color-ink);
+}
+
+.connection-callout-dismiss:focus-visible {
+  outline: 0;
+  box-shadow:
+    0 0 0 2px var(--color-panel),
+    0 0 0 4px color-mix(in oklab, var(--color-primary) 42%, transparent);
+}
+
+.scan-inline-status .scan-inline-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.scan-inline-status .scan-inline-progress-text {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-inline-status .ui-progress {
+  width: min(220px, 100%);
+}

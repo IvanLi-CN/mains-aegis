@@ -5,6 +5,12 @@ export type UiFeedback = {
   message: string;
 };
 
+export type ScanProgress = {
+  completed: number;
+  total: number;
+  found: number;
+};
+
 export type FleetDeviceEntry = {
   key: string;
   record: DeviceRecord;

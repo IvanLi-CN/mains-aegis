@@ -61,6 +61,7 @@ export type DevdMessaging = {
   devdFirmwareOverride: DevdFirmwareOverride | null;
   setDevdFirmwareOverride: (override: DevdFirmwareOverride | null) => void;
   visibleDevdMessage: UiFeedback | null;
+  dismissDevdMessage: () => void;
   refreshDevdDiscovery: (options?: { clearMessage?: boolean }) => Promise<void>;
 };
 
@@ -485,7 +486,11 @@ export function DevdDiscoveryPanel({
         ))}
       </div>
       {visibleDevdMessage?.tone === "error" ? (
-        <ConnectionCallout id="devd-connect-message" message={visibleDevdMessage.message} />
+        <ConnectionCallout
+          id="devd-connect-message"
+          message={visibleDevdMessage.message}
+          onDismiss={messaging.dismissDevdMessage}
+        />
       ) : null}
       {visibleDevdMessage?.tone === "success" ? (
         <FeedbackMessage feedback={visibleDevdMessage} />
